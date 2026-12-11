@@ -1,0 +1,22 @@
+Phase 1 - professor's system running locally (LOCAL numbers, not AWS)
+Machine: i7-1165G7, WSL2, Docker on CPU. Inference: llama.cpp server-b12973,
+Qwen3.5-2B-Q4_K_M, 4 slots x 2048 ctx, 4 threads, cpus: 4 (docker-compose.windows.yml).
+
+Files:
+  environment.txt                    host, images, startup log, model sha256, configs
+  smoke_local.txt                    scripts/smoke_local.sh run (PASS)
+  thinking_toggle.txt                same prompt, thinking off vs on, direct to llama-server
+  slots_metrics_during_request.txt   /slots and /metrics before, during, after one request
+
+Results:
+  Thinking toggle ("Explain a load balancer in one sentence.", max_tokens=400):
+    off (server default): output_tokens=30, thinking_tokens=0, finish=stop, 3.0 s
+    on  (chat_template_kwargs.enable_thinking=true): output_tokens=0,
+        thinking_tokens=386 (400 completion tokens), finish=length, 44.2 s, empty answer
+    -> one thinking request held a slot ~15x longer and returned nothing visible
+       (Break scenario F evidence).
+  During one in-flight request: exactly one slot BUSY (slot 0), and
+    llamacpp:requests_processing 1, requests_deferred 0; both back to idle/0 after.
+  Throughput (rough, from smoke and single requests): ~10-15 tok/s for one
+    request, ~4-7 tok/s per request with 4 in parallel. Proper numbers: Phase 2
+    measure_throughput.py.
