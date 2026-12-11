@@ -1,0 +1,43 @@
+# /slots and /metrics during one in-flight request. LOCAL, 2026-12-11T23:19:24Z
+# Background request: POST :8000/v1/chat, non-stream, max_tokens=200
+
+## before (idle)
+GET :8000/debug/slots
+  slot 0: idle n_ctx=2048
+  slot 1: idle n_ctx=2048
+  slot 2: idle n_ctx=2048
+  slot 3: idle n_ctx=2048
+GET :8000/debug/metrics
+  llamacpp:requests_processing 0
+  llamacpp:requests_deferred 0
+
+## during (t=3s after request start)
+GET :8000/debug/slots (gateway proxy)
+  slot 0: BUSY n_ctx=2048
+  slot 1: idle n_ctx=2048
+  slot 2: idle n_ctx=2048
+  slot 3: idle n_ctx=2048
+GET :8000/debug/metrics (gateway proxy)
+  llamacpp:requests_processing 1
+  llamacpp:requests_deferred 0
+GET :8080/slots (llama-server direct)
+  slot 0: BUSY n_ctx=2048
+  slot 1: idle n_ctx=2048
+  slot 2: idle n_ctx=2048
+  slot 3: idle n_ctx=2048
+GET :8080/metrics (llama-server direct)
+  llamacpp:requests_processing 1
+  llamacpp:requests_deferred 0
+
+## background request result
+  {"text": "The CPU cache hierarchy is a multi-tiered memory system designed to bridge the performance gap between extremely fast, s...", "blocked": false, "output_tokens": 200, "thinking_tokens": 0, "ttft_ms": 597.8, "total_ms": 20643.9, "tokens_per_second": 9.98}
+
+## after (idle again)
+GET :8000/debug/slots
+  slot 0: idle n_ctx=2048
+  slot 1: idle n_ctx=2048
+  slot 2: idle n_ctx=2048
+  slot 3: idle n_ctx=2048
+GET :8000/debug/metrics
+  llamacpp:requests_processing 0
+  llamacpp:requests_deferred 0
