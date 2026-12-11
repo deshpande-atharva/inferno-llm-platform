@@ -1,0 +1,26 @@
+# Repo-wide tool configuration (Inferno). Not an installable package.
+# Python dependencies live in each component's requirements.txt;
+# dev tools are in requirements-dev.txt.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["cdk/cdk.out", "frontend", "node_modules", "models"]
+
+[tool.ruff.lint]
+# E/W pycodestyle, F pyflakes, I isort, B bugbear.
+# UP (pyupgrade) is deferred to the Phase 3a gateway refactor so the
+# professor's code is not rewritten twice.
+select = ["E", "F", "W", "I", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["stack", "main"]
+combine-as-imports = true
+
+[tool.pytest.ini_options]
+# Each component keeps its tests next to its code (services/<name>/tests,
+# scripts/tests, cdk/tests). "No tests collected" (exit 5) is treated as a
+# pass by `make test` and CI until the first tests land in Phase 3a.
+testpaths = ["services", "scripts", "cdk"]
+norecursedirs = ["cdk.out", "node_modules", ".venv", "models"]
+addopts = "-q --import-mode=importlib"
