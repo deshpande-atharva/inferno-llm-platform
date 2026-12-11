@@ -1,28 +1,43 @@
-# Local development.
+# Local development. Use `make up` / `make down`: the Makefile picks the right
+# files, profile and env files for this machine (scripts/local_stack.py).
 #
-# DEFAULT (recommended on Apple Silicon): run llama-server natively with Metal,
-# and only the gateway in Docker:
-#   brew install llama.cpp
+# SPEC values come from .env.local (copy of .env.local.example, git-ignored),
+# passed with --env-file. Without an env file the ${VAR:-default} values below
+# apply, which match cdk/stack.py DEFAULTS.
+#
+# DEFAULT, no profile (Apple Silicon): llama-server runs natively with Metal on
+# :8080, and only the gateway runs in Docker:
 #   llama-server --model models/<FILE>.gguf --port 8080 --parallel 4 \
 #     --ctx-size 8192 --metrics --jinja
-#   docker compose up --build
+#   docker compose up --build            (MACHINE=mac make up adds redis + dynamodb-local)
 #
-# FULL (everything in Docker, emulated amd64 on a Mac: VERY slow, use only to
-# check that the containers start):
-#   docker compose --profile full up --build
-#   (then set INFERENCE_URL=http://inference:8080 for the gateway)
+# FULL profile = the local "AWS-like" platform (Intel/AMD, Windows/WSL2):
+#   client -> alb :8080 (public ALB) -> gateway :8000 -> internal-alb -> inference
+#   + redis (ElastiCache stand-in) + dynamodb-local (DynamoDB stand-in)
+#   Use it WITH docker-compose.windows.yml (sets the gateway's INFERENCE_URL to
+#   the internal ALB, the model file, CPU limits and the startup ordering):
+#   docker compose -f docker-compose.yml -f docker-compose.windows.yml --profile full \
+#     --env-file .env.local up --build
+#   On a Mac the full profile runs amd64 llama.cpp under emulation: VERY slow.
+#
+# Host ports: 8080 public ALB, 8000 gateway (direct, bypasses the ALB),
+# 8081 llama-server (direct, debugging only), 6379 redis, 8002 dynamodb-local.
 services:
   gateway:
     build: ./services/gateway
     ports:
       - "8000:8000"
     environment:
-      INFERENCE_URL: "http://host.docker.internal:8080"
-      INFERENCE_READ_TIMEOUT_S: "60"
-      SAFETY_MODE: "off"
-      ENABLE_THINKING: "false"
-      EMIT_METRICS: "false"
-      EXPOSE_DEBUG: "true"
+      INFERENCE_URL: "${INFERENCE_URL:-http://host.docker.internal:8080}"
+      INFERENCE_READ_TIMEOUT_S: "${INFERENCE_READ_TIMEOUT_S:-60}"
+      SAFETY_MODE: "${SAFETY_MODE:-off}"
+      ENABLE_THINKING: "${ENABLE_THINKING:-false}"
+      EMIT_METRICS: "${EMIT_METRICS:-false}"
+      EXPOSE_DEBUG: "${EXPOSE_DEBUG:-true}"
+      METRICS_POLL_S: "${METRICS_POLL_S:-10}"
+      # Not read by the gateway yet (Phase 3): rate limiter and conversation store.
+      REDIS_URL: "redis://redis:6379/0"
+      DYNAMODB_ENDPOINT_URL: "http://dynamodb-local:8000"
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -30,11 +45,66 @@ services:
     profiles: ["full"]
     build: ./services/inference
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8081:8080"
     environment:
-      MODEL_PATH: "/models/model.gguf"   # rename or change to your file
-      LLAMA_PARALLEL: "2"
-      LLAMA_CTX: "4096"
-      LLAMA_THREADS: "4"
+      MODEL_PATH: "/models/${MODEL_FILE:-model.gguf}"
+      LLAMA_PARALLEL: "${INFERENCE_SLOTS:-4}"
+      LLAMA_CTX: "${INFERENCE_CTX:-8192}"
+      LLAMA_THREADS: "${INFERENCE_THREADS:-4}"
     volumes:
       - ./models:/models:ro
+
+  # Stand-in for the INTERNAL ALB (gateway -> inference), same idle timeout as
+  # the public one, like the single alb_idle_timeout_s SPEC value in CDK.
+  internal-alb:
+    profiles: ["full"]
+    image: nginx:1.27-alpine
+    environment:
+      ALB_NAME: "internal"
+      ALB_LISTEN_PORT: "8080"
+      ALB_UPSTREAM: "http://inference:8080"
+      ALB_IDLE_TIMEOUT_S: "${ALB_IDLE_TIMEOUT_S:-60}"
+    volumes:
+      - ./local/alb/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/alb-health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # Stand-in for the PUBLIC ALB (internet -> gateway). Load tests target :8080.
+  alb:
+    profiles: ["full"]
+    image: nginx:1.27-alpine
+    ports:
+      - "${ALB_PORT:-8080}:80"
+    environment:
+      ALB_NAME: "public"
+      ALB_LISTEN_PORT: "80"
+      ALB_UPSTREAM: "http://gateway:8000"
+      ALB_IDLE_TIMEOUT_S: "${ALB_IDLE_TIMEOUT_S:-60}"
+    volumes:
+      - ./local/alb/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/alb-health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    profiles: ["full", "deps"]
+    image: redis:7.4-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  dynamodb-local:
+    profiles: ["full", "deps"]
+    image: amazon/dynamodb-local:2.5.4
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory"]
+    ports:
+      - "127.0.0.1:8002:8000"

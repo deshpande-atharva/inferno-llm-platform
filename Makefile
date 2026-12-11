@@ -1,8 +1,16 @@
 # Inferno developer commands. Run from the repo root.
-#   make check    ASCII + ruff + tests (same as CI)
-#   make synth    cdk synth (free; never deploys)
-#   make up       local stack in Docker (PROFILE=full adds the inference container)
-#   make down     stop the local stack
+#   make check    ASCII + ruff + tests (same as CI)      make synth   cdk synth (free; never deploys)
+#   make up       local stack, waits until ready         make down    stop the local stack
+#   make logs     follow logs (SERVICE=gateway)          make dash    live terminal dashboard
+#   make measure  measure_throughput -> results/$(RESULTS)/measure.txt
+#   make load-containment / load-collapse   Artillery -> results/$(RESULTS)/*.json + summary.txt
+#
+# The local stack depends on the machine (scripts/local_stack.py):
+#   MACHINE=windows (default off macOS): docker-compose.windows.yml + --profile full,
+#                   public ALB stand-in on http://127.0.0.1:8080
+#   MACHINE=mac     (default on macOS):  gateway (+ redis, dynamodb-local) only,
+#                   native llama-server on :8080, gateway on http://127.0.0.1:8000
+# SPEC values: .env.local (created from .env.local.example on first `make up`).
 #
 # Uses the repo venv (.venv, see docs/DEV_SETUP.md) when it exists.
 
@@ -11,21 +19,33 @@ SHELL := /bin/bash
 VENV_BIN := $(CURDIR)/.venv/bin
 PYTHON ?= $(if $(wildcard $(VENV_BIN)/python),$(VENV_BIN)/python,python3)
 COMPOSE ?= docker compose
-# Extra compose files, e.g. COMPOSE_FILES="-f docker-compose.yml -f docker-compose.windows.yml"
-COMPOSE_FILES ?=
-# Compose profile, e.g. PROFILE=full
-PROFILE ?=
+# windows | mac; empty = detect
+MACHINE ?=
+# Compose arguments (files, profile, env files). Recursive (=) so .env.local and
+# .env.scenario are looked up when a recipe runs, not when make starts.
+COMPOSE_ARGS ?= $(shell MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py args)
+# Base URL for tests: the public ALB on windows, the gateway on mac.
+URL ?= $(shell MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py url)
+# Results folder under results/
+RESULTS ?= local-baseline
+# inference_slots of the running stack (for make measure)
+SLOTS ?= 4
+# make logs SERVICE=gateway (empty = all)
+SERVICE ?=
+# Extra args for make dash, e.g. DASH_ARGS="--window 120"
+DASH_ARGS ?=
+# Seconds make up waits for the gateway and the model
+READY_TIMEOUT_S ?= 600
 # Extra cdk synth args, e.g. SYNTH_ARGS="-c model_bucket=ci-placeholder"
 SYNTH_ARGS ?=
 
 LINT_PATHS := services scripts cdk
+RESULTS_DIR := results/$(RESULTS)
 
-COMPOSE_CMD = $(COMPOSE) $(COMPOSE_FILES) $(if $(PROFILE),--profile $(PROFILE))
-
-.PHONY: help check ascii lint test synth up down
+.PHONY: help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse
 
 help:
-	@sed -n '2,6p' Makefile
+	@sed -n '2,13p' Makefile
 
 check: ascii lint test
 
@@ -44,10 +64,54 @@ test:
 synth:
 	cd cdk && PATH="$(VENV_BIN):$$PATH" cdk synth --no-notices $(SYNTH_ARGS) > /dev/null && echo "synth OK"
 
-up:
-	$(COMPOSE_CMD) up --build -d
-	$(COMPOSE_CMD) ps
+# ---- local stack -------------------------------------------------------------
+
+env:
+	@test -f .env.local || { cp .env.local.example .env.local && echo "created .env.local from .env.local.example"; }
+
+up: env
+	@echo "machine: $$(MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py machine)"
+	$(COMPOSE) $(COMPOSE_ARGS) up --build -d
+	$(COMPOSE) $(COMPOSE_ARGS) ps
+	@$(MAKE) --no-print-directory wait
+
+# Ready = gateway /health is 200 AND llama-server answers through it (model loaded).
+wait:
+	@echo "waiting for $(URL) (gateway + model), up to $(READY_TIMEOUT_S)s..."; \
+	end=$$(( $$(date +%s) + $(READY_TIMEOUT_S) )); \
+	while [ $$(date +%s) -lt $$end ]; do \
+	  if curl -sf -o /dev/null --max-time 3 $(URL)/health && \
+	     curl -sf -o /dev/null --max-time 3 $(URL)/debug/metrics; then echo "ready: $(URL)"; exit 0; fi; \
+	  sleep 3; \
+	done; echo "not ready after $(READY_TIMEOUT_S)s: make logs"; exit 1
 
 # --profile '*' so containers started under any profile are stopped too.
 down:
-	$(COMPOSE) $(COMPOSE_FILES) --profile '*' down
+	$(COMPOSE) $(COMPOSE_ARGS) --profile '*' down
+
+ps:
+	$(COMPOSE) $(COMPOSE_ARGS) ps
+
+logs:
+	$(COMPOSE) $(COMPOSE_ARGS) logs -f --tail 100 $(SERVICE)
+
+dash:
+	$(PYTHON) scripts/local_metrics.py $(DASH_ARGS)
+
+# ---- measurements (LOCAL numbers) --------------------------------------------
+
+measure:
+	@mkdir -p $(RESULTS_DIR)
+	set -o pipefail; $(PYTHON) scripts/measure_throughput.py --url $(URL) --slots $(SLOTS) | tee $(RESULTS_DIR)/measure.txt
+
+load-containment:
+	@mkdir -p $(RESULTS_DIR)
+	set -o pipefail; cd load-test && artillery run --output ../$(RESULTS_DIR)/containment.json \
+	  --target $(URL) load-test-containment.yml | tee ../$(RESULTS_DIR)/containment.txt
+	$(PYTHON) scripts/summarize_artillery.py $(RESULTS_DIR)/containment.json --name containment
+
+load-collapse:
+	@mkdir -p $(RESULTS_DIR)
+	set -o pipefail; cd load-test && artillery run --output ../$(RESULTS_DIR)/collapse.json \
+	  --target $(URL) load-test.yml | tee ../$(RESULTS_DIR)/collapse.txt
+	$(PYTHON) scripts/summarize_artillery.py $(RESULTS_DIR)/collapse.json --name collapse
