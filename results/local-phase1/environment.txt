@@ -1,0 +1,33 @@
+# Local environment for Phase 1 results. 2026-12-11T23:20:13Z
+## host
+CPU(s):                               8
+Model name:                           11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz
+Thread(s) per core:                   2
+nproc (WSL2): 8
+               total        used        free      shared  buff/cache   available
+Mem:           7.6Gi       2.6Gi       1.3Gi       262Mi       4.2Gi       5.0Gi
+6.6.87.2-microsoft-standard-WSL2
+
+## docker
+server 29.10.1
+compose: docker compose -f docker-compose.yml -f docker-compose.windows.yml --profile full up --build -d
+SERVICE     IMAGE                     STATUS
+gateway     final-project-gateway     Up 4 minutes
+inference   final-project-inference   Up 4 minutes (healthy)
+inference base image: FROM --platform=linux/amd64 ghcr.io/ggml-org/llama.cpp:server-b12973
+
+## inference startup (docker logs)
+{"component":"inference","event":"starting","parallel":4,"ctx_total":8192,"ctx_per_slot":2048,"threads":4}
+0.03.747.609 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 2048, kv_unified = 'false'
+0.03.754.323 I srv  server_on_li: listening on http://0.0.0.0:8080
+
+## model
+1280835840 models/Qwen3.5-2B-Q4_K_M.gguf
+aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223  models/Qwen3.5-2B-Q4_K_M.gguf
+
+## llama-server /health
+HTTP/1.1 200 OK
+{"status":"ok"}
+
+## gateway /debug/config
+{"inference_read_timeout_s":60.0,"safety_mode":"off","enable_thinking":false}

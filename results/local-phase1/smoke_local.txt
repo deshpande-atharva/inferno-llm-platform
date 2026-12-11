@@ -1,0 +1,38 @@
+Smoke test against http://127.0.0.1:8000
+
+== 1. GET /health
+{"status":"ok"}
+
+== 2. POST /v1/chat (non-stream)
+text: 'A cache is a temporary storage area that holds frequently accessed data to reduce the time required for subsequent access requests.'
+output_tokens=23 ttft_ms=481.5 total_ms=2143.8 tokens_per_second=13.84 thinking_tokens=0 blocked=False
+
+== 3. POST /v1/chat (stream), first 5 SSE lines
+data: {"type": "delta", "text": "1"}
+data: {"type": "delta", "text": ","}
+data: {"type": "delta", "text": " "}
+data: {"type": "delta", "text": "2"}
+data: {"type": "delta", "text": ","}
+... (15 events total)
+data: {"type": "done", "output_tokens": 15, "thinking_tokens": 0, "ttft_ms": 421.6, "total_ms": 1485.9, "tokens_per_second": 14.09}
+
+== 4. GET /debug/metrics (llamacpp gauges)
+llamacpp:requests_processing 0
+llamacpp:requests_deferred 0
+
+== 5. GET /debug/slots
+slot 0: idle, n_ctx=2048
+slot 1: idle, n_ctx=2048
+slot 2: idle, n_ctx=2048
+slot 3: idle, n_ctx=2048
+4 slots
+
+== 6. 4 parallel chats (max_tokens=60)
+request 1: HTTP 200, 3.795337s, tokens=14 ttft_ms=715.7 tok/s=4.55
+request 2: HTTP 200, 14.841575s, tokens=60 ttft_ms=715.3 tok/s=4.25
+request 3: HTTP 200, 15.250011s, tokens=60 ttft_ms=1094.4 tok/s=4.24
+request 4: HTTP 200, 6.829915s, tokens=21 ttft_ms=703.7 tok/s=3.43
+wall clock: 15318 ms for 4 requests
+
+PASS: all smoke checks passed against http://127.0.0.1:8000
+smoke exit=0
