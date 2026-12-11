@@ -1,0 +1,39 @@
+# Override for an Intel/AMD machine (Windows 11 + WSL2, or Linux) that runs
+# EVERYTHING in Docker on CPU, as close as we can get to a 4 vCPU Fargate task.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.windows.yml --profile full up --build
+#   (or: make up PROFILE=full COMPOSE_FILES="-f docker-compose.yml -f docker-compose.windows.yml")
+#
+# What it changes from docker-compose.yml:
+#   - inference uses the real model file name and the AWS slot layout
+#     (4 slots x 2048 tokens = 8192 total context), 4 threads, 4 CPUs.
+#   - the gateway talks to inference over the compose network, not through the host.
+#   - inference has a healthcheck on llama-server /health, and the gateway waits
+#     for it, so the first chats do not get 503 while the model loads.
+#
+# Needs --profile full: the gateway depends on the inference service.
+# Do not use on Apple Silicon (amd64 emulation is very slow); see docs/DEV_SETUP.md.
+services:
+  inference:
+    environment:
+      MODEL_PATH: "/models/Qwen3.5-2B-Q4_K_M.gguf"
+      LLAMA_PARALLEL: "4"
+      LLAMA_CTX: "8192"
+      LLAMA_THREADS: "4"
+    volumes:
+      - ./models:/models:ro
+    cpus: 4
+    healthcheck:
+      # llama-server returns 503 "Loading model" until the weights are mapped.
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 60s
+
+  gateway:
+    environment:
+      INFERENCE_URL: "http://inference:8080"
+    depends_on:
+      inference:
+        condition: service_healthy
