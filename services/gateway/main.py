@@ -21,10 +21,10 @@ import os
 import re
 import time
 from contextlib import asynccontextmanager
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -333,9 +333,9 @@ async def generate(req: ChatRequest, stats: dict):
                         return
                     yield ("delta", piece)
     except httpx.ConnectError as exc:
-        raise UpstreamError(503, "inference unreachable: {}".format(type(exc).__name__))
+        raise UpstreamError(503, "inference unreachable: {}".format(type(exc).__name__)) from exc
     except httpx.TimeoutException as exc:
-        raise UpstreamError(504, "inference timeout: {}".format(type(exc).__name__))
+        raise UpstreamError(504, "inference timeout: {}".format(type(exc).__name__)) from exc
     finally:
         stats["output_tokens"] = exact_tokens if exact_tokens is not None else chunk_tokens
 
