@@ -5,6 +5,7 @@ models/*.gguf
 # Secrets and local environment
 .env
 .env.*
+!.env.local.example
 info7375.env
 *.pem
 
