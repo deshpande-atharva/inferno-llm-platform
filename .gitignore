@@ -1,0 +1,40 @@
+# Model weights: never commit (1-6 GB). They live in S3.
+models/*.gguf
+*.gguf
+
+# Secrets and local environment
+.env
+.env.*
+info7375.env
+*.pem
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# CDK
+cdk/cdk.out/
+cdk/cdk.context.json
+
+# Node / frontend
+node_modules/
+frontend/.next/
+frontend/out/
+
+# Load test and measurement output
+load-test/*.json
+results/raw/
+
+# OS junk
+.DS_Store
+__MACOSX/
+Thumbs.db
+.venv/
+
+# Local-only working notes (never committed). Only README.md is published.
+CLAUDE.md
+docs/
