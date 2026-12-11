@@ -1,0 +1,53 @@
+# Thinking toggle, direct to llama-server (inference container, :8080). LOCAL, 2026-12-11T23:18:26Z
+
+## A. server default (enable_thinking:false from entrypoint)
+POST http://127.0.0.1:8080/v1/chat/completions
+body: {"messages": [{"role": "user", "content": "Explain a load balancer in one sentence."}], "max_tokens": 400, "stream": true}
+mode: normal
+output_tokens (content chunks, as the gateway counts): 30
+thinking_tokens (reasoning_content chunks, as the gateway counts): 0
+completion_tokens (llama-server usage/timings): 31
+finish_reason: stop
+ttft_ms: 623.1  total_ms: 2995.6  predicted_per_second: 12.644649521926876
+reasoning_content:
+(none)
+content:
+A load balancer is a network device or software that distributes incoming network traffic across multiple servers to ensure high availability, scalability, and reliability for applications.
+
+## B. per-request override chat_template_kwargs.enable_thinking=true
+POST http://127.0.0.1:8080/v1/chat/completions
+body: {"messages": [{"role": "user", "content": "Explain a load balancer in one sentence."}], "max_tokens": 400, "stream": true, "chat_template_kwargs": {"enable_thinking": true}}
+mode: thinking
+output_tokens (content chunks, as the gateway counts): 0
+thinking_tokens (reasoning_content chunks, as the gateway counts): 386
+completion_tokens (llama-server usage/timings): 400
+finish_reason: length
+ttft_ms: 301.8  total_ms: 44244.2  predicted_per_second: 9.080312083271423
+reasoning_content:
+Thinking Process:
+
+1.  **Analyze the Request:**
+    *   Task: Explain a load balancer.
+    *   Constraint: One sentence.
+
+2.  **Define "Load Balancer":**
+    *   What is it? A network device/software.
+    *   What does it do? Distributes incoming traffic across multiple servers.
+    *   Why? To handle high traffic, improve reliability, and improve performance.
+    *   Key concept: Distribution of requests (traffic) across multiple servers.
+
+3.  **Drafting Initial Ideas:**
+    *   *Draft 1:* A load balancer is a server that distributes traffic to multiple servers. (Too simple)
+    *   *Draft 2:* It's a network device that takes requests from clients and sends them to the right server to handle them. (Accurate, but maybe wordy)
+    *   *Draft 3:* A load balancer is a system that distributes incoming network traffic across multiple servers to ensure reliability and performance. (Good, covers the "what" and "why").
+    *   *Draft 4:* It's a device that routes incoming traffic from multiple clients to various servers based on load. (Focuses on routing).
+
+4.  **Refining for Conciseness and Accuracy (One Sentence):**
+    *   *Draft 5:* A load balancer is a network device that distributes incoming network traffic across multiple servers to ensure high availability and performance.
+    *   *Draft 6:* It acts as a router for incoming web traffic, distributing requests across multiple servers to handle high loads efficiently.
+    *   *Draft 7:* A load balancer is a device that distributes incoming traffic across multiple servers to ensure high availability and performance.
+
+5.  **Selecting the Best Option:**
+    *   Draft 7 is clear and accurate. Let's make it slightly more
+content:
+(empty)
