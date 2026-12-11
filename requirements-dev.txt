@@ -1,0 +1,3 @@
+# Dev and CI tools. Runtime dependencies are in each component's requirements.txt.
+ruff>=0.15,<1.0
+pytest>=8.0
