@@ -1,0 +1,1 @@
+2026/12/12 21:22:05 [error] 38#38: *89 connect() failed (111: Connection refused) while connecting to upstream, client: 172.22.0.1, server: , request: "GET /health HTTP/1.1", upstream: "http://172.22.0.7:8000/health", host: "127.0.0.1:8080"

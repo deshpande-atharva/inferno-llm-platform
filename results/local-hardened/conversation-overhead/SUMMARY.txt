@@ -1,0 +1,13 @@
+Conversation store overhead LOCAL (Phase 3c), 2026-12-12. dynamodb-local 2.5.4 (persistent volume), gateway
+0.5 CPU, baseline settings (safety off). measure.py: 20 sequential turns, max_tokens 8, one conversation,
+grader key, straight to the gateway. Times from the gateway's conversation_turn log (log_gateway.txt).
+
+  history load (one Query, consistent read)              p50 15.8 ms   p99 96.3 ms
+  save (metadata update + 2 message puts, sequential)    p50 59.0 ms   p99 364.9 ms
+  API key lookups: 1 miss, 23 hits (key_cache_ttl_s 60): one DynamoDB read per key per minute
+  history after 19 turns: 38 messages, 384 tokens, budget 1,024 (no trimming needed)
+  stored 40 messages, message_count 40; DELETE 204, then GET 404
+
+- load is on the path before the first token; save runs in the finish hook (after the last byte for
+  streams, before the response for non-stream). Save could be one TransactWriteItems call instead of 3.
+- dynamodb-local is a Java process on the same laptop: not representative of DynamoDB. AWS number in Phase 9.
