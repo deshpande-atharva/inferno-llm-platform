@@ -21,6 +21,7 @@ def _choice(name: str, value: str, allowed: tuple[str, ...]) -> str:
 MAX_TOKENS_POLICIES = ("reject", "clamp")
 AUTH_MODES = ("none", "api_key")
 TOKEN_COUNT_MODES = ("estimate", "tokenize", "hybrid")
+ADMISSION_COUNTERS = ("memory", "redis_incr", "redis_lease")
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,19 @@ class Settings:
 
     # Phase 3a: cancel upstream generation when the client goes away
     disconnect_poll_s: float = 1.0
+
+    # Phase 3b: shared state in Redis (ElastiCache on AWS, the redis container locally)
+    redis_url: str = "redis://localhost:6379/0"
+    redis_timeout_ms: int = 100  # socket + connect timeout, no client retries
+    redis_retry_s: float = 5.0  # after a Redis error, skip Redis this long (circuit breaker)
+    gateway_count: int = 1  # Redis down: per-task fallback limit = ceil(admission_limit / this)
+    admission_counter: str = "redis_lease"  # memory | redis_incr (naive, Scenario H) | redis_lease
+    lease_ttl_s: float = 30.0  # a lease nobody renews disappears after this
+    lease_renew_s: float = 10.0  # live requests renew their leases this often
+
+    def __post_init__(self) -> None:
+        if self.lease_renew_s >= self.lease_ttl_s:
+            raise ValueError("LEASE_RENEW_S must be < LEASE_TTL_S (a live lease would expire)")
 
     @property
     def admission_limit(self) -> int:
@@ -103,4 +117,13 @@ class Settings:
             auth_mode=_choice("AUTH_MODE", env.get("AUTH_MODE", "none"), AUTH_MODES),
             api_keys_file=env.get("API_KEYS_FILE", ""),
             disconnect_poll_s=float(env.get("DISCONNECT_POLL_S", "1")),
+            redis_url=env.get("REDIS_URL", cls.redis_url),
+            redis_timeout_ms=int(env.get("REDIS_TIMEOUT_MS", "100")),
+            redis_retry_s=float(env.get("REDIS_RETRY_S", "5")),
+            gateway_count=int(env.get("GATEWAY_COUNT", "1")),
+            admission_counter=_choice(
+                "ADMISSION_COUNTER", env.get("ADMISSION_COUNTER", "redis_lease"), ADMISSION_COUNTERS
+            ),
+            lease_ttl_s=float(env.get("LEASE_TTL_S", "30")),
+            lease_renew_s=float(env.get("LEASE_RENEW_S", "10")),
         )

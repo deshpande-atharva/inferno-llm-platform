@@ -22,6 +22,14 @@ UNITS = {
     "InputTooLong": "Count",
     "TokenizeFallbacks": "Count",
     "ClientDisconnects": "Count",
+    # Phase 3b
+    "InFlight": "Count",
+    "AdmissionLeasesExpired": "Count",
+    "RateLimiterDegraded": "Count",
+    "RateLimited429": "Count",
+    "TokensCharged": "Count",
+    "TokensReconciled": "Count",
+    "CachedPromptTokens": "Count",
 }
 
 
