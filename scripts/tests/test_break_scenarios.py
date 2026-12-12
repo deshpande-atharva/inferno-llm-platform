@@ -280,3 +280,31 @@ def test_hardened_scenario_logs_go_under_the_scenario():
     dest = bs.logs_dir_for("scenario A hardened", "results/local-hardened/after", "T")
     assert dest.endswith("after/scenario-A/logs/hardened-T")
     assert bs.logs_dir_for("hardened", "r", "T").endswith("r/logs/hardened-T")
+
+
+def test_professor_profile_extracts_pinned_gateway_once(tmp_path):
+    calls = []
+
+    class Done:
+        stdout = b"tar-bytes"
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        if cmd[0] == "tar":
+            dest = cmd[cmd.index("-C") + 1]
+            (tmp_path / "local" / "professor-gateway" / "main.py").write_text("x")
+            assert dest.endswith("professor-gateway") and kw["input"] == b"tar-bytes"
+        return Done()
+
+    args = bs.profile_compose_args("professor", tmp_path, fake_run)
+    assert args == ["-f", "docker-compose.professor.yml"]
+    assert calls[0] == ["git", "archive", bs.PROFESSOR_COMMIT, "services/gateway"]
+    calls.clear()
+    assert bs.profile_compose_args("professor", tmp_path, fake_run) == args
+    assert calls == []  # already extracted
+    assert bs.profile_compose_args("hardened", tmp_path, fake_run) == []
+
+
+def test_professor_profile_turns_phase3_off():
+    pp = bs.PROFILES["professor"]
+    assert pp["auth_mode"] == "none" and pp["rate_limit_enabled"] == "false"

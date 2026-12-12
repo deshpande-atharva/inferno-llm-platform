@@ -33,6 +33,10 @@ stack (the scenario's keys win where both set one):
       --results-dir results/local-hardened/after         # hardened, no break
   python3 scripts/break_scenarios.py deploy A --local --profile hardened --apply \
       --results-dir results/local-hardened/after         # slots=1 on hardened
+--profile professor is a fresh "before" on today's machine state: the Phase 2
+gateway CODE (the professor's core, commit PROFESSOR_COMMIT) built from git
+into its own image via docker-compose.professor.yml; the rest of the stack is
+unchanged. Its env values only document the intent (that code has no knobs).
 Each SPEC context key maps to the env var of the same name in upper case
 (inference_slots -> INFERENCE_SLOTS), the names used in .env.local.example.
 """
@@ -229,6 +233,39 @@ PROFILES = {
 }
 
 
+# "professor": no Phase 3 code at all. The env values document the intent and
+# protect against running it with the current gateway by mistake; the real
+# "before" comes from building the Phase 2 gateway source (PROFILE_COMPOSE).
+PROFILES["professor"] = {
+    "auth_mode": "none",
+    "rate_limit_enabled": "false",
+    "admission_counter": "memory",
+    "safety_mode": "off",
+    "system_prompt_mode": "legacy",
+    "client_history_policy": "allow",
+}
+# Phase 2 baseline commit (results/local-baseline): gateway = professor's core.
+PROFESSOR_COMMIT = "a05a646"
+PROFILE_COMPOSE = {"professor": ("docker-compose.professor.yml", PROFESSOR_COMMIT,
+                                 os.path.join("local", "professor-gateway"))}
+
+
+def profile_compose_args(profile, root=None, run=subprocess.run) -> list:
+    """Extra compose args for a profile that swaps code (professor): extracts the
+    pinned gateway source with git archive (once) and returns ["-f", file]."""
+    if profile not in PROFILE_COMPOSE:
+        return []
+    root = str(root or local_stack.REPO_ROOT)
+    compose_file, commit, src = PROFILE_COMPOSE[profile]
+    dest = os.path.join(root, src)
+    if not os.path.exists(os.path.join(dest, "main.py")):
+        os.makedirs(dest, exist_ok=True)
+        archive = run(["git", "archive", commit, "services/gateway"], cwd=root, capture_output=True, check=True)
+        run(["tar", "-x", "--strip-components=2", "-C", dest], input=archive.stdout, check=True)
+        print("Extracted services/gateway @ {} -> {}".format(commit, src))
+    return ["-f", compose_file]
+
+
 def profile_context(profile, context: dict) -> dict:
     """The profile's values with the scenario's overrides on top."""
     if not profile:
@@ -379,7 +416,7 @@ def save_previous_logs(machine: str, results_dir: str, run=subprocess.run):
 
 
 def do_deploy_local(context: dict, apply: bool, label: str, results_dir: str = DEFAULT_RESULTS_DIR,
-                    save_logs: bool = True):
+                    save_logs: bool = True, profile=None):
     machine = local_stack.detect_machine()
     env_path = os.path.join(str(local_stack.REPO_ROOT), local_stack.ENV_SCENARIO)
     env = local_env(context)
@@ -404,7 +441,10 @@ def do_deploy_local(context: dict, apply: bool, label: str, results_dir: str = D
         save_previous_logs(machine, results_dir)
     with open(env_path, "w") as fh:
         fh.write(scenario_env_text(context, label))
-    cmd = local_stack.compose_cmd(machine) + ["up", "-d"]
+    # A code-swapping profile adds its compose file and builds; any other deploy
+    # leaves it out, so compose recreates the gateway from the current image.
+    extra = profile_compose_args(profile)
+    cmd = local_stack.compose_cmd(machine) + extra + ["up", "-d"] + (["--build"] if extra else [])
     print("$ " + " ".join(cmd))
     subprocess.run(cmd, cwd=str(local_stack.REPO_ROOT), check=True)
     url = local_stack.base_url(machine)
@@ -1029,7 +1069,7 @@ def main():
             if args.scenario == "E":
                 print("Scenario E (scale-out lag) is AWS-only: run it in Phase 9.")
                 return
-            do_deploy_local(context, args.apply, label, args.results_dir, not args.no_save_logs)
+            do_deploy_local(context, args.apply, label, args.results_dir, not args.no_save_logs, args.profile)
         else:
             do_deploy(context, args.apply)
     elif args.cmd == "run":
@@ -1055,7 +1095,7 @@ def main():
         context = profile_context(args.profile, {})
         label = args.profile or "reset"
         if args.local:
-            do_deploy_local(context, args.apply, label, args.results_dir, not args.no_save_logs)
+            do_deploy_local(context, args.apply, label, args.results_dir, not args.no_save_logs, args.profile)
         else:
             do_deploy(context, args.apply)
 
