@@ -15,6 +15,13 @@ UNITS = {
     "RequestsQueued": "Count",
     "SafetyBlocks": "Count",
     "UpstreamErrors": "Count",
+    # Phase 3a
+    "AdmissionRejected": "Count",
+    "AuthFailures": "Count",
+    "MaxTokensRejected": "Count",
+    "InputTooLong": "Count",
+    "TokenizeFallbacks": "Count",
+    "ClientDisconnects": "Count",
 }
 
 

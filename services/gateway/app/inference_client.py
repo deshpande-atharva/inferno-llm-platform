@@ -7,6 +7,7 @@ import re
 import time
 from collections.abc import AsyncIterator
 
+import anyio
 import httpx
 
 from app.metrics import Metrics, log
@@ -20,6 +21,14 @@ class UpstreamError(Exception):
         super().__init__(message)
         self.status = status
         self.message = message
+
+    @property
+    def context_exceeded(self) -> bool:
+        """llama-server's 400 when prompt + max_tokens do not fit in a slot's
+        context (exceed_context_size_error). The gateway reports it as
+        input_too_long, like its own input-length cap."""
+        text = self.message.lower()
+        return self.status == 400 and ("exceed_context_size" in text or "context size" in text)
 
 
 def parse_prometheus(text: str) -> dict[str, float]:
@@ -73,63 +82,72 @@ class InferenceClient:
         chunk_tokens = 0
         exact_tokens = None
 
+        request = self.http.build_request(
+            "POST", self.base_url + "/v1/chat/completions", json=payload, timeout=timeout
+        )
+        resp: httpx.Response | None = None
         try:
-            async with self.http.stream(
-                "POST", self.base_url + "/v1/chat/completions", json=payload, timeout=timeout
-            ) as resp:
-                if resp.status_code != 200:
-                    body = (await resp.aread()).decode("utf-8", errors="replace")[:500]
-                    raise UpstreamError(resp.status_code, body)
+            resp = await self.http.send(request, stream=True)
+            if resp.status_code != 200:
+                body = (await resp.aread()).decode("utf-8", errors="replace")[:500]
+                raise UpstreamError(resp.status_code, body)
 
-                async for line in resp.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    data = line[6:].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        obj = json.loads(data)
-                    except json.JSONDecodeError:
-                        continue
+            async for line in resp.aiter_lines():
+                if not line.startswith("data: "):
+                    continue
+                data = line[6:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    obj = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
 
-                    # llama.cpp reports exact counts in usage/timings on the last chunk
-                    usage = obj.get("usage") or {}
-                    timings = obj.get("timings") or {}
-                    if usage.get("completion_tokens") is not None:
-                        exact_tokens = int(usage["completion_tokens"])
-                    elif timings.get("predicted_n") is not None:
-                        exact_tokens = int(timings["predicted_n"])
+                # llama.cpp reports exact counts in usage/timings on the last chunk
+                usage = obj.get("usage") or {}
+                timings = obj.get("timings") or {}
+                if usage.get("completion_tokens") is not None:
+                    exact_tokens = int(usage["completion_tokens"])
+                elif timings.get("predicted_n") is not None:
+                    exact_tokens = int(timings["predicted_n"])
 
-                    choices = obj.get("choices") or []
-                    if not choices:
-                        continue
-                    delta = choices[0].get("delta") or {}
+                choices = obj.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
 
-                    thinking = delta.get("reasoning_content")
-                    if thinking:
-                        # Thinking tokens occupy the slot but are not shown to the user
-                        stats["thinking_tokens"] += 1
-                        chunk_tokens += 1
-                        if stats["ttft_ms"] is None:
-                            stats["ttft_ms"] = (time.time() - start) * 1000
+                thinking = delta.get("reasoning_content")
+                if thinking:
+                    # Thinking tokens occupy the slot but are not shown to the user
+                    stats["thinking_tokens"] += 1
+                    chunk_tokens += 1
+                    if stats["ttft_ms"] is None:
+                        stats["ttft_ms"] = (time.time() - start) * 1000
 
-                    piece = delta.get("content")
-                    if piece:
-                        chunk_tokens += 1
-                        if stats["ttft_ms"] is None:
-                            stats["ttft_ms"] = (time.time() - start) * 1000
-                        text += piece
-                        reason = safety.check_output(text)
-                        if reason:
-                            yield ("blocked", reason)
-                            return
-                        yield ("delta", piece)
+                piece = delta.get("content")
+                if piece:
+                    chunk_tokens += 1
+                    if stats["ttft_ms"] is None:
+                        stats["ttft_ms"] = (time.time() - start) * 1000
+                    text += piece
+                    reason = safety.check_output(text)
+                    if reason:
+                        yield ("blocked", reason)
+                        return
+                    yield ("delta", piece)
         except httpx.ConnectError as exc:
             raise UpstreamError(503, "inference unreachable: {}".format(type(exc).__name__)) from exc
         except httpx.TimeoutException as exc:
             raise UpstreamError(504, "inference timeout: {}".format(type(exc).__name__)) from exc
         finally:
             stats["output_tokens"] = exact_tokens if exact_tokens is not None else chunk_tokens
+            if resp is not None:
+                # Closing the upstream response closes the connection to
+                # llama-server mid-generation, which makes it cancel the task and
+                # free the slot (Scenario C). Shielded: this also runs while the
+                # request is being cancelled because the client went away.
+                with anyio.CancelScope(shield=True):
+                    await resp.aclose()
 
     async def poll_metrics(self, interval_s: float, metrics: Metrics) -> None:
         """Every interval_s seconds, read slot usage from llama-server.
