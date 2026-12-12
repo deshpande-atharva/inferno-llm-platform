@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
-import Home from "@/app/page";
+import { Wordmark } from "@/components/Wordmark";
 
-test("renders the product name, never another brand", () => {
-  render(<Home />);
-  expect(screen.getByRole("heading")).toHaveTextContent("Inferno");
+test("the wordmark says Inferno", () => {
+  render(<Wordmark />);
+  expect(screen.getByText("Inferno")).toBeInTheDocument();
 });

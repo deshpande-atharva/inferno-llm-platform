@@ -1,7 +1,13 @@
+"use client";
+
+import { useEffect } from "react";
+import { BootScreen, useInfernoMaybe } from "@/lib/session";
+
+/** "/" -> the chat when signed in, otherwise the login page. */
 export default function Home() {
-  return (
-    <main className="grid min-h-dvh place-items-center">
-      <h1 className="display text-4xl">Inferno</h1>
-    </main>
-  );
+  const ctx = useInfernoMaybe();
+  useEffect(() => {
+    if (ctx) window.location.replace(ctx.auth.isSignedIn() ? "/chat/" : "/login/");
+  }, [ctx]);
+  return <BootScreen label="Opening Inferno" />;
 }

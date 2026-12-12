@@ -5,6 +5,7 @@ import "@fontsource-variable/fraunces";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
+import { InfernoProvider } from "@/lib/session";
 
 export const metadata: Metadata = {
   title: "Inferno",
@@ -33,7 +34,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body className="min-h-dvh bg-paper text-ink">{children}</body>
+      <body className="min-h-dvh bg-paper text-ink">
+        <InfernoProvider>{children}</InfernoProvider>
+      </body>
     </html>
   );
 }
