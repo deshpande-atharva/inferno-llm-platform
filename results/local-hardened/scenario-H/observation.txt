@@ -23,12 +23,24 @@ AFTER: deploy H --local --after (ADMISSION_COUNTER=redis_lease, lease_ttl_s 30, 
   dead task's last renewal (renewals every 10 s from startup 22:49:10.7 -> last one ~22:49:20.7, expiry
   ~22:49:50.7). No reset, no operator.
 
-Finding (bug, observability only): AdmissionLeasesExpired stayed 0 and no admission_leases_expired event was
-  logged. The lease renewer also sets a 31 s key TTL on the GLOBAL admission set; with the only gateway dead,
-  nobody refreshed it, so Redis deleted the whole key at ~22:49:51.7 instead of the next acquire removing the
-  4 expired leases one by one (which is what logs and counts them). Recovery is correct either way; the metric
-  undercounts whenever every holder dies (always with gateway_count=1). Fix: no key TTL on the global set
-  (only per-user lease sets need one). Not fixed in this run.
+Finding (bug, observability only, FIXED in commit be6ba32): in this first AFTER run AdmissionLeasesExpired
+  stayed 0 and no admission_leases_expired event was logged. The lease renewer also set a 31 s key TTL on the
+  GLOBAL admission set; with the only gateway dead, nobody refreshed it, so Redis deleted the whole key at
+  ~22:49:51.7 instead of the next acquire removing the 4 expired leases one by one (which is what logs and
+  counts them). Recovery was correct either way; the metric undercounted whenever every holder died (always
+  with gateway_count=1). Fix: only per-user lease sets get a key TTL; acquire PERSISTs the global set.
 
-Caveat: before/ has no gateway log (that container was recreated by the --after deploy); the client output,
-the ALB log and the inference log agree on every event above.
+AFTER RERUN (fixed gateway, same settings: ADMISSION_COUNTER=redis_lease, lease_ttl_s 30, lease_renew_s 10).
+  Output: after-rerun/after.txt. Logs: after-rerun/ (all services incl. gateway, saved by the new
+  `reset --local` log capture before containers were recreated).
+  Fill sent 22:57:37.8; gateway (started 22:57:36.1) renewed the 4 leases at ~22:57:46.1 -> expiry ~22:58:16.1.
+  Kill at 22:57:47.1 (4 x ALB 502 after 9.3 s); llama-server cancelled the 4 tasks (slots busy 0); leases=4.
+  Gateway restarted (startup 22:57:52.5). Probes 1-5: 429 overloaded. The leases expired ~29.0 s after the
+  kill; the next probe (22:58:21.3, 34.3 s after the kill, 29 s after the restart; probes are ~6 s apart)
+  got 200, and that acquire logged admission_leases_expired expired=4 (in_flight 1 = the probe itself).
+  AdmissionLeasesExpired = 4 (was 0). Then 10/10 probes 200. No redis-py UserWarning at startup (also fixed).
+  RESULT: same recovery (lease_ttl_s after the last renewal), and now the dashboard says why.
+
+Caveat: before/ and after/ were collected after the fact, and before/ has no gateway log (that container was
+recreated by the --after deploy); the client output, the ALB log and the inference log agree on every event
+above. Since commit be6ba32, deploy/reset --local save every service's logs before recreating containers.

@@ -1,0 +1,26 @@
+Admission counter before the run: incr=0 leases=0 (slots busy 0)
+1. Fill: 4 long requests (the admission limit locally is 4 slots + buffer 0).
+   in flight: incr=0 leases=4, slots busy 4
+2. Kill the gateway mid-request: docker compose kill gateway
+   fill requests ended: [502, 502, 502, 502]
+   after the kill: incr=0 leases=4, slots busy 0
+3. Start it again: docker compose up -d gateway
+4. Probe every 5 s for 90 s (max_tokens 8):
+     t probe              counter                    slots busy
+    0s 429:overloaded     incr=0 leases=4            0
+    6s 429:overloaded     incr=0 leases=4            0
+   11s 429:overloaded     incr=0 leases=4            0
+   17s 429:overloaded     incr=0 leases=4            0
+   22s 429:overloaded     incr=0 leases=4            0
+   29s 200                incr=0 leases=0            0
+   35s 200                incr=0 leases=0            0
+   41s 200                incr=0 leases=0            0
+   48s 200                incr=0 leases=0            0
+   54s 200                incr=0 leases=0            0
+   60s 200                incr=0 leases=0            0
+   66s 200                incr=0 leases=0            0
+   73s 200                incr=0 leases=0            0
+   79s 200                incr=0 leases=0            0
+   85s 200                incr=0 leases=0            0
+
+RESULT: first 200 29 s after the gateway restarted.
