@@ -90,6 +90,10 @@ services:
       OTPM_CHARGE_EVERY_N: "${OTPM_CHARGE_EVERY_N:-16}"
       OTPM_EXHAUSTION_POLICY: "${OTPM_EXHAUSTION_POLICY:-finish}"
       RATELIMIT_FAIL_MODE: "${RATELIMIT_FAIL_MODE:-open}"
+      # Phase 5: GET /v1/admin/stats counters
+      ADMIN_STATS_ENABLED: "${ADMIN_STATS_ENABLED:-true}"
+      ADMIN_STATS_WINDOW_MIN: "${ADMIN_STATS_WINDOW_MIN:-15}"
+      ADMIN_STATS_TOP_USERS: "${ADMIN_STATS_TOP_USERS:-20}"
       # Phase 3c: the gateway's DynamoDB table (keys + conversations) in dynamodb-local.
       DYNAMODB_ENDPOINT_URL: "http://dynamodb-local:8000"
       TABLE_NAME: "inferno"

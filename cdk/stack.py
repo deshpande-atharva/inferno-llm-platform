@@ -102,6 +102,10 @@ DEFAULTS = {
     "lease_renew_s": "10",            # SPEC: live requests renew their leases this often
     "redis_timeout_ms": "100",        # SPEC: Redis socket/connect timeout, no retries
     "redis_retry_s": "5",             # SPEC: after a Redis error, skip Redis this long
+    # Phase 5 admin page: per-minute counters in Redis (fire-and-forget, kept 2 h)
+    "admin_stats_enabled": "true",    # SPEC: record admissions / 429s / tokens per minute and user
+    "admin_stats_window_min": "15",   # SPEC: minutes of history GET /v1/admin/stats returns
+    "admin_stats_top_users": "20",    # SPEC: rows in the per-user table
     "cache_mode": "node",             # SPEC: node (one cache.t4g.micro) | serverless
     "cache_node_type": "cache.t4g.micro",  # SPEC: node size for cache_mode=node
     # DynamoDB: API keys + conversation store (Phase 3c). docs/REFERENCE_SPEC.md.
@@ -376,6 +380,9 @@ class LlmServingStack(Stack):
                 "OTPM_CHARGE_EVERY_N": ctx("otpm_charge_every_n"),
                 "OTPM_EXHAUSTION_POLICY": ctx("otpm_exhaustion_policy"),
                 "RATELIMIT_FAIL_MODE": ctx("ratelimit_fail_mode"),
+                "ADMIN_STATS_ENABLED": ctx("admin_stats_enabled"),
+                "ADMIN_STATS_WINDOW_MIN": ctx("admin_stats_window_min"),
+                "ADMIN_STATS_TOP_USERS": ctx("admin_stats_top_users"),
             },
             port_mappings=[ecs.PortMapping(container_port=8000)],
             logging=ecs.LogDrivers.aws_logs(stream_prefix="gateway", log_group=log_group("Gateway")),

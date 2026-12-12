@@ -73,6 +73,9 @@ def test_gateway_defaults_match_cdk():
     assert s.jwt_leeway_s == float(d["jwt_leeway_s"])
     assert s.jwt_groups_claim == d["jwt_groups_claim"]
     assert s.jwt_default_tier == d["jwt_default_tier"]
+    assert str(s.admin_stats_enabled).lower() == d["admin_stats_enabled"]
+    assert s.admin_stats_window_min == int(d["admin_stats_window_min"])
+    assert s.admin_stats_top_users == int(d["admin_stats_top_users"])
 
 
 def longest_prompt_estimate() -> int:
