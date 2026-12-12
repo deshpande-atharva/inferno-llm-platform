@@ -32,6 +32,12 @@ services:
       INFERENCE_URL: "${INFERENCE_URL:-http://host.docker.internal:8080}"
       INFERENCE_READ_TIMEOUT_S: "${INFERENCE_READ_TIMEOUT_S:-60}"
       SAFETY_MODE: "${SAFETY_MODE:-off}"
+      # Phase 3c safety (same names and defaults as cdk/stack.py DEFAULTS)
+      SYSTEM_PROMPT_MODE: "${SYSTEM_PROMPT_MODE:-legacy}"
+      SAFETY_HOLDBACK_CHARS: "${SAFETY_HOLDBACK_CHARS:-0}"
+      SAFETY_MIN_PARTIAL_CHARS: "${SAFETY_MIN_PARTIAL_CHARS:-8}"
+      CLASSIFIER_MODE: "${CLASSIFIER_MODE:-off}"
+      CLASSIFIER_THRESHOLD: "${CLASSIFIER_THRESHOLD:-0.5}"
       ENABLE_THINKING: "${ENABLE_THINKING:-false}"
       EMIT_METRICS: "${EMIT_METRICS:-false}"
       EXPOSE_DEBUG: "${EXPOSE_DEBUG:-false}"

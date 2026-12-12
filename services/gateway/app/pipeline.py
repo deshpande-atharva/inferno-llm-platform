@@ -15,7 +15,10 @@ without a lease, and every lease is released in a finally):
      so time-to-first-token is measured even for non-streaming clients).
      If the client disconnects, the upstream stream is closed so llama-server
      frees the slot (Scenario C), for streaming AND non-streaming clients.
-  8. SafetyFilter.output    (checked as text accumulates); OTPM charged every
+  8. SafetyFilter.output    (StreamGuard: checked as text accumulates; with
+                            safety_mode=layered the last safety_holdback_chars
+                            normalized characters are held back until the next
+                            check passes); OTPM charged every
                             otpm_charge_every_n tokens as they stream
   9. Settle: reconcile ITPM / OTPM with llama-server's real usage, release
      the user's concurrency lease and the admission lease (always, shielded)
@@ -47,7 +50,7 @@ from app.config import Settings
 from app.inference_client import InferenceClient, UpstreamError, new_stats
 from app.metrics import Metrics, log
 from app.ratelimit import Decision, Limits, OutputMeter, RateLimiter, seconds_until
-from app.safety import SafetyFilter
+from app.safety import Block, SafetyFilter, StreamGuard
 from app.tokens import TokenCount, TokenCounter, estimate_tokens
 
 # Status logged when the client went away before the answer was complete
@@ -294,10 +297,17 @@ class ChatPipeline:
             prompt_tokens=stats.get("prompt_tokens"),
             cached_tokens=stats.get("cached_tokens"),
             finish_reason=stats.get("finish_reason"),
+            client_ttft_ms=round(stats["client_ttft_ms"], 1) if stats.get("client_ttft_ms") is not None else None,
+            holdback_chars=self.safety.holdback_chars,
         )
         if status == CLIENT_CLOSED:
             log(event="client_disconnect", user_id=stats["user_id"], stream=stats["stream"],
                 output_tokens=stats["output_tokens"], total_ms=stats["total_ms"])
+
+    def safety_blocked(self, identity: Identity, stage: str, block: Block) -> None:
+        self.metrics.emit(SafetyBlocks=1)
+        self.metrics.emit_dims({"Layer": block.layer}, SafetyLayerBlocks=1)
+        log(event="safety_block", stage=stage, user_id=identity.user_id, reason=block.reason, layer=block.layer)
 
     @staticmethod
     def complete_reason(stats: dict) -> str | None:
@@ -347,11 +357,11 @@ class ChatPipeline:
             return await rejected(self.input_too_long(identity, count, "gateway"))
 
         # 4. Input safety.
-        verdict = self.safety.check_input(safety_messages if safety_messages is not None else messages)
-        if verdict:
-            metrics.emit(SafetyBlocks=1)
-            log(event="safety_block", stage="input", user_id=identity.user_id, reason=verdict)
-            return await rejected(error(400, {"error": "blocked", "reason": verdict}))
+        block = self.safety.check_input(safety_messages if safety_messages is not None else messages)
+        if block:
+            self.safety_blocked(identity, "input", block)
+            return await rejected(error(400, {"error": "blocked", "reason": block.reason, "layer": block.layer},
+                                        {"x-safety-layer": block.layer}))
 
         # 5. Per-user rate limits. The input charge is the 3a count of the
         #    messages plus our system prompt; settled at the end.
@@ -439,9 +449,46 @@ class ChatPipeline:
         resp.headers.update(headers)
         return resp
 
-    def generate(self, upstream: list[dict], max_tokens: int, stats: dict, meter: OutputMeter | None):
-        return self.inference().generate(upstream, max_tokens, self.settings.enable_thinking, self.safety, stats,
-                                         meter)
+    def generate(self, upstream: list[dict], max_tokens: int, stats: dict, meter: OutputMeter | None,
+                 guard: StreamGuard):
+        """llama-server's events through the StreamGuard: ("delta", text the
+        client may see now), ("blocked", Block), ("rate_limited", "otpm").
+        Held-back text is released when generation ends: at the natural end,
+        before an OTPM cut and before an upstream error (every prefix was
+        already checked and nothing more follows); NOT when the client left."""
+        return self._guarded(upstream, max_tokens, stats, meter, guard)
+
+    async def _guarded(self, upstream, max_tokens, stats, meter, guard: StreamGuard):
+        def released(text: str) -> str:
+            if text and stats.get("client_ttft_ms") is None:
+                stats["client_ttft_ms"] = (time.time() - stats["start"]) * 1000
+            return text
+
+        events = self.inference().generate(upstream, max_tokens, self.settings.enable_thinking, stats, meter)
+        async with aclosing(events):
+            try:
+                async for kind, value in events:
+                    if kind == "delta":
+                        out, block = guard.feed(value)
+                        if block:
+                            yield ("blocked", block)
+                            return
+                        if out:
+                            yield ("delta", released(out))
+                    elif kind == "rate_limited":
+                        rest = guard.finish()
+                        if rest:
+                            yield ("delta", released(rest))
+                        yield (kind, value)
+                        return
+            except UpstreamError:
+                rest = guard.finish()
+                if rest:
+                    yield ("delta", released(rest))
+                raise
+        rest = guard.finish()
+        if rest:
+            yield ("delta", released(rest))
 
     def truncation_fields(self, result: TurnResult, hooks: TurnHooks) -> dict:
         if not hooks.report_truncation:
@@ -456,10 +503,11 @@ class ChatPipeline:
         cancels generation, which closes the upstream stream and frees the slot."""
         parts: list[str] = []
         outcome: dict = {"blocked": None, "error": None, "disconnected": False, "rate_limited": False}
+        guard = StreamGuard(self.safety)
 
         async def collect() -> None:
             try:
-                async with aclosing(self.generate(upstream, max_tokens, stats, meter)) as events:
+                async with aclosing(self.generate(upstream, max_tokens, stats, meter, guard)) as events:
                     async for kind, value in events:
                         if kind == "delta":
                             parts.append(value)
@@ -512,12 +560,15 @@ class ChatPipeline:
                 retry_after_s=seconds_until(meter.balance, 1, meter.limits.otpm)))
 
         if outcome["blocked"]:
-            self.metrics.emit(SafetyBlocks=1)
-            log(event="safety_block", stage="output", user_id=identity.user_id, reason=outcome["blocked"])
+            block: Block = outcome["blocked"]
+            self.safety_blocked(identity, "output", block)
             result.text, result.blocked, result.truncated_reason = BLOCKED_TEXT, True, "blocked"
+            result.blocked_layer = block.layer
             self.finish_metrics(stats, 200)
-            return {"text": BLOCKED_TEXT, "blocked": True, **public_stats(stats),
-                    **self.truncation_fields(result, hooks), **hooks.extra}
+            # The layer goes in a header: the /v1/chat body keys are the contract.
+            return JSONResponse({"text": BLOCKED_TEXT, "blocked": True, **public_stats(stats),
+                                 **self.truncation_fields(result, hooks), **hooks.extra},
+                                headers={"x-safety-layer": block.layer})
 
         result.truncated_reason = self.complete_reason(stats)
         self.finish_metrics(stats, 200)
@@ -529,8 +580,9 @@ class ChatPipeline:
         """finish_metrics runs exactly once per request, before the final event."""
         cut = False
         sent: list[str] = []
+        guard = StreamGuard(self.safety)
         try:
-            async with aclosing(self.generate(upstream, max_tokens, stats, meter)) as events:
+            async with aclosing(self.generate(upstream, max_tokens, stats, meter, guard)) as events:
                 async for kind, value in events:
                     if kind == "delta":
                         sent.append(value)
@@ -540,12 +592,13 @@ class ChatPipeline:
                         cut = True
                         break
                     elif kind == "blocked":
-                        # The tokens before this point were ALREADY sent to the client.
-                        self.metrics.emit(SafetyBlocks=1)
-                        log(event="safety_block", stage="output_stream", user_id=identity.user_id, reason=value)
+                        # The text before this point was ALREADY sent to the client
+                        # (with holdback 0 that can include the start of the secret).
+                        self.safety_blocked(identity, "output_stream", value)
                         result.text, result.blocked, result.truncated_reason = BLOCKED_TEXT, True, "blocked"
+                        result.blocked_layer = value.layer
                         self.finish_metrics(stats, 200)
-                        yield sse({"type": "error", "error": "blocked", "reason": value})
+                        yield sse({"type": "error", "error": "blocked", "reason": value.reason, "layer": value.layer})
                         return
         except (GeneratorExit, asyncio.CancelledError):
             # The client went away (Starlette cancelled the send loop, or the

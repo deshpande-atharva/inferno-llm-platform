@@ -38,6 +38,7 @@ UNITS = {
     "ConversationTurnLockLost": "Count",
     "ConversationStoreErrors": "Count",
     "ClientHistoryRejected": "Count",
+    "SafetyLayerBlocks": "Count",
 }
 
 
