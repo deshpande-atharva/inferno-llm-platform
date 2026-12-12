@@ -190,6 +190,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             estimated_tokens=count.estimated_tokens if count else None,
             counted_tokens=count.counted_tokens if count else None,
             count_method=count.method if count else None,
+            prompt_tokens=stats.get("prompt_tokens"),
+            cached_tokens=stats.get("cached_tokens"),
         )
         if status == CLIENT_CLOSED:
             log(event="client_disconnect", user_id=stats["user_id"], stream=stats["stream"],
