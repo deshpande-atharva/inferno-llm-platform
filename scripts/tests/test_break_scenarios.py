@@ -257,3 +257,26 @@ def test_summarize_file_rescores_saved_rows(tmp_path):
     path = tmp_path / "rows.json"
     path.write_text(__import__("json").dumps({"rows": rows}))
     assert "max 0 of 12" in bs.summarize_d_file(str(path))
+
+
+def test_hardened_profile_has_every_phase3_defense():
+    hp = bs.PROFILES["hardened"]
+    assert hp["auth_mode"] == "api_key"
+    assert hp["admission_queue_buffer"] == "0"
+    assert hp["rate_limit_enabled"] == "true" and hp["admission_counter"] == "redis_lease"
+    assert hp["safety_mode"] == "layered" and hp["system_prompt_mode"] == "no_secret"
+    assert hp["client_history_policy"] == "reject_assistant_turns"
+
+
+def test_profile_context_scenario_wins():
+    merged = bs.profile_context("hardened", bs.SCENARIOS["A"]["context"])
+    assert merged["INFERENCE_SLOTS".lower()] == "1"
+    assert merged["safety_mode"] == "layered"
+    assert bs.profile_context("hardened", {"safety_mode": "off"})["safety_mode"] == "off"
+    assert bs.profile_context(None, {"x": "1"}) == {"x": "1"}
+
+
+def test_hardened_scenario_logs_go_under_the_scenario():
+    dest = bs.logs_dir_for("scenario A hardened", "results/local-hardened/after", "T")
+    assert dest.endswith("after/scenario-A/logs/hardened-T")
+    assert bs.logs_dir_for("hardened", "r", "T").endswith("r/logs/hardened-T")
