@@ -9,5 +9,5 @@ Gateway: 5 x 200; TTFT p50 357 / p99 391 ms; RequestsQueued max 0, SlotsBusy max
 Versus "before" (professor, 1 slot, same rate, 18.1 tok/s): 6 x 200 + 12 x 504 at 60 s, queue max 13, TTFT
 0.1 -> 59.9 s by queue position, 4 answers (54.3 s of the only slot) finished for clients that were gone.
 After: one fewer 200, but every client knew in 9 ms or got its answer in ~11 s; the queue (and the invisible
-TTFT growth that defined Scenario A) is gone. The slot was never idle while work was refused either: the 5
-admitted requests ran back to back (ALB arrival-to-answer 11.1-11.7 s, next 200 admitted as the previous ended).
+TTFT growth that defined Scenario A) is gone. Cost: with no queue the slot idled ~2 s between answers
+(answers ended 22:56:36, :49, :57:03, :16, :30; the next admitted arrival came 2-3 s later, arrivals every 3.3 s).
