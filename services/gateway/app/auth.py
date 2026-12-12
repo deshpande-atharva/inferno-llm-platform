@@ -271,6 +271,13 @@ class Authenticator:
         return Identity(user_id=record.user_id, role=record.role, authenticated=True, tier=record.tier,
                         limits=record.limits)
 
+    async def require_key(self, authorization: str | None) -> Identity:
+        """Conversation endpoints: a key is required in EVERY auth_mode. With
+        auth_mode=none a body user_id would let anyone read anyone's history."""
+        record = await self.lookup(authorization)
+        return Identity(user_id=record.user_id, role=record.role, authenticated=True, tier=record.tier,
+                        limits=record.limits)
+
     async def require_admin(self, authorization: str | None) -> Identity:
         """Debug endpoints: an admin key is required in EVERY auth_mode."""
         record = await self.lookup(authorization)

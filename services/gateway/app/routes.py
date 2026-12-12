@@ -26,6 +26,12 @@ from app.admission import (
 )
 from app.auth import Authenticator, AuthError, CachedKeyStore, DynamoKeyStore, InMemoryKeyStore, KeyStore
 from app.config import Settings
+from app.conversation_routes import add_conversation_routes
+from app.conversations import (
+    ConversationRepository,
+    DynamoConversationRepository,
+    InMemoryConversationRepository,
+)
 from app.dynamo import DynamoTable, make_client
 from app.inference_client import InferenceClient
 from app.metrics import Metrics, log
@@ -79,6 +85,13 @@ def make_key_store(settings: Settings, table: DynamoTable | None, metrics: Metri
     return CachedKeyStore(DynamoKeyStore(table), settings.key_cache_ttl_s, metrics)
 
 
+def make_conversation_repo(settings: Settings, table: DynamoTable | None) -> ConversationRepository:
+    if settings.conversation_store == "memory":
+        return InMemoryConversationRepository(settings.conversation_ttl_days)
+    assert table is not None
+    return DynamoConversationRepository(table, settings.conversation_ttl_days)
+
+
 def create_app(settings: Settings | None = None, redis_client=None,
                clock: Callable[[], float] = time.time, table: DynamoTable | None = None) -> FastAPI:
     """redis_client: injected by tests (fakeredis); otherwise built from
@@ -98,6 +111,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
         table = make_table(settings)
     authenticator = Authenticator(settings.auth_mode, make_key_store(settings, table, metrics),
                                   settings.anonymous_tier)
+    conversations = make_conversation_repo(settings, table)
     state: dict = {}
 
     def inference() -> InferenceClient:
@@ -129,6 +143,8 @@ def create_app(settings: Settings | None = None, redis_client=None,
             enable_thinking=settings.enable_thinking,
             auth_mode=settings.auth_mode,
             key_store=settings.key_store,
+            conversation_store=settings.conversation_store,
+            ctx_per_slot=settings.ctx_per_slot,
             key_cache_ttl_s=settings.key_cache_ttl_s,
             table_name=settings.table_name if settings.needs_dynamodb else None,
             admission_limit=settings.admission_limit,
@@ -186,6 +202,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
 
     pipeline = ChatPipeline(settings, metrics, safety, rate_limiter, admission, state)
     app.state.pipeline = pipeline
+    app.state.conversations = conversations
 
     def auth_failure(exc: AuthError, path: str) -> JSONResponse:
         metrics.emit(AuthFailures=1)
@@ -219,6 +236,9 @@ def create_app(settings: Settings | None = None, redis_client=None,
 
         messages = [m.model_dump() for m in req.messages]
         return await pipeline.run(identity, messages, req.max_tokens, req.stream, request)
+
+    add_conversation_routes(app, settings=settings, authenticator=authenticator, pipeline=pipeline,
+                            repo=conversations, metrics=metrics, auth_failure=auth_failure)
 
     # ------------------------------------------------------------ debug routes
     async def debug_guard(authorization: str | None, path: str) -> JSONResponse | None:
@@ -258,6 +278,8 @@ def create_app(settings: Settings | None = None, redis_client=None,
             "enable_thinking": settings.enable_thinking,
             "auth_mode": settings.auth_mode,
             "key_store": settings.key_store,
+            "conversation_store": settings.conversation_store,
+            "ctx_per_slot": settings.ctx_per_slot,
             "admission_limit": settings.admission_limit,
             "admission_counter": settings.admission_counter,
             "in_flight": await admission.in_flight(),
