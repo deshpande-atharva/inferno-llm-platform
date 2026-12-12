@@ -1,0 +1,39 @@
+Break Scenario G: spoofed user_id (Phase 3b), LOCAL, 2026-12-11 (EST).
+Laptop/model/stack as results/local-hardened/SUMMARY.txt: 4 slots x 2,048 ctx, admission_queue_buffer 0
+(admission limit 4), ALB idle 60 s, per-user limits in Redis, free tier rpm 10 / itpm 2,000 / otpm 400 /
+concurrency 2, otpm_exhaustion_policy finish.
+Traffic (scripts/break_scenarios.py run G, 240 s, non-stream, max_tokens 200, prompts.csv):
+  attacker  collapse rate, 10 arrivals / 60 s (40 requests), a NEW body user_id on every request
+  honest    containment rate, one request every 40 s (6 requests), fixed user_id "honest-user"
+One run each.
+
+BEFORE: deploy G --local (AUTH_MODE=none, ANONYMOUS_TIER=free): the body user_id is trusted.
+  Window 22:32:23-22:36:45. Output: before.txt. Logs: before/ (public ALB, internal ALB, inference).
+  honest    6 requests: 3 x 200, 3 x 429 overloaded
+  attacker 40 requests: 17 x 200, 23 x 429 overloaded
+  per-user 429s (rpm/itpm/otpm/concurrency): 0      429 overloaded: 26
+  Public ALB: 20 x 200, 26 x 429, 0 x 5xx. llama-server: 0 cancelled tasks.
+  Reading: the attacker took 17 of the 20 answers served (85%). Every fake user_id got a fresh, full bucket,
+  so the per-user limiter reported NO violations; global admission still protected llama-server (no 5xx,
+  no queue), but the honest user lost half its requests to "overloaded". On a dashboard this looks healthy:
+  slots busy, zero 5xx. Only 200s vs 429s per user show the takeover.
+
+AFTER: deploy G --local --after (AUTH_MODE=api_key; HONEST_API_KEY / ATTACKER_API_KEY, both tier free).
+  Window 22:39:57-22:44:05. Output: after.txt. Logs: after/.
+  honest    6 requests: 5 x 200, 1 x 504
+  attacker 40 requests: 9 x 200, 30 x 429 concurrency, 1 x 504
+  per-user 429s: 30 (all concurrency)      429 overloaded: 0
+  Public ALB: 14 x 200, 30 x 429, 2 x 504. llama-server: 2 cancelled tasks (the two 504s).
+  Reading: the body user_id is ignored; one key = one bucket. The attacker never held more than its 2
+  concurrency places, so admission (limit 4) was never full: 0 overloaded, and the honest user got every
+  request admitted (5/6 answered vs 3/6 before). The attacker's share of answers fell from 85% to 64%
+  (9 of 14). The concurrency cap bound first: OTPM (400/min) never rejected, because with policy finish the
+  balance was still positive at each check (9 answers x ~200 tokens over ~4 min is about the OTPM refill).
+  The two 504s are the 60 s ALB idle timeout on non-stream 200-token answers with 3-4 slots busy (Scenario C
+  behavior, unrelated to rate limiting); the gateway cancelled both upstream (3a cancel on disconnect).
+
+Caveats:
+- Gateway logs for these two runs are NOT included: `break_scenarios.py deploy --local --apply` recreates the
+  gateway container, and docker keeps logs only for the current container. The client output (before.txt,
+  after.txt) and the public ALB log agree exactly (46 requests each, same status counts).
+- One run per setting; the laptop throttles about 2x, so latencies vary, not the 200/429 split by role.

@@ -95,3 +95,19 @@ def test_phase3a_counters_summed_and_rendered():
     assert tot["counters"]["AuthFailures"] == 0
     text = lm.render(tot, tot, 60, "test", 1003.0)
     assert "429 overloaded (admission)" in text
+
+
+def test_rate_limited_by_limit_type_and_in_flight():
+    lines = [
+        json.dumps({"_aws": {"Timestamp": 1000_000}, "Service": "gateway", "LimitType": "otpm", "RateLimited429": 1}),
+        json.dumps({"_aws": {"Timestamp": 1000_500}, "Service": "gateway", "LimitType": "overloaded",
+                    "RateLimited429": 1}),
+        json.dumps({"_aws": {"Timestamp": 1001_000}, "Service": "gateway", "InFlight": 4}),
+        json.dumps({"_aws": {"Timestamp": 1001_500}, "Service": "gateway", "AdmissionLeasesExpired": 4}),
+    ]
+    events = [lm.parse_line(line) for line in lines]
+    tot = lm.summarize(events, None, None)
+    assert tot["limited"]["otpm"] == 1 and tot["limited"]["overloaded"] == 1
+    assert tot["in_flight_now"] == 4
+    assert tot["counters"]["AdmissionLeasesExpired"] == 4
+    assert "0/0/1/0/1" in lm.render(tot, tot, 60, "test", 1001.5)
