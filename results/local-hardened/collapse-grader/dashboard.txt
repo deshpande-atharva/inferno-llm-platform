@@ -1,0 +1,28 @@
+Inferno LOCAL dashboard   22:13:18   source: /tmp/claude-1000/s/017460820530/scratchpad/all.log
+-----------------------------------------------------------------------------------------------
+                                        last 600s          total
+Requests at public ALB                         10             10
+  2xx                                           5              5
+  429 (rate limited)                            5              5
+  4xx (all)                                     5              5
+  5xx (all)                                     0              0
+  504 (ALB idle timeout)                        0              0
+  502 (target unreachable)                      0              0
+Internal ALB 504 / 5xx                      0 / 0          0 / 0
+Gateway completed (2xx/4xx/5xx)             5/0/0          5/0/0
+TTFT ms p50 / p99                     1289 / 2691    1289 / 2691
+Tokens/s per request (avg)                    4.3            4.3
+SlotsBusy now / max                         0 / 4          max 4
+RequestsQueued now / max                    0 / 0          max 0
+Safety blocks                                   0              0
+Upstream errors (gateway)                       0              0
+Gateway: 429 overloaded (admission)              5              5
+Gateway: 400 max_tokens too large               0              0
+Gateway: 400 input too long                     0              0
+Gateway: 401/403 auth failures                  0              0
+Gateway: Client disconnects (cancelled)              0              0
+Gateway: /tokenize fallbacks                    0              0
+Gateway: Leases expired (dead task)              0              0
+Gateway: Decisions without Redis                0              0
+429 rpm/itpm/otpm/conc/overl            0/0/0/0/5      0/0/0/0/5
+InFlight (admission) now / max              0 / 4          max 4

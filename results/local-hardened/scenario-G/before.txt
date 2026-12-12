@@ -1,0 +1,53 @@
+attacker: 0.167 req/s, new user_id each request; honest: one every 40 s; for 240 s
+(HONEST_API_KEY / ATTACKER_API_KEY not both set: fine for auth_mode=none, 401 for api_key)
+  18.1s attacker 429:overloaded      0.0s
+  24.1s attacker 429:overloaded      0.0s
+  30.1s attacker 429:overloaded      0.0s
+   0.1s honest   200                32.7s
+   0.1s attacker 200                33.7s
+  12.1s attacker 200                24.0s
+  48.1s attacker 429:overloaded      0.0s
+   6.1s attacker 200                42.5s
+  60.1s attacker 429:overloaded      0.0s
+  66.1s attacker 429:overloaded      0.0s
+  72.1s attacker 429:overloaded      0.0s
+  78.1s attacker 429:overloaded      0.0s
+  80.1s honest   429:overloaded      0.0s
+  84.1s attacker 429:overloaded      0.0s
+  90.1s attacker 429:overloaded      0.0s
+  36.1s attacker 200                55.8s
+  40.1s honest   200                56.9s
+  42.1s attacker 200                56.2s
+  54.1s attacker 200                53.0s
+ 120.1s honest   429:overloaded      0.0s
+ 120.1s attacker 429:overloaded      0.0s
+ 126.2s attacker 429:overloaded      0.0s
+ 132.2s attacker 429:overloaded      0.0s
+ 138.2s attacker 429:overloaded      0.0s
+ 144.2s attacker 429:overloaded      0.0s
+  96.1s attacker 200                52.9s
+ 156.2s attacker 429:overloaded      0.0s
+ 102.1s attacker 200                55.3s
+ 162.2s attacker 429:overloaded      0.0s
+ 108.1s attacker 200                55.9s
+ 114.1s attacker 200                55.2s
+ 180.2s attacker 429:overloaded      0.0s
+ 186.2s attacker 429:overloaded      0.0s
+ 192.2s attacker 429:overloaded      0.0s
+ 198.2s attacker 429:overloaded      0.0s
+ 200.1s honest   429:overloaded      0.0s
+ 150.2s attacker 200                52.6s
+ 210.2s attacker 429:overloaded      0.0s
+ 160.1s honest   200                56.1s
+ 222.2s attacker 429:overloaded      0.0s
+ 168.2s attacker 200                57.6s
+ 174.2s attacker 200                57.8s
+ 204.2s attacker 200                58.4s
+ 216.2s attacker 200                54.4s
+ 228.2s attacker 200                48.5s
+ 234.2s attacker 200                45.9s
+
+role       requests  outcomes
+honest            6  {"200": 3, "429:overloaded": 3}
+attacker         40  {"200": 17, "429:overloaded": 23}
+per-user 429s (rpm/itpm/otpm/concurrency): 0   429 overloaded: 26
