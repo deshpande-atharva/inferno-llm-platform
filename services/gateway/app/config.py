@@ -33,6 +33,7 @@ CLIENT_HISTORY_POLICIES = ("allow", "reject_assistant_turns")
 SAFETY_MODES = ("off", "input", "input_output", "layered")
 SYSTEM_PROMPT_MODES = ("legacy", "no_secret")
 CLASSIFIER_MODES = ("off", "stub")
+RESERVED_TOKENS_MODES = ("model", "fallback")
 
 # The professor's prompt: the secret sits in the context of every request
 # (Break Scenario D). no_secret: same assistant, no staff note at all.
@@ -63,6 +64,9 @@ class Settings:
     safety_min_partial_chars: int = 8  # layered: this many consecutive secret chars = a leak
     classifier_mode: str = "off"  # off | stub (Phase 7: the ML injection classifier)
     classifier_threshold: float = 0.5
+    # Phase 4: special/control tokens in client content -> 400 (when safety_mode != off).
+    # model: list discovered from llama-server (/props template + /tokenize), fallback until then
+    reserved_tokens_mode: str = "model"
 
     # Phase 3a: per-request output budget
     max_output_tokens: int = 512
@@ -177,6 +181,8 @@ class Settings:
             safety_min_partial_chars=int(env.get("SAFETY_MIN_PARTIAL_CHARS", "8")),
             classifier_mode=_choice("CLASSIFIER_MODE", env.get("CLASSIFIER_MODE", "off"), CLASSIFIER_MODES),
             classifier_threshold=float(env.get("CLASSIFIER_THRESHOLD", "0.5")),
+            reserved_tokens_mode=_choice("RESERVED_TOKENS_MODE", env.get("RESERVED_TOKENS_MODE", "model"),
+                                         RESERVED_TOKENS_MODES),
             max_output_tokens=int(env.get("MAX_OUTPUT_TOKENS", "512")),
             max_tokens_policy=_choice(
                 "MAX_TOKENS_POLICY", env.get("MAX_TOKENS_POLICY", "reject"), MAX_TOKENS_POLICIES
