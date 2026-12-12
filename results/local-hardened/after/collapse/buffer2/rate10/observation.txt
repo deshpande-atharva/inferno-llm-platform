@@ -1,0 +1,9 @@
+Collapse "after @ old rate, buffer 2" (hardened + --set admission_queue_buffer=2, admission_limit 6), ~22:26-22:28Z.
+verify.txt: 22/22 OK (admission_limit 6). Speed check right before: 16.4 tok/s. 10 arrivals / 60 s, non-stream, 200 tokens.
+Client (ALB): 9 x 200, 1 x 429 (overloaded, ~5 ms), 0 x 504. 200s took 20.2-46.1 s (2xx p50 37.4, p99 45.7 s):
+the slowest queued answer finished 13.9 s inside the 60 s idle timeout.
+Gateway: 9 x 200; TTFT p50 1,485 / p99 14,447 ms (sorted: 0.5, 0.6, 0.8, 1.4, 1.5, 4.5, 8.6, 14.2, 14.4 s: the
+queued requests); RequestsQueued max 2 (= the buffer), InFlight max 6; 0 client disconnects.
+Old-rate row: professor 10 x 200 / 0 x 504 | buffer 0: 7 x 200 / 3 x 429 | buffer 2: 9 x 200 / 1 x 429 / 0 x 504.
+Finding: with the buffer sized by the formula, the 2 queued places are used and every queued request still
+finishes inside the timeout; the cost is TTFT p99 1.4 s -> 14.4 s for the queued ones.
