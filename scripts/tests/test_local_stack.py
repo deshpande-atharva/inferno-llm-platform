@@ -50,7 +50,9 @@ def test_base_urls():
 # Deliberate LOCAL differences from cdk/stack.py DEFAULTS (key -> local value).
 # auth_mode: CDK keeps none so the TAs' Artillery works without a key; the local
 # stack runs api_key (Phase 3a decision).
-LOCAL_OVERRIDES = {"auth_mode": "api_key"}
+# admission_queue_buffer: 0 locally, 2 in CDK until the Fargate measurement in
+# Phase 9 (results/local-hardened/SUMMARY.txt).
+LOCAL_OVERRIDES = {"auth_mode": "api_key", "admission_queue_buffer": "0"}
 
 
 def test_example_env_mirrors_cdk_defaults():
