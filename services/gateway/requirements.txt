@@ -4,3 +4,5 @@ httpx>=0.27
 pydantic>=2.6
 # Phase 3b: rate limiter and admission leases (redis.asyncio, Lua scripts)
 redis>=5.0
+# Phase 3c: DynamoDB (API keys, conversation store); calls run in worker threads
+boto3>=1.34

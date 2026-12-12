@@ -27,6 +27,7 @@ ADMISSION_COUNTERS = ("memory", "redis_incr", "redis_lease")
 RATE_LIMIT_BACKENDS = ("redis", "memory")
 OTPM_POLICIES = ("finish", "cut")
 FAIL_MODES = ("open", "closed")
+KEY_STORES = ("file", "dynamodb")
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,15 @@ class Settings:
 
     # Phase 3a: authentication
     auth_mode: str = "none"  # none | api_key (jwt in Phase 5)
-    api_keys_file: str = ""  # InMemoryKeyStore source (DynamoDB KeyStore in Phase 3c)
+    api_keys_file: str = ""  # key_store=file: InMemoryKeyStore source
+
+    # Phase 3c: DynamoDB (dynamodb-local locally) for API keys and conversations
+    key_store: str = "file"  # file (JSON, tests) | dynamodb (PK=KEY#sha256)
+    key_cache_ttl_s: float = 60.0  # in-process key cache = worst-case revocation delay
+    table_name: str = "inferno"
+    dynamodb_endpoint_url: str = ""  # empty = AWS regional endpoint; local: http://dynamodb-local:8000
+    aws_region: str = "us-east-1"
+    dynamodb_timeout_ms: int = 2000  # connect + read timeout per DynamoDB call
 
     # Phase 3a: cancel upstream generation when the client goes away
     disconnect_poll_s: float = 1.0
@@ -90,6 +99,10 @@ class Settings:
             raise ValueError("OTPM_CHARGE_EVERY_N must be >= 1")
         if self.lease_renew_s >= self.lease_ttl_s:
             raise ValueError("LEASE_RENEW_S must be < LEASE_TTL_S (a live lease would expire)")
+
+    @property
+    def needs_dynamodb(self) -> bool:
+        return self.key_store == "dynamodb"
 
     @property
     def needs_redis(self) -> bool:
@@ -137,6 +150,12 @@ class Settings:
             admission_retry_after_s=int(env.get("ADMISSION_RETRY_AFTER_S", "20")),
             auth_mode=_choice("AUTH_MODE", env.get("AUTH_MODE", "none"), AUTH_MODES),
             api_keys_file=env.get("API_KEYS_FILE", ""),
+            key_store=_choice("KEY_STORE", env.get("KEY_STORE", "file"), KEY_STORES),
+            key_cache_ttl_s=float(env.get("KEY_CACHE_TTL_S", "60")),
+            table_name=env.get("TABLE_NAME", cls.table_name),
+            dynamodb_endpoint_url=env.get("DYNAMODB_ENDPOINT_URL", ""),
+            aws_region=env.get("AWS_REGION", env.get("AWS_DEFAULT_REGION", cls.aws_region)),
+            dynamodb_timeout_ms=int(env.get("DYNAMODB_TIMEOUT_MS", "2000")),
             disconnect_poll_s=float(env.get("DISCONNECT_POLL_S", "1")),
             redis_url=env.get("REDIS_URL", cls.redis_url),
             redis_timeout_ms=int(env.get("REDIS_TIMEOUT_MS", "100")),
