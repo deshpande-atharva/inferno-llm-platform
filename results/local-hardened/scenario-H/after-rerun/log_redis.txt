@@ -1,0 +1,5 @@
+1:M 12 Dec 2026 03:57:58.383 * 100 changes in 300 seconds. Saving...
+1:M 12 Dec 2026 03:57:58.384 * Background saving started by pid 3423
+3423:C 12 Dec 2026 03:57:58.405 * DB saved on disk
+3423:C 12 Dec 2026 03:57:58.405 * Fork CoW for RDB: current 0 MB, peak 0 MB, average 0 MB
+1:M 12 Dec 2026 03:57:58.485 * Background saving terminated with success
