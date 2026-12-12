@@ -26,6 +26,8 @@ MACHINE ?=
 COMPOSE_ARGS ?= $(shell MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py args)
 # Base URL for tests: the public ALB on windows, the gateway on mac.
 URL ?= $(shell MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py url)
+# llama-server itself (readiness: model loaded), not through the gateway.
+INFERENCE_URL_LOCAL ?= $(shell MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py inference-url)
 # Results folder under results/
 RESULTS ?= local-baseline
 # inference_slots of the running stack (for make measure)
@@ -68,6 +70,7 @@ synth:
 
 env:
 	@test -f .env.local || { cp .env.local.example .env.local && echo "created .env.local from .env.local.example"; }
+	@mkdir -p local/keys
 
 up: env
 	@echo "machine: $$(MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py machine)"
@@ -75,13 +78,14 @@ up: env
 	$(COMPOSE) $(COMPOSE_ARGS) ps
 	@$(MAKE) --no-print-directory wait
 
-# Ready = gateway /health is 200 AND llama-server answers through it (model loaded).
+# Ready = gateway /health is 200 AND llama-server /health is 200 (model loaded).
+# Checked directly: the gateway's /debug endpoints are off by default (Phase 3a).
 wait:
 	@echo "waiting for $(URL) (gateway + model), up to $(READY_TIMEOUT_S)s..."; \
 	end=$$(( $$(date +%s) + $(READY_TIMEOUT_S) )); \
 	while [ $$(date +%s) -lt $$end ]; do \
 	  if curl -sf -o /dev/null --max-time 3 $(URL)/health && \
-	     curl -sf -o /dev/null --max-time 3 $(URL)/debug/metrics; then echo "ready: $(URL)"; exit 0; fi; \
+	     curl -sf -o /dev/null --max-time 3 $(INFERENCE_URL_LOCAL)/health; then echo "ready: $(URL)"; exit 0; fi; \
 	  sleep 3; \
 	done; echo "not ready after $(READY_TIMEOUT_S)s: make logs"; exit 1
 

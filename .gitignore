@@ -40,3 +40,6 @@ Thumbs.db
 .cl[a]ude/
 .worktrees/
 docs/
+
+# Local API key store (hashes only, but per-machine): scripts/mint_api_key.py
+local/keys/
