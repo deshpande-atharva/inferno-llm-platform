@@ -1,0 +1,12 @@
+Scenario A "before", collapse at the new rate (professor = Phase 2 gateway code, INFERENCE_SLOTS=1), ~22:43-22:46Z.
+verify.txt: 6/6 OK. Speed check right before: 18.1 tok/s (11.3 s per answer -> 1 slot ~0.09 req/s; 18 / 60 s ~3.3x).
+Client (ALB): 6 x 200, 12 x 504 at 60.0 s; 2xx p50 28.9 s, p99 48.5 s; 0 x 429 (no admission).
+Gateway: 10 x 200, 8 x 504 (its own 60 s read timeout on requests still queued in llama-server).
+SlotsBusy max 1, RequestsQueued max 13.
+TTFT by queue position 0.1 -> 8.3 -> 17.4 -> 25.9 -> 34.6 -> 45.5 -> 54.4 -> 57.8 -> 58.7 -> 59.9 s while tok/s per
+request stayed 14.2-18.1: requests do not get slower once started, they wait longer to start (the Scenario A lesson).
+Wasted work: 4 answers completed at the gateway (67.4, 71.6, 72.8, 73.3 s) after their client had the ALB 504:
+54.3 s of decode on the only slot for nobody, while 8 queued requests timed out behind them. The last answer
+finished 13.3 s after the last client response.
+Phase 2 baseline A collapse (10 / 60 s, throttled): ALB 4 x 200 + 6 x 504, queue max 6, TTFT 0.3 -> 56.8 s,
+2 answers finished after the client's 504 (~40 slot-s).

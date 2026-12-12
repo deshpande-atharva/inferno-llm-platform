@@ -50,6 +50,7 @@ from app.config import Settings
 from app.inference_client import InferenceClient, UpstreamError, new_stats
 from app.metrics import Metrics, log
 from app.ratelimit import Decision, Limits, OutputMeter, RateLimiter, seconds_until
+from app.reserved_tokens import Hit
 from app.safety import Block, SafetyFilter, StreamGuard
 from app.tokens import TokenCount, TokenCounter, estimate_tokens
 
@@ -265,6 +266,19 @@ class ChatPipeline:
             **fields,
         })
 
+    def reserved_token_rejected(self, identity: Identity, hit: Hit, where: str) -> JSONResponse:
+        self.metrics.emit(ReservedTokenRejected=1)
+        log(event="reserved_token_rejected", user_id=identity.user_id, token=hit.token, message_index=hit.index,
+            role=hit.role, normalized=hit.normalized, where=where, source=self.state["reserved"].source)
+        return error(400, {
+            "error": "reserved_token_in_content",
+            "detail": "message content contains the model's control token {} (or a spaced / look-alike form "
+                      "of it); remove it or write it differently".format(hit.token),
+            "token": hit.token,
+            "message_index": hit.index,
+            "where": where,
+        })
+
     def finish_metrics(self, stats: dict, status: int) -> None:
         total_ms = (time.time() - stats["start"]) * 1000
         stats["total_ms"] = round(total_ms, 1)
@@ -346,6 +360,17 @@ class ChatPipeline:
             log(event="max_tokens_clamped", user_id=identity.user_id, requested=max_tokens,
                 limit=settings.max_output_tokens)
             max_tokens = settings.max_output_tokens
+
+        # 2b. Reserved tokens (DEF-16): the model's special-token text in any
+        #     message (history included) would be parsed as a real role marker.
+        #     Before counting, so marker-laden content costs no /tokenize call.
+        reserved = self.state.get("reserved")
+        if reserved is not None and settings.safety_mode != "off":
+            hit = reserved.find(messages)
+            if hit is not None:
+                history_len = len(messages) - len(safety_messages) if safety_messages is not None else 0
+                where = "history" if hit.index < history_len else "request"
+                return await rejected(self.reserved_token_rejected(identity, hit, where))
 
         # 3. Input length (Scenario B), in real tokens.
         count = await self.tokens().count(messages)

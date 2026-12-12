@@ -1,0 +1,6 @@
+INFO:     Started server process [1]
+INFO:     Waiting for application startup.
+{"event": "startup", "inference_url": "http://internal-alb:8080", "read_timeout_s": 60.0, "safety_mode": "layered", "system_prompt_mode": "no_secret", "safety_holdback_chars": 25, "classifier_mode": "off", "enable_thinking": false, "auth_mode": "api_key", "key_store": "dynamodb", "conversation_store": "dynamodb", "client_history_policy": "reject_assistant_turns", "ctx_per_slot": 2048, "key_cache_ttl_s": 60.0, "table_name": "inferno", "admission_limit": 4, "max_output_tokens": 512, "max_tokens_policy": "reject", "max_input_tokens": 1024, "token_count_mode": "hybrid", "expose_debug": false, "admission_counter": "redis_lease", "lease_ttl_s": 30.0, "lease_renew_s": 10.0, "gateway_count": 1, "rate_limit_enabled": true, "rate_limit_backend": "redis", "anonymous_tier": "free", "otpm_charge_every_n": 16, "otpm_exhaustion_policy": "finish", "ratelimit_fail_mode": "open", "component": "gateway", "ts": 1797114903.982}
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+INFO:     172.22.0.2:48620 - "GET /health HTTP/1.1" 200 OK

@@ -1,0 +1,20 @@
+Scenario C "after" (hardened profile + ALB_IDLE_TIMEOUT_S=15 on both ALBs), 2026-12-12 23:07:04-23:08:37Z, run by Claude.
+verify.txt: 22/22 OK (ALB idle 15). Speed check before: 18.5 tok/s. run C (run_c.txt): same 512-token essay,
+2 non-stream then 2 stream, grader key (runner).
+Non-stream: 2/2 x 504 at 15.0 s at the public ALB (unchanged: a non-stream answer sends no byte for > 15 s).
+  Gateway: 2 x 499 at 15.008 / 15.012 s + client_disconnect; llama-server "cancel task" x 2. Generation stopped at
+  247 and 235 of 512 tokens, i.e. within the 1 s disconnect poll of the ALB cutting the connection.
+Stream: 2/2 x 200, final event "done", 512 tokens each; first byte 0.7 s / 0.5 s, total 30.3 s / 32.3 s.
+  Holdback cost (layered safety holds back 25 normalized chars): gateway TTFT 175 / 160 ms vs client TTFT
+  682 / 495 ms: +507 / +335 ms.
+Before (results/local-baseline/scenarios/C, throttled): non-stream 2/2 x 504 at 15.0 s, but the gateway logged both
+as 200 with 512 tokens: the dead answers ran 88 s and 106 s; stream #1 shared the CPU with them and took 101.8 s
+(first byte 2.3 s) vs 52.6 s (0.5 s) for stream #2 alone.
+After: 0 s of generation after the client left (vs 88 + 106 s); the two streams take the same time (30.3 vs
+32.3 s), so abandoned work no longer slows the next user; the gateway now records the failure (499 +
+ClientDisconnects = 2) instead of a false 200: the edge and the app agree.
+Fix responsible: 3a cancel upstream on client disconnect (disconnect_poll_s 1); streaming as the answer for long
+outputs; 3a max_output_tokens 512 bounds the worst case. The 15 s idle timeout itself still cuts non-stream
+answers: the remaining defense is "stream long answers" (or a longer idle timeout with a total budget).
+Caveat: the baseline laptop was ~2.5x slower, so absolute stream times are not comparable; the ratio between the
+two streams and the gateway's work after the 504 are.

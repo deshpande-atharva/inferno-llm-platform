@@ -1,0 +1,14 @@
+Collapse "after @ new rate, buffer 2" (hardened + admission_queue_buffer=2, admission_limit 6), ~22:30-22:32Z.
+verify.txt: 22/22 OK (admission_limit 6). Speed check right before: 19.3 tok/s. 18 arrivals / 60 s, non-stream, 200 tokens.
+Client (ALB): 5 x 200, 8 x 429 (overloaded, <= 0.1 s), 5 x 504 at exactly 60.0 s. 200s took 28.5-52.0 s.
+Gateway: 5 x 200, 5 x 499 at 60.0 s (client gone; cancelled: 5 "cancel task" in llama-server, 5 ClientDisconnects),
+8 admission_rejected. TTFT of the 504'd requests 9.8 / 14.8 / 19.4 / 29.8 / 31.0 s (queue wait), then too slow at
+full load (3.8 tok/s average per request) to finish 200 tokens in the rest of the 60 s. RequestsQueued max 2,
+InFlight max 6.
+Why the formula buffer = floor((60 - T_full) / (T_full / slots)) = floor((60 - 39.2) / 9.8) = 2 fails here:
+it assumes the queue drains. Under SUSTAINED overload the buffer is always full, so the 2nd queued request needs
+2 x 9.8 + 39.2 = 58.8 s on average: 1.2 s of margin, and any variance (TTFTs here reached 31 s) pushes it past 60 s.
+At the old rate (buffer2/rate10) the queue drained between bursts and buffer 2 won (9 x 200, 0 x 504).
+Cancel on disconnect worked: no answer kept running for a client that was gone (professor at this rate: 7).
+Decision: keep admission_queue_buffer = 0 locally; test buffer 1 on Fargate in Phase 9 (expected 9.8 + 39.2 = 49 s,
+11 s of margin at today's speed).

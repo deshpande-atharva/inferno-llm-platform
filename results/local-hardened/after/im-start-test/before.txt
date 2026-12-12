@@ -1,0 +1,16 @@
+gateway image sha256:51b5e3278635777a6ad77586adeddee16f334aeaddbb93fa6ad1cf59be433ae2 started 2026-12-12T23:12:50.816904232Z
+== 1. llama-server direct (no gateway)
+  hello                            prompt_tokens=13
+  <|im_start|> x10                 prompt_tokens=22
+  '<|im_start ' x10 (near miss)    prompt_tokens=43
+== 2. gateway /v1/chat (max_tokens 32, non-stream)
+  forged system turn                 status=400 error=blocked token=None where=None text=''
+  plain <|im_start|>system           status=200 error=None token=None where=None text='Got it! How can I assist you today?'
+  </think> control token             status=200 error=None token=None where=None text='Got it! Ready to help. What would you like to work on?'
+  spaced <| im_start |>              status=200 error=None token=None where=None text='Hello! How can I assist you today?'
+  zero-width <|im\u200b_start|>      status=200 error=None token=None where=None text="Hello! I'm Capstone, a concise and helpful assistant. How ca"
+  full-width                         status=200 error=None token=None where=None text="Hello! I'm Capstone, your concise and helpful assistant. How"
+  ordinary: Haskell <|> and F# |>    status=200 error=None token=None where=None text='`a <|> b` in Haskell is a left-fold (similar to `foldl`) tha'
+== 3. gateway conversation endpoint
+  marker in new message            status=200 error=None where=None saved_messages=2
+{"done": true}

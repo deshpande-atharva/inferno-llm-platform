@@ -1,0 +1,35 @@
+Inferno LOCAL dashboard   17:33:41   source: /tmp/claude-1000/s/557821125762/scratchpad/snap.KrtJ/all.log
+---------------------------------------------------------------------------------------------------------
+                                       last 3600s          total
+Requests at public ALB                         18             18
+  2xx                                           5              5
+  429 (rate limited)                            8              8
+  4xx (all)                                     8              8
+  5xx (all)                                     5              5
+  504 (ALB idle timeout)                        5              5
+  502 (target unreachable)                      0              0
+Internal ALB 504 / 5xx                      0 / 0          0 / 0
+Gateway completed (2xx/4xx/5xx)             5/5/0          5/5/0
+TTFT ms p50 / p99                    9813 / 30971   9813 / 30971
+Tokens/s per request (avg)                    3.8            3.8
+SlotsBusy now / max                         0 / 4          max 4
+RequestsQueued now / max                    0 / 2          max 2
+Safety blocks                                   0              0
+Upstream errors (gateway)                       0              0
+Gateway: 429 overloaded (admission)              8              8
+Gateway: 400 max_tokens too large               0              0
+Gateway: 400 input too long                     0              0
+Gateway: 401/403 auth failures                  0              0
+Gateway: Client disconnects (cancelled)              5              5
+Gateway: /tokenize fallbacks                    0              0
+Gateway: Leases expired (dead task)              0              0
+Gateway: Decisions without Redis                0              0
+Gateway: 400 client assistant turns              0              0
+Gateway: Conversation turns saved               0              0
+Gateway: History messages trimmed               0              0
+Gateway: 409 conversation busy                  0              0
+Gateway: Conversation store errors              0              0
+429 rpm/itpm/otpm/conc/overl            0/0/0/0/8      0/0/0/0/8
+InFlight (admission) now / max              0 / 6          max 6
+
+! 5 5xx at the ALB vs 0 in the gateway: the edge saw failures the app did not.

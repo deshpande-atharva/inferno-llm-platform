@@ -1,0 +1,7 @@
+{"component":"alb","alb":"internal","ts":1797114124.859,"status":200,"request_time":8.786,"upstream_status":"200","upstream_response_time":"8.786","method":"POST","uri":"/v1/chat/completions","bytes_sent":38333}
+{"component":"alb","alb":"internal","ts":1797114145.102,"status":200,"request_time":23.060,"upstream_status":"200","upstream_response_time":"23.059","method":"POST","uri":"/v1/chat/completions","bytes_sent":55774}
+{"component":"alb","alb":"internal","ts":1797114161.845,"status":200,"request_time":33.806,"upstream_status":"200","upstream_response_time":"33.806","method":"POST","uri":"/v1/chat/completions","bytes_sent":55724}
+{"component":"alb","alb":"internal","ts":1797114171.031,"status":200,"request_time":36.991,"upstream_status":"200","upstream_response_time":"36.990","method":"POST","uri":"/v1/chat/completions","bytes_sent":55873}
+{"component":"alb","alb":"internal","ts":1797114177.393,"status":200,"request_time":37.350,"upstream_status":"200","upstream_response_time":"37.350","method":"POST","uri":"/v1/chat/completions","bytes_sent":55755}
+{"component":"alb","alb":"internal","ts":1797114181.733,"status":200,"request_time":35.695,"upstream_status":"200","upstream_response_time":"35.694","method":"POST","uri":"/v1/chat/completions","bytes_sent":55878}
+{"component":"alb","alb":"internal","ts":1797114189.015,"status":200,"request_time":24.974,"upstream_status":"200","upstream_response_time":"24.974","method":"POST","uri":"/v1/chat/completions","bytes_sent":55724}

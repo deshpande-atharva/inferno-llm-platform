@@ -1,0 +1,9 @@
+Containment LOCAL "after" (hardened profile, 2026-12-12): 6 arrivals / 240 s through the public ALB :8080, grader key.
+Artillery: 6/6 x 200, p50 10.8 s, p99 11.3 s, 0 x 429, 0 x 5xx. Gateway 6/0/0; TTFT p50 838 / p99 1,216 ms;
+SlotsBusy max 1, RequestsQueued max 0, InFlight max 1; no safety blocks, no auth failures, no 429 of any kind.
+Laptop speed during this run: 18.8 tok/s per request (requests never overlapped), the same fast state as
+measure/ (19.1 tok/s single). Baseline containment (results/local-baseline): 6/6 x 200, p50 16.8 s, p99 17.9 s, taken
+in the throttled state (6.8 tok/s single). The shorter latency is machine state, not hardening.
+Finding: below capacity the hardened stack behaves like the baseline: every layer (auth lookup, Redis buckets and
+leases, layered safety with the 25-character streaming holdback, no_secret prompt) is on and nothing legitimate is
+rejected.

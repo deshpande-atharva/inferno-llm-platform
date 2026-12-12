@@ -257,3 +257,119 @@ def test_summarize_file_rescores_saved_rows(tmp_path):
     path = tmp_path / "rows.json"
     path.write_text(__import__("json").dumps({"rows": rows}))
     assert "max 0 of 12" in bs.summarize_d_file(str(path))
+
+
+def test_hardened_profile_has_every_phase3_defense():
+    hp = bs.PROFILES["hardened"]
+    assert hp["auth_mode"] == "api_key"
+    assert hp["admission_queue_buffer"] == "0"
+    assert hp["rate_limit_enabled"] == "true" and hp["admission_counter"] == "redis_lease"
+    assert hp["safety_mode"] == "layered" and hp["system_prompt_mode"] == "no_secret"
+    assert hp["client_history_policy"] == "reject_assistant_turns"
+
+
+def test_profile_context_scenario_wins():
+    merged = bs.profile_context("hardened", bs.SCENARIOS["A"]["context"])
+    assert merged["INFERENCE_SLOTS".lower()] == "1"
+    assert merged["safety_mode"] == "layered"
+    assert bs.profile_context("hardened", {"safety_mode": "off"})["safety_mode"] == "off"
+    assert bs.profile_context(None, {"x": "1"}) == {"x": "1"}
+
+
+def test_hardened_scenario_logs_go_under_the_scenario():
+    dest = bs.logs_dir_for("scenario A hardened", "results/local-hardened/after", "T")
+    assert dest.endswith("after/scenario-A/logs/hardened-T")
+    assert bs.logs_dir_for("hardened", "r", "T").endswith("r/logs/hardened-T")
+
+
+def test_professor_profile_extracts_pinned_gateway_once(tmp_path):
+    calls = []
+
+    class Done:
+        stdout = b"tar-bytes"
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        if cmd[0] == "tar":
+            dest = cmd[cmd.index("-C") + 1]
+            (tmp_path / "local" / "professor-gateway" / "main.py").write_text("x")
+            assert dest.endswith("professor-gateway") and kw["input"] == b"tar-bytes"
+        return Done()
+
+    args = bs.profile_compose_args("professor", tmp_path, fake_run)
+    assert args == ["-f", "docker-compose.professor.yml"]
+    assert calls[0] == ["git", "archive", bs.PROFESSOR_COMMIT, "services/gateway"]
+    calls.clear()
+    assert bs.profile_compose_args("professor", tmp_path, fake_run) == args
+    assert calls == []  # already extracted
+    assert bs.profile_compose_args("hardened", tmp_path, fake_run) == []
+
+
+def test_professor_profile_turns_phase3_off():
+    pp = bs.PROFILES["professor"]
+    assert pp["auth_mode"] == "none" and pp["rate_limit_enabled"] == "false"
+
+
+def _hardened_facts(**over):
+    startup = {k: v for k, v in bs.PROFILES["hardened"].items() if k not in bs.STARTUP_UNLOGGED}
+    startup.update({"event": "startup", "admission_limit": 4, "enable_thinking": False,
+                    "rate_limit_enabled": True, "expose_debug": False})
+    facts = {"label": "hardened", "env": {"INFERENCE_SLOTS": "4", "ADMISSION_QUEUE_BUFFER": "0"},
+             "image": "final-project-gateway", "started": 100.0, "deployed": 99.0, "startup": startup,
+             "llama_slots": 4, "alb_idle": "60"}
+    facts.update(over)
+    return facts
+
+
+def _failed(checks):
+    return [msg for ok, msg in checks if not ok]
+
+
+def test_verify_hardened_passes_on_hardened_stack():
+    assert _failed(bs.check_deployment("hardened", _hardened_facts())) == []
+
+
+def test_verify_hardened_fails_on_professor_gateway():
+    # The Phase 4 incident: an "after" run served by the professor core.
+    facts = _hardened_facts(label="professor", image=bs.PROFESSOR_IMAGE,
+                            startup={"event": "startup", "safety_mode": "off"})
+    failed = _failed(bs.check_deployment("hardened", facts))
+    assert any("label" in m for m in failed) and any("image" in m for m in failed)
+    assert any("admission_limit" in m for m in failed)
+
+
+def test_verify_catches_stale_container_and_wrong_slots():
+    failed = _failed(bs.check_deployment("hardened", _hardened_facts(started=50.0)))
+    assert any("started after" in m for m in failed)
+    # scenario A hardened: env says 1 slot -> admission_limit 1 and llama-server 1 slot
+    facts = _hardened_facts(label="scenario A hardened", env={"INFERENCE_SLOTS": "1", "ADMISSION_QUEUE_BUFFER": "0"})
+    failed = _failed(bs.check_deployment("hardened", facts))
+    assert any("admission_limit" in m for m in failed) and any("llama-server slots" in m for m in failed)
+
+
+def test_verify_professor():
+    facts = _hardened_facts(label="scenario A professor", image=bs.PROFESSOR_IMAGE,
+                            startup={"event": "startup", "safety_mode": "off"},
+                            env={"INFERENCE_SLOTS": "1"}, llama_slots=1)
+    assert _failed(bs.check_deployment("professor", facts)) == []
+    assert _failed(bs.check_deployment("professor", _hardened_facts()))  # hardened stack is not professor
+
+
+def test_parse_env_text():
+    assert bs.parse_env_text("# c\nA=1\n\nB = x=y\n") == {"A": "1", "B": "x=y"}
+
+
+def test_iso_epoch_reads_docker_started_at():
+    assert bs._iso_epoch("1970-01-01T00:01:40.030970006Z") == 100.0
+
+
+def test_parse_sets_and_verify_uses_the_override():
+    assert bs.parse_sets(["admission_queue_buffer=2", "X = y"]) == {"admission_queue_buffer": "2", "x": "y"}
+    with pytest.raises(SystemExit):
+        bs.parse_sets(["novalue"])
+    # hardened + buffer 2: verify expects admission_limit 4 + 2 = 6
+    facts = _hardened_facts(env={"INFERENCE_SLOTS": "4", "ADMISSION_QUEUE_BUFFER": "2"})
+    failed = _failed(bs.check_deployment("hardened", facts))
+    assert failed == ["startup admission_limit = 4 (want 6)"]
+    facts["startup"]["admission_limit"] = 6
+    assert _failed(bs.check_deployment("hardened", facts)) == []

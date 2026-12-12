@@ -1,0 +1,13 @@
+Scenario A "after", collapse at the new rate (hardened, 1 slot, admission_limit 1), 22:56:25-22:57:30Z.
+Started by hand right after containment, before the planned pre-run check message; still valid: same gateway
+container since 22:46:01Z, verified 22/22 OK at 22:46 (../containment/verify.txt) and again after the run
+(verify_after_run.txt), no deploy in between. No pre-run speed check; after the run: 18.8 tok/s (10.9 s per answer);
+the 5 answers in the run itself ran at 18.0 tok/s average.
+18 arrivals / 60 s (collapse-3x-local-fast.json), non-stream, 200 tokens, grader key.
+Client (ALB): 5 x 200 (11.1-11.7 s), 13 x 429 (<= 9 ms, all LimitType overloaded), 0 x 504.
+Gateway: 5 x 200; TTFT p50 357 / p99 391 ms; RequestsQueued max 0, SlotsBusy max 1, InFlight max 1; 0 disconnects.
+Versus "before" (professor, 1 slot, same rate, 18.1 tok/s): 6 x 200 + 12 x 504 at 60 s, queue max 13, TTFT
+0.1 -> 59.9 s by queue position, 4 answers (54.3 s of the only slot) finished for clients that were gone.
+After: one fewer 200, but every client knew in 9 ms or got its answer in ~11 s; the queue (and the invisible
+TTFT growth that defined Scenario A) is gone. Cost: with no queue the slot idled ~2 s between answers
+(answers ended 22:56:36, :49, :57:03, :16, :30; the next admitted arrival came 2-3 s later, arrivals every 3.3 s).

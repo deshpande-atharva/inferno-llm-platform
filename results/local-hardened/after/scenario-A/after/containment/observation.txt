@@ -1,0 +1,6 @@
+Scenario A "after", containment (hardened profile, INFERENCE_SLOTS=1 -> admission_limit 1), 22:49:53-22:53:24Z.
+verify.txt: 22/22 OK (admission_limit 1, 1 llama-server slot). Speed check right before: 15.8 tok/s.
+Artillery 6 / 240 s: 6/6 x 200, p50 10.8 s, p99 11.1 s, 0 x 429. Gateway 6 x 200, TTFT p50 336 / p99 546 ms,
+18.5 tok/s per request; SlotsBusy max 1, RequestsQueued max 0, InFlight max 1.
+Versus "before" (professor, 1 slot): 6/6 x 200, p50 10.8 s, p99 13.0 s. Below capacity a limit of 1 rejects nothing.
+Logs: this folder holds only the containment window (until 22:55:00Z); the collapse run that followed is in ../collapse/.
