@@ -1,0 +1,24 @@
+ Container final-project-alb-1 Running 
+ Container final-project-redis-1 Running 
+ Container final-project-dynamodb-local-1 Running 
+ Container final-project-inference-1 Running 
+ Container final-project-internal-alb-1 Running 
+ Container final-project-gateway-1 Recreate 
+ Container final-project-gateway-1 Recreated 
+ Container final-project-dynamodb-init-1 Starting 
+ Container final-project-inference-1 Waiting 
+ Container final-project-redis-1 Waiting 
+ Container final-project-internal-alb-1 Waiting 
+ Container final-project-internal-alb-1 Healthy 
+ Container final-project-inference-1 Healthy 
+ Container final-project-redis-1 Healthy 
+ Container final-project-dynamodb-init-1 Started 
+ Container final-project-dynamodb-init-1 Waiting 
+ Container final-project-dynamodb-init-1 Exited 
+ Container final-project-gateway-1 Starting 
+ Container final-project-gateway-1 Started 
+.env.scenario: SAFETY_MODE=input_output SYSTEM_PROMPT_MODE=legacy CLIENT_HISTORY_POLICY=allow
+Saved logs of 'baseline' (alb, dynamodb-local, gateway, inference, internal-alb, redis) -> results/local-hardened/logs/baseline-20261212T211848Z
+$ docker compose -f docker-compose.yml -f docker-compose.windows.yml --profile full --env-file .env.local --env-file .env.scenario up -d
+Waiting for http://127.0.0.1:8080 (gateway + model loaded)...
+Ready.
