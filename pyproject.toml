@@ -8,10 +8,11 @@ line-length = 120
 extend-exclude = ["cdk/cdk.out", "frontend", "node_modules", "models"]
 
 [tool.ruff.lint]
-# E/W pycodestyle, F pyflakes, I isort, B bugbear.
-# UP (pyupgrade) is deferred to the Phase 3a gateway refactor so the
-# professor's code is not rewritten twice.
-select = ["E", "F", "W", "I", "B"]
+# E/W pycodestyle, F pyflakes, I isort, B bugbear, UP pyupgrade (enabled with
+# the Phase 3a gateway refactor).
+select = ["E", "F", "W", "I", "B", "UP"]
+# UP032 (.format -> f-string) is style churn across the course scripts.
+ignore = ["UP032"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["stack", "main", "app", "_gw"]
