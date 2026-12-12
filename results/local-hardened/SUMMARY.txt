@@ -40,6 +40,8 @@ Break Scenarios G and H (Phase 3b), before / after, one run each. Details: scena
 | G after | AUTH_MODE=api_key, both keys free (concurrency 2) | honest 5 x 200 / 1 x 504; attacker 9 x 200 / 30 x 429 concurrency / 1 x 504; 429 overloaded 0 | One key = one bucket: the attacker is capped at 2 places, every honest request is admitted (504s = 60 s ALB idle, Scenario C) |
 | H before | ADMISSION_COUNTER=redis_incr; fill 4, kill gateway, restart, probe 90 s | counter stuck at 4 with 0 slots busy; 17/17 probes 429 overloaded | A dead task's DECR never runs: an idle server rejects everyone until Redis is reset |
 | H after | ADMISSION_COUNTER=redis_lease, lease_ttl_s 30 | 4 probes 429, first 200 30.0 s after the kill, then 11/11 x 200 | Leases expire by themselves: capacity returns in lease_ttl_s, no operator |
+| H after rerun | same, gateway with the lease-count fix | leases expired 29.0 s after the kill; first 200 on the next probe (34.3 s, ~6 s probe spacing); AdmissionLeasesExpired = 4 (was 0) | Same recovery, and the expired leases are now counted and logged |
 
 - H after found an observability bug: AdmissionLeasesExpired stayed 0 because the global lease set's key TTL
-  deleted the whole set first (scenario-H/observation.txt). Recovery is unaffected.
+  deleted the whole set first. Fixed (only per-user lease sets have a key TTL) and confirmed by the rerun:
+  AdmissionLeasesExpired = 4 (scenario-H/observation.txt, scenario-H/after-rerun/).
