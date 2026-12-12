@@ -454,3 +454,17 @@ async def test_turn_that_loses_its_lock_is_counted(keys_file, upstream, tokenize
     out = capsys.readouterr().out
     assert metric_sum(out, "ConversationTurnLockLost") == 1
     assert log_events(out, "conversation_turn_lock_lost")[0]["conversation_id"] == cid
+
+
+async def test_repo_rename(repo_and_clock):
+    """Phase 5: rename sets the title, keeps updated_at, 404s for others and deleted ones."""
+    repo, clock = repo_and_clock
+    conv = await repo.create("alice", "old")
+    clock.now += 5
+    renamed = await repo.rename("alice", conv.id, "new title")
+    assert renamed is not None and renamed.title == "new title" and renamed.updated_at == conv.updated_at
+    assert (await repo.get("alice", conv.id)).title == "new title"
+    assert await repo.rename("bob", conv.id, "hijack") is None
+    await repo.delete("alice", conv.id)
+    assert await repo.rename("alice", conv.id, "ghost") is None
+    assert await repo.get("alice", conv.id) is None  # not resurrected

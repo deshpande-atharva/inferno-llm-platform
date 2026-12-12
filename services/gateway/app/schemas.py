@@ -30,3 +30,10 @@ class PostMessage(BaseModel):
     content: str = Field(min_length=1)
     max_tokens: int = Field(default=256, ge=1)
     stream: bool = False
+
+
+class RenameConversation(BaseModel):
+    """PATCH /v1/conversations/{id} (Phase 5): the UI's rename."""
+
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=200)

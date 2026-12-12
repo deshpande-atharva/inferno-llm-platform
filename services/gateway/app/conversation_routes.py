@@ -3,6 +3,7 @@
   POST   /v1/conversations                 {title?}                    201
   GET    /v1/conversations                 ?limit=50 (newest first)
   GET    /v1/conversations/{id}            metadata + messages
+  PATCH  /v1/conversations/{id}            {title}  (Phase 5: rename)
   DELETE /v1/conversations/{id}                                        204
   POST   /v1/conversations/{id}/messages   {content, max_tokens, stream}
 
@@ -48,7 +49,7 @@ from app.dynamo import DYNAMO_ERRORS
 from app.ids import is_ulid, new_ulid
 from app.metrics import Metrics, log
 from app.pipeline import ChatPipeline, TurnHooks, TurnResult, error
-from app.schemas import CreateConversation, PostMessage
+from app.schemas import CreateConversation, PostMessage, RenameConversation
 from app.tokens import TEMPLATE_TOKENS_PER_MESSAGE, TokenCount, estimate_tokens
 
 
@@ -118,6 +119,27 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
         except DYNAMO_ERRORS as exc:
             return store_unavailable("get", exc)
         return {**conv.public(), "messages": [m.public() for m in messages]}
+
+    @app.patch("/v1/conversations/{conv_id}")
+    async def rename_conversation(conv_id: str, body: RenameConversation,
+                                  authorization: str | None = Header(default=None)):
+        identity = await who(authorization, "/v1/conversations/{id}")
+        if isinstance(identity, JSONResponse):
+            return identity
+        if not is_ulid(conv_id):
+            return not_found()
+        title = title_from(body.title)
+        if not title:
+            return error(422, {"error": "invalid_title", "detail": "the title is empty"})
+        try:
+            conv = await repo.rename(identity.user_id, conv_id, title)
+        except DYNAMO_ERRORS as exc:
+            return store_unavailable("rename", exc)
+        if conv is None:
+            return not_found()
+        metrics.emit(ConversationRenames=1)
+        log(event="conversation_renamed", user_id=identity.user_id, conversation_id=conv_id)
+        return conv.public()
 
     @app.delete("/v1/conversations/{conv_id}", status_code=204)
     async def delete_conversation(conv_id: str, authorization: str | None = Header(default=None)):
