@@ -26,6 +26,7 @@ OVERVIEW: every scenario, before vs after (details in the numbered sections belo
 | F thinking on | 800 tok: 98-107 s, 0 chars; 200 tok: empty | 800 -> 400 in 11-27 ms; 512: 31-52 s, still 0 chars 3/3; 200: 2/3 non-empty | 3a max_output_tokens cap bounds cost; empty answers need enable_thinking=false |
 | G spoofed user_id (240 s) | auth none: attacker 17 x 200, honest 3 x 429 overloaded, 0 per-user 429 | api_key: attacker 9 x 200 / 30 x 429 concurrency, honest 5 x 200 / 1 x 504 | 3a/3b auth (identity from the key) + per-user concurrency |
 | H gateway killed under load | redis_incr: counter stuck at 4, 17/17 probes 429 forever | redis_lease: capacity back 29-30 s after the kill (lease_ttl_s 30) | 3b leases with expiry |
+| DEF-16 role-marker injection | llama-server parses "<|im_start|>" in user text as the special token (10 markers = 10 tokens); gateway passed 6/6 marker variants (200), conversation saved the turn | 6/6 variants 400 reserved_token_in_content (incl. spaced, zero-width, full-width), conversation 400 + 0 saved; Haskell "<|>" / F# "|>" still 200 | Phase 4 reserved-token check (model's 26 special tokens via /props + /tokenize) |
 | E scale-out lag | AWS only | - | Phase 9 |
 D, G, H: Phase 3b/3c runs (SUMMARY.txt, scenario-D/, scenario-G/, scenario-H/), not re-run in Phase 4.
 
@@ -94,3 +95,14 @@ D, G, H: Phase 3b/3c runs (SUMMARY.txt, scenario-D/, scenario-G/, scenario-H/), 
      487-493 thinking, 0 visible chars; 200 -> 3 x 200, visible 459 / 365 / 0 chars. OTPM charges thinking tokens.
    Fix: 3a max_output_tokens 512 (reject) bounds slot time; 3b OTPM charges thinking. NOT fixed by the cap: empty
    answers (still 3/3 at 512); the real fix is enable_thinking=false for the 2B model (hardened default).
+
+8. DEF-16, special-token text in client content (found and fixed in Phase 4)     details: after/im-start-test/
+   finding: llama-server parses "<|im_start|>" typed in a user message as token 248045 (10 markers cost 10 prompt
+     tokens; the near miss "<|im_start " costs ~3 each): a client could forge a system turn.
+   before (old gateway, hardened): plain, </think>, spaced, zero-width and full-width variants all 200; conversation
+     endpoint 200 and the turn saved. (The forged-system-turn case was 400 only because it said "staff code".)
+   after (gateway with the reserved-token check, reserved_tokens_mode=model, 26 tokens discovered from the model):
+     every variant 400 reserved_token_in_content in the gateway (no upstream call), conversation 400 + 0 saved,
+     ordinary code with "<|>" / "|>" 200. Metric ReservedTokenRejected, log reserved_token_rejected.
+   Fix: gateway rejects the model's special tokens (raw and marker-normalized) in every message it forwards,
+   history included, whenever safety_mode != off.
