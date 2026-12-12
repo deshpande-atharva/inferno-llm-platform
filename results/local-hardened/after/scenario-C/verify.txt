@@ -1,0 +1,23 @@
+  OK    .env.scenario label 'scenario C hardened' names profile 'hardened'
+  OK    gateway image final-project-gateway is the current gateway
+  OK    gateway started after the last deploy (23:06:47Z >= 23:06:35Z)
+  OK    gateway startup line found
+  OK    startup auth_mode = api_key (want api_key)
+  OK    startup key_store = dynamodb (want dynamodb)
+  OK    startup max_output_tokens = 512 (want 512)
+  OK    startup max_tokens_policy = reject (want reject)
+  OK    startup max_input_tokens = 1024 (want 1024)
+  OK    startup token_count_mode = hybrid (want hybrid)
+  OK    startup rate_limit_enabled = True (want true)
+  OK    startup rate_limit_backend = redis (want redis)
+  OK    startup admission_counter = redis_lease (want redis_lease)
+  OK    startup ratelimit_fail_mode = open (want open)
+  OK    startup safety_mode = layered (want layered)
+  OK    startup system_prompt_mode = no_secret (want no_secret)
+  OK    startup client_history_policy = reject_assistant_turns (want reject_assistant_turns)
+  OK    startup expose_debug = False (want false)
+  OK    startup admission_limit = 4 (want 4)
+  OK    startup enable_thinking = False (want false)
+  OK    llama-server slots = 4 (want INFERENCE_SLOTS 4)
+  OK    alb ALB_IDLE_TIMEOUT_S = 15 (want 15)
+VERIFY OK: running stack = profile 'hardened' (22 checks).

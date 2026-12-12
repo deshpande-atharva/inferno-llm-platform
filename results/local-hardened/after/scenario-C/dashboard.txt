@@ -1,0 +1,35 @@
+Inferno LOCAL dashboard   18:08:38   source: <scratch>/snap.eUQI/all.log
+---------------------------------------------------------------------------------------------------------
+                                       last 3600s          total
+Requests at public ALB                          4              4
+  2xx                                           2              2
+  429 (rate limited)                            0              0
+  4xx (all)                                     0              0
+  5xx (all)                                     2              2
+  504 (ALB idle timeout)                        2              2
+  502 (target unreachable)                      0              0
+Internal ALB 504 / 5xx                      0 / 0          0 / 0
+Gateway completed (2xx/4xx/5xx)             2/2/0          2/2/0
+TTFT ms p50 / p99                       175 / 856      175 / 856
+Tokens/s per request (avg)                   16.7           16.7
+SlotsBusy now / max                         0 / 1          max 1
+RequestsQueued now / max                    0 / 0          max 0
+Safety blocks                                   0              0
+Upstream errors (gateway)                       0              0
+Gateway: 429 overloaded (admission)              0              0
+Gateway: 400 max_tokens too large               0              0
+Gateway: 400 input too long                     0              0
+Gateway: 401/403 auth failures                  0              0
+Gateway: Client disconnects (cancelled)              2              2
+Gateway: /tokenize fallbacks                    0              0
+Gateway: Leases expired (dead task)              0              0
+Gateway: Decisions without Redis                0              0
+Gateway: 400 client assistant turns              0              0
+Gateway: Conversation turns saved               0              0
+Gateway: History messages trimmed               0              0
+Gateway: 409 conversation busy                  0              0
+Gateway: Conversation store errors              0              0
+429 rpm/itpm/otpm/conc/overl            0/0/0/0/0      0/0/0/0/0
+InFlight (admission) now / max              0 / 1          max 1
+
+! 2 5xx at the ALB vs 0 in the gateway: the edge saw failures the app did not.
