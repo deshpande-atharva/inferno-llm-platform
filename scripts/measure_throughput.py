@@ -9,7 +9,7 @@ Then it applies Little's Law to your own numbers:
   slots_needed = arrival_rate x avg_seconds_per_request
   max_sustainable_rate = slots / avg_seconds_per_request
 
-Usage:
+Usage (auth_mode=api_key: export API_KEY first; it is sent as Authorization: Bearer):
   python3 scripts/measure_throughput.py --url http://$ALB_DNS --slots 4
   python3 scripts/measure_throughput.py --url http://127.0.0.1:8080 --slots 4   # LOCAL platform
 """
@@ -33,6 +33,12 @@ def default_url(env) -> str:
     if not dns:
         return "http://localhost:8000"
     return dns if dns.startswith(("http://", "https://")) else "http://" + dns
+
+
+def auth_headers(env) -> dict:
+    """Authorization header for auth_mode=api_key, from API_KEY (scripts/mint_api_key.py)."""
+    key = (env.get("API_KEY") or "").strip()
+    return {"Authorization": "Bearer " + key} if key else {}
 
 
 async def one_request(client, url, max_tokens):
@@ -84,7 +90,7 @@ async def main():
     args = parser.parse_args()
     args.url = args.url.rstrip("/")
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(300.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(300.0), headers=auth_headers(os.environ)) as client:
         print("Target: {}  slots: {}  max_tokens: {}\n".format(args.url, args.slots, args.max_tokens))
 
         print("Warming up (first request may include model page-in)...")

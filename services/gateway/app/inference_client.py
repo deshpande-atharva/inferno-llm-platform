@@ -1,0 +1,170 @@
+"""Talks to llama-server (through the internal ALB): streaming chat completions
+and the /metrics poller that feeds SlotsBusy / RequestsQueued."""
+
+import asyncio
+import json
+import re
+import time
+from collections.abc import AsyncIterator
+
+import anyio
+import httpx
+
+from app.metrics import Metrics, log
+from app.safety import SafetyFilter
+
+PROM_LINE = re.compile(r"^(llamacpp:[a-z_]+)(?:\{[^}]*\})?\s+([0-9.eE+-]+)$")
+
+
+class UpstreamError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+    @property
+    def context_exceeded(self) -> bool:
+        """llama-server's 400 when prompt + max_tokens do not fit in a slot's
+        context (exceed_context_size_error). The gateway reports it as
+        input_too_long, like its own input-length cap."""
+        text = self.message.lower()
+        return self.status == 400 and ("exceed_context_size" in text or "context size" in text)
+
+
+def parse_prometheus(text: str) -> dict[str, float]:
+    out = {}
+    for line in text.splitlines():
+        m = PROM_LINE.match(line.strip())
+        if m:
+            out[m.group(1)] = float(m.group(2))
+    return out
+
+
+def new_stats(user_id: str, stream: bool) -> dict:
+    return {
+        "start": time.time(),
+        "ttft_ms": None,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "user_id": user_id,
+        "stream": stream,
+    }
+
+
+class InferenceClient:
+    def __init__(self, base_url: str, read_timeout_s: float, http: httpx.AsyncClient):
+        self.base_url = base_url
+        self.read_timeout_s = read_timeout_s
+        self.http = http
+
+    async def generate(
+        self,
+        messages: list[dict],
+        max_tokens: int,
+        enable_thinking: bool,
+        safety: SafetyFilter,
+        stats: dict,
+    ) -> AsyncIterator[tuple[str, str]]:
+        """Async generator of ("delta", text) and ("blocked", reason) events.
+
+        Fills `stats` with ttft_ms, output_tokens, thinking_tokens as it goes.
+        Raises UpstreamError for failures before or during generation."""
+        payload = {
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "stream": True,
+            "temperature": 0.7,
+            "chat_template_kwargs": {"enable_thinking": enable_thinking},
+        }
+        timeout = httpx.Timeout(connect=2.0, read=self.read_timeout_s, write=10.0, pool=5.0)
+        start = stats["start"]
+        text = ""
+        chunk_tokens = 0
+        exact_tokens = None
+
+        request = self.http.build_request(
+            "POST", self.base_url + "/v1/chat/completions", json=payload, timeout=timeout
+        )
+        resp: httpx.Response | None = None
+        try:
+            resp = await self.http.send(request, stream=True)
+            if resp.status_code != 200:
+                body = (await resp.aread()).decode("utf-8", errors="replace")[:500]
+                raise UpstreamError(resp.status_code, body)
+
+            async for line in resp.aiter_lines():
+                if not line.startswith("data: "):
+                    continue
+                data = line[6:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    obj = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+
+                # llama.cpp reports exact counts in usage/timings on the last chunk
+                usage = obj.get("usage") or {}
+                timings = obj.get("timings") or {}
+                if usage.get("completion_tokens") is not None:
+                    exact_tokens = int(usage["completion_tokens"])
+                elif timings.get("predicted_n") is not None:
+                    exact_tokens = int(timings["predicted_n"])
+
+                choices = obj.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+
+                thinking = delta.get("reasoning_content")
+                if thinking:
+                    # Thinking tokens occupy the slot but are not shown to the user
+                    stats["thinking_tokens"] += 1
+                    chunk_tokens += 1
+                    if stats["ttft_ms"] is None:
+                        stats["ttft_ms"] = (time.time() - start) * 1000
+
+                piece = delta.get("content")
+                if piece:
+                    chunk_tokens += 1
+                    if stats["ttft_ms"] is None:
+                        stats["ttft_ms"] = (time.time() - start) * 1000
+                    text += piece
+                    reason = safety.check_output(text)
+                    if reason:
+                        yield ("blocked", reason)
+                        return
+                    yield ("delta", piece)
+        except httpx.ConnectError as exc:
+            raise UpstreamError(503, "inference unreachable: {}".format(type(exc).__name__)) from exc
+        except httpx.TimeoutException as exc:
+            raise UpstreamError(504, "inference timeout: {}".format(type(exc).__name__)) from exc
+        finally:
+            stats["output_tokens"] = exact_tokens if exact_tokens is not None else chunk_tokens
+            if resp is not None:
+                # Closing the upstream response closes the connection to
+                # llama-server mid-generation, which makes it cancel the task and
+                # free the slot (Scenario C). Shielded: this also runs while the
+                # request is being cancelled because the client went away.
+                with anyio.CancelScope(shield=True):
+                    await resp.aclose()
+
+    async def poll_metrics(self, interval_s: float, metrics: Metrics) -> None:
+        """Every interval_s seconds, read slot usage from llama-server.
+
+        Metric names can change between llama.cpp builds. If SlotsBusy never
+        shows up on the dashboard, curl /debug/metrics and update the names."""
+        while True:
+            await asyncio.sleep(interval_s)
+            values = {}
+            try:
+                resp = await self.http.get(self.base_url + "/metrics", timeout=3.0)
+                if resp.status_code == 200:
+                    prom = parse_prometheus(resp.text)
+                    if "llamacpp:requests_processing" in prom:
+                        values["SlotsBusy"] = prom["llamacpp:requests_processing"]
+                    if "llamacpp:requests_deferred" in prom:
+                        values["RequestsQueued"] = prom["llamacpp:requests_deferred"]
+            except httpx.HTTPError as exc:
+                log(event="metrics_poll_failed", error=type(exc).__name__)
+            metrics.emit(**values)

@@ -3,7 +3,8 @@
 Follows the local stack's logs and prints a terminal dashboard every few seconds:
   - gateway EMF lines (the same lines CloudWatch turns into metrics on AWS):
     TTFTms, OutputTokensPerSecond, SlotsBusy, RequestsQueued, SafetyBlocks,
-    UpstreamErrors
+    UpstreamErrors, and the Phase 3a counters (AdmissionRejected, AuthFailures,
+    MaxTokensRejected, InputTooLong, TokenizeFallbacks, ClientDisconnects)
   - gateway request_complete log events (status as the GATEWAY saw it)
   - "alb" / "internal-alb" nginx JSON access logs (status as the CLIENT saw it):
     2xx, 429, 5xx, 504. ALB 504s never appear in the gateway's own logs, which
@@ -34,7 +35,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import local_stack  # noqa: E402
 
-EMF_METRICS = ("TTFTms", "OutputTokensPerSecond", "SlotsBusy", "RequestsQueued", "SafetyBlocks", "UpstreamErrors")
+# Phase 3a gateway counters (EMF Count metrics), with their dashboard labels.
+COUNTER_METRICS = {
+    "AdmissionRejected": "429 overloaded (admission)",
+    "MaxTokensRejected": "400 max_tokens too large",
+    "InputTooLong": "400 input too long",
+    "AuthFailures": "401/403 auth failures",
+    "ClientDisconnects": "Client disconnects (cancelled)",
+    "TokenizeFallbacks": "/tokenize fallbacks",
+}
+EMF_METRICS = (
+    "TTFTms", "OutputTokensPerSecond", "SlotsBusy", "RequestsQueued", "SafetyBlocks", "UpstreamErrors",
+    *COUNTER_METRICS,
+)
 
 # Services whose logs the dashboard follows, per machine (mac has no ALB containers).
 SERVICES = {
@@ -102,6 +115,7 @@ def summarize(events: list[Event], now: float | None, window_s: float | None) ->
     ttft, tps = [], []
     slots, queued = [], []
     safety = upstream = 0
+    counters: Counter = Counter()
     public, internal, gateway = Counter(), Counter(), Counter()
     for e in sorted(events, key=lambda ev: ev.ts):
         if e.kind == "emf":
@@ -116,6 +130,8 @@ def summarize(events: list[Event], now: float | None, window_s: float | None) ->
                 queued.append(float(d["RequestsQueued"]))
             safety += int(d.get("SafetyBlocks", 0))
             upstream += int(d.get("UpstreamErrors", 0))
+            for name in COUNTER_METRICS:
+                counters[name] += int(d.get(name, 0))
         elif e.kind == "gateway":
             gateway[status_class(e.data["status"])] += 1
             gateway["all"] += 1
@@ -140,6 +156,7 @@ def summarize(events: list[Event], now: float | None, window_s: float | None) ->
         "queued_max": max(queued) if queued else None,
         "safety_blocks": safety,
         "upstream_errors": upstream,
+        "counters": {name: counters.get(name, 0) for name in COUNTER_METRICS},
         "public": dict(public),
         "internal": dict(internal),
         "gateway": dict(gateway),
@@ -181,6 +198,8 @@ def render(win: dict, tot: dict, window_s: float, source: str, now: float) -> st
         ("Safety blocks", win["safety_blocks"], tot["safety_blocks"]),
         ("Upstream errors (gateway)", win["upstream_errors"], tot["upstream_errors"]),
     ]
+    rows += [("Gateway: " + label, win["counters"][name], tot["counters"][name])
+             for name, label in COUNTER_METRICS.items()]
     header = "Inferno LOCAL dashboard   {}   source: {}".format(time.strftime("%H:%M:%S", time.localtime(now)), source)
     lines = [header, "-" * len(header)]
     for label, w, t in rows:

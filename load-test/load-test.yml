@@ -11,7 +11,7 @@
 # In 60 s the server completes about 3 requests (4 x 60 / 74.9); about 7 are
 # left queued when Artillery stops sending, and the whole batch takes about
 # 10 x 74.9 / 4 = 190 s of slot time, so the backlog drains about 2-3 minutes
-# after the test ends. Wait until /debug/slots shows all slots idle (or
+# after the test ends. Wait until llama-server /slots (locally 127.0.0.1:8081/slots) shows all slots idle (or
 # make dash shows SlotsBusy 0) before the next run.
 #
 # Through the local ALB (60 s idle timeout) expect mostly 504s: even a request
@@ -26,6 +26,7 @@
 # Run (LOCAL): make load-collapse
 #   or: artillery run --target http://127.0.0.1:8080 load-test/load-test.yml
 # Run (AWS):   artillery run --target http://$ALB_DNS load-test/load-test.yml
+# Auth: sends Authorization: Bearer $API_KEY (see the post step below).
 config:
   target: "http://localhost:8000"
   http:
@@ -45,6 +46,11 @@ scenarios:
     flow:
       - post:
           url: "/v1/chat"
+          # auth_mode=api_key: export API_KEY=<key from scripts/mint_api_key.py>.
+          # With API_KEY unset Artillery sends "Bearer undefined": ignored when
+          # auth_mode=none (the CDK default), 401 when auth_mode=api_key.
+          headers:
+            Authorization: "Bearer {{ $processEnvironment.API_KEY }}"
           json:
             messages:
               - role: "user"
