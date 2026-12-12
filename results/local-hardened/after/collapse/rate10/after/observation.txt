@@ -1,0 +1,9 @@
+Collapse "after @ old rate" (hardened profile, buffer 0), 2026-12-12 ~22:21-22:23Z. verify.txt: 22/22 OK.
+Speed check right before: 16.8 tok/s. load-test.yml as committed: 10 arrivals / 60 s, non-stream, max_tokens 200.
+Client (ALB): 7 x 200, 3 x 429 (7-9 ms, all LimitType overloaded), 0 x 504; 2xx p50 33.9 s, p99 36.7 s.
+Gateway: 7 x 200; TTFT p50 850 / p99 1,364 ms; RequestsQueued max 0, InFlight max 4; 0 client disconnects.
+Versus "before @ old rate" (professor, same rate, fast state): 10 x 200, 0 x 504, p99 36.0 s, TTFT max 8.3 s.
+Finding: at ~1.6x capacity buffer 0 is too strict on a fast machine: the professor core queued up to 1 request and
+still answered all 10 inside the 60 s idle timeout, while the hardened gateway turned away 3 requests that would
+have succeeded. Buffer 0 was chosen in Phase 3a on the throttled laptop (74.9 s per request at full load, where
+no queued request could finish inside 60 s). At today's 39.2 s the formula gives buffer 2: see collapse/buffer2/.
