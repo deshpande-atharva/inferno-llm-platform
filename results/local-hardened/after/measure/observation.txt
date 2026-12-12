@@ -1,0 +1,11 @@
+measure_throughput LOCAL "after" (hardened profile, 2026-12-12): 4 slots, max_tokens 200, direct to the gateway :8000,
+API key (grader tier), every Phase 3 layer on (auth, admission buffer 0, Redis buckets + leases, layered safety
+with streaming holdback, no_secret prompt, reject_assistant_turns).
+Single: 3/3 ok, 19.1 tok/s, 10.6 s, TTFT 130 ms. 4 at once: 4/4 ok, 5.4 tok/s each, 39.2 s, TTFT p50 2,288 ms.
+Aggregate 20.4 tok/s, 27% scaling efficiency; Little's Law 4 / 39.2 s = 0.10 req/s. Gateway: 8/8 x 200.
+Before (results/local-baseline/measure.txt): single 6.8 tok/s / 29.9 s; 4 at once 2.7 tok/s / 74.9 s; aggregate 10.7.
+The ~2-3x speed difference is the LAPTOP, not the hardening: the gateway never touches llama-server's decode loop,
+and diag/SUMMARY.txt shows this CPU swings about 2x with throttling (the baseline was taken in a throttled phase).
+What the run does show: with every defense on, all 8 requests completed and the per-request seconds are inside the
+60 s ALB idle timeout in this (fast) machine state. Redis cost per request is ~3 ms before first token
+(redis-overhead/SUMMARY.txt), far below this noise. Capacity numbers for the spec come from Fargate in Phase 9.
