@@ -1,0 +1,9 @@
+Initializing DynamoDB Local with the following configuration:
+Port:	8000
+InMemory:	false
+Version:	2.5.4
+DbPath:	/home/dynamodblocal/data
+SharedDb:	true
+shouldDelayTransientStatuses:	false
+CorsParams:	null
+
