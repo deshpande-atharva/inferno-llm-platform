@@ -34,18 +34,29 @@ def sse_chunk(content: str | None = None, thinking: str | None = None, **extra) 
     return obj
 
 
-def sse_body(chunks: Iterable[dict], usage_tokens: int | None = None, done: bool = True) -> bytes:
-    """llama-server style SSE: one `data: {json}` line per chunk, then [DONE]."""
+def sse_body(chunks: Iterable[dict], usage_tokens: int | None = None, done: bool = True,
+             prompt_tokens: int | None = None, cached_tokens: int | None = None) -> bytes:
+    """llama-server style SSE: one `data: {json}` line per chunk, then the
+    usage chunk (stream_options.include_usage) when given, then [DONE]."""
     lines = ["data: " + json.dumps(c) for c in chunks]
-    if usage_tokens is not None:
-        lines.append("data: " + json.dumps({"choices": [], "usage": {"completion_tokens": usage_tokens}}))
+    if usage_tokens is not None or prompt_tokens is not None:
+        usage: dict = {}
+        if usage_tokens is not None:
+            usage["completion_tokens"] = usage_tokens
+        if prompt_tokens is not None:
+            usage["prompt_tokens"] = prompt_tokens
+            if cached_tokens is not None:
+                usage["prompt_tokens_details"] = {"cached_tokens": cached_tokens}
+        lines.append("data: " + json.dumps({"choices": [], "usage": usage}))
     if done:
         lines.append("data: [DONE]")
     return ("\n\n".join(lines) + "\n\n").encode()
 
 
-def text_stream(*pieces: str, usage_tokens: int | None = None) -> httpx.Response:
-    return httpx.Response(200, content=sse_body([sse_chunk(p) for p in pieces], usage_tokens))
+def text_stream(*pieces: str, usage_tokens: int | None = None, prompt_tokens: int | None = None,
+                cached_tokens: int | None = None) -> httpx.Response:
+    return httpx.Response(200, content=sse_body([sse_chunk(p) for p in pieces], usage_tokens,
+                                                prompt_tokens=prompt_tokens, cached_tokens=cached_tokens))
 
 
 class SlowUpstream(httpx.AsyncByteStream):

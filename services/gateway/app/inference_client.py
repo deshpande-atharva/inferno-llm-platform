@@ -48,6 +48,10 @@ def new_stats(user_id: str, stream: bool) -> dict:
         "thinking_tokens": 0,
         "user_id": user_id,
         "stream": stream,
+        # Real counts from llama-server's last chunk (None until it arrives,
+        # e.g. when the client disconnects first).
+        "prompt_tokens": None,
+        "cached_tokens": None,
     }
 
 
@@ -73,6 +77,12 @@ class InferenceClient:
             "messages": messages,
             "max_tokens": max_tokens,
             "stream": True,
+            # Ask for the final `usage` chunk: real prompt_tokens (INCLUDING the
+            # prompt-cache hits) and completion_tokens. Without it llama-server
+            # sends only `timings`, whose prompt_n counts just the uncached part
+            # (measured: 67-token prompt, second identical request prompt_n=4,
+            # cache_n=63). Phase 3b reconciles rate limits against usage.
+            "stream_options": {"include_usage": True},
             "temperature": 0.7,
             "chat_template_kwargs": {"enable_thinking": enable_thinking},
         }
@@ -110,6 +120,15 @@ class InferenceClient:
                     exact_tokens = int(usage["completion_tokens"])
                 elif timings.get("predicted_n") is not None:
                     exact_tokens = int(timings["predicted_n"])
+                if usage.get("prompt_tokens") is not None:
+                    stats["prompt_tokens"] = int(usage["prompt_tokens"])
+                    cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+                    if cached is not None:
+                        stats["cached_tokens"] = int(cached)
+                if timings.get("cache_n") is not None:
+                    stats["cached_tokens"] = int(timings["cache_n"])
+                    if stats.get("prompt_tokens") is None and timings.get("prompt_n") is not None:
+                        stats["prompt_tokens"] = int(timings["prompt_n"]) + int(timings["cache_n"])
 
                 choices = obj.get("choices") or []
                 if not choices:
