@@ -2,3 +2,5 @@ fastapi>=0.110
 uvicorn[standard]>=0.29
 httpx>=0.27
 pydantic>=2.6
+# Phase 3b: rate limiter and admission leases (redis.asyncio, Lua scripts)
+redis>=5.0

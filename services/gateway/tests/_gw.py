@@ -20,6 +20,10 @@ BASE_ENV = {
     "INFERENCE_URL": INFERENCE_URL,
     "EMIT_METRICS": "true",
     "METRICS_POLL_S": "3600",
+    # No Redis in unit tests: in-memory counters. Redis behavior is tested with
+    # fakeredis by passing a client to create_app (tests/test_redis_*.py).
+    "ADMISSION_COUNTER": "memory",
+    "RATE_LIMIT_BACKEND": "memory",
 }
 
 
@@ -94,8 +98,11 @@ def load_gateway(monkeypatch: pytest.MonkeyPatch, **env: str):
 
 @asynccontextmanager
 async def running(module) -> AsyncIterator[httpx.AsyncClient]:
-    """Run the app lifespan and yield an httpx client wired to it in-process."""
-    app = module.app
+    """Run the app lifespan and yield an httpx client wired to it in-process.
+    `module`: the imported main module, or a FastAPI app (create_app(...))."""
+    from fastapi import FastAPI
+
+    app = module if isinstance(module, FastAPI) else module.app
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://gateway.test") as client:
