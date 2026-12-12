@@ -46,8 +46,19 @@ def _plain(value: Any) -> Any:
     return value
 
 
+def _dynamo_value(value: Any) -> Any:
+    """float -> Decimal (boto3 refuses floats), recursively."""
+    if isinstance(value, float):
+        return Decimal(repr(value))
+    if isinstance(value, dict):
+        return {k: _dynamo_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_dynamo_value(v) for v in value]
+    return value
+
+
 def serialize(item: dict) -> dict:
-    return {k: _ser.serialize(v) for k, v in item.items() if v is not None}
+    return {k: _ser.serialize(_dynamo_value(v)) for k, v in item.items() if v is not None}
 
 
 def deserialize(item: dict) -> dict:

@@ -144,8 +144,9 @@ def metric_sum(output: str, name: str) -> float:
     return sum(float(d[name]) for d in emf_lines(output) if name in d)
 
 
-async def call_asgi(app, body: dict, disconnect: anyio.Event, headers: dict | None = None, on_send=None) -> list[dict]:
-    """POST /v1/chat straight into the ASGI app, the way uvicorn does (ASGI spec
+async def call_asgi(app, body: dict, disconnect: anyio.Event, headers: dict | None = None, on_send=None,
+                    path: str = "/v1/chat") -> list[dict]:
+    """POST `path` (default /v1/chat) straight into the ASGI app, the way uvicorn does (ASGI spec
     2.3), with a client that disconnects when `disconnect` is set. httpx's
     ASGITransport cannot simulate a client going away mid-response.
     Returns the ASGI messages the app sent."""
@@ -159,8 +160,8 @@ async def call_asgi(app, body: dict, disconnect: anyio.Event, headers: dict | No
         "http_version": "1.1",
         "method": "POST",
         "scheme": "http",
-        "path": "/v1/chat",
-        "raw_path": b"/v1/chat",
+        "path": path,
+        "raw_path": path.encode(),
         "query_string": b"",
         "root_path": "",
         "headers": hdrs,
