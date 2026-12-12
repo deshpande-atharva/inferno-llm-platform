@@ -1,15 +1,20 @@
 """Mint an Inferno API key: prints the raw key ONCE, stores only its SHA-256.
 
-The gateway (auth_mode=api_key) reads the key records from API_KEYS_FILE and
-re-reads the file when it changes, so a new key works without a restart.
-Locally that is local/keys/api_keys.json (git-ignored), mounted read-only into
-the gateway container at /keys/api_keys.json. Phase 3c moves the records to
-DynamoDB (PK=KEY#<sha256>).
+Two stores, matching the gateway's SPEC key_store:
+
+  --store dynamodb (default)  item PK=KEY#<sha256> SK=KEY in the gateway's table.
+                              Default endpoint: the local dynamodb-local
+                              (http://127.0.0.1:8002, table "inferno"). A new key
+                              works within 5 s (the gateway's negative cache).
+                              --aws writes to the REAL table (Phase 9 only).
+  --store file                local/keys/api_keys.json (key_store=file, Phase 3a).
 
   python3 scripts/mint_api_key.py --user atharva
   python3 scripts/mint_api_key.py --user ops --role admin
   python3 scripts/mint_api_key.py --user ta-grader --role grader --tier grader
   python3 scripts/mint_api_key.py --user bob --tier free --limit otpm=800 --limit rpm=20
+  python3 scripts/mint_api_key.py --import-file local/keys/api_keys.json
+        (copies Phase 3a keys into DynamoDB: the raw keys you exported keep working)
 
 Then: export API_KEY=<the printed key>   (load tests and scripts send it as
 Authorization: Bearer $API_KEY).
@@ -29,6 +34,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_FILE = REPO_ROOT / "local" / "keys" / "api_keys.json"
+DEFAULT_ENDPOINT = "http://127.0.0.1:8002"  # dynamodb-local's host port (docker-compose.yml)
+DEFAULT_TABLE = "inferno"
 ROLES = ("user", "admin", "grader")
 # Must match services/gateway/app/ratelimit.py TIERS and LIMIT_NAMES.
 TIERS = ("free", "pro", "admin", "grader")
@@ -73,13 +80,11 @@ def parse_limit(text: str) -> tuple[str, int]:
     return name, int(value)
 
 
-def mint(path: Path, user_id: str, role: str, tier: str, limits: dict[str, int] | None = None) -> str:
+def new_record(user_id: str, role: str, tier: str, limits: dict[str, int] | None = None) -> dict:
     if role not in ROLES:
         raise ValueError("role must be one of {}".format(ROLES))
     if tier not in TIERS:
         raise ValueError("tier must be one of {}".format(TIERS))
-    raw = new_key()
-    doc = load(path)
     record: dict = {
         "user_id": user_id,
         "role": role,
@@ -88,28 +93,99 @@ def mint(path: Path, user_id: str, role: str, tier: str, limits: dict[str, int] 
     }
     if limits:
         record["limits"] = dict(limits)
+    return record
+
+
+def mint(path: Path, user_id: str, role: str, tier: str, limits: dict[str, int] | None = None) -> str:
+    record = new_record(user_id, role, tier, limits)
+    raw = new_key()
+    doc = load(path)
     doc["keys"][hash_key(raw)] = record
     save(path, doc)
     return raw
 
 
+# ---------------------------------------------------------------- DynamoDB
+def dynamo_client(endpoint: str, region: str):
+    """endpoint "" = the real AWS endpoint (credentials from the environment).
+    A local endpoint gets dummy credentials when none are set."""
+    import boto3
+
+    kwargs: dict = {"region_name": region}
+    if endpoint:
+        kwargs["endpoint_url"] = endpoint
+        if not os.environ.get("AWS_ACCESS_KEY_ID"):
+            kwargs.update(aws_access_key_id="local", aws_secret_access_key="local")
+    return boto3.client("dynamodb", **kwargs)
+
+
+def put_record(client, table: str, key_hash: str, record: dict) -> None:
+    """Must match services/gateway/app/auth.py key_pk / KEY_SK."""
+    from boto3.dynamodb.types import TypeSerializer
+
+    ser = TypeSerializer()
+    item = {"PK": "KEY#" + key_hash.lower(), "SK": "KEY", **record}
+    client.put_item(TableName=table, Item={k: ser.serialize(v) for k, v in item.items()})
+
+
+def mint_dynamo(client, table: str, user_id: str, role: str, tier: str,
+                limits: dict[str, int] | None = None) -> str:
+    record = new_record(user_id, role, tier, limits)
+    raw = new_key()
+    put_record(client, table, hash_key(raw), record)
+    return raw
+
+
+def import_file(client, table: str, path: Path) -> int:
+    """Copy every record of a Phase 3a key file into DynamoDB (overwrites)."""
+    doc = load(path)
+    for key_hash, record in doc["keys"].items():
+        put_record(client, table, key_hash, record)
+    return len(doc["keys"])
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    ap.add_argument("--user", required=True, help="user_id the gateway will use for this key")
+    ap.add_argument("--user", help="user_id the gateway will use for this key")
     ap.add_argument("--role", default="user", choices=ROLES)
     ap.add_argument("--tier", default="free", choices=TIERS, help="rate-limit tier (SPEC rate_limit_tiers)")
     ap.add_argument("--limit", action="append", default=[], metavar="NAME=N",
                     help="override one of the tier's limits for this key ({}); repeatable".format(
                         ", ".join(LIMIT_NAMES)))
-    ap.add_argument("--file", type=Path, default=DEFAULT_FILE, help="key store file (default: %(default)s)")
+    ap.add_argument("--store", default="dynamodb", choices=("dynamodb", "file"))
+    ap.add_argument("--file", type=Path, default=DEFAULT_FILE,
+                    help="--store file: key store file (default: %(default)s)")
+    ap.add_argument("--endpoint", default=DEFAULT_ENDPOINT, help="DynamoDB endpoint (default: %(default)s)")
+    ap.add_argument("--aws", action="store_true",
+                    help="write to the REAL AWS table (ignores --endpoint). Phase 9 only")
+    ap.add_argument("--table", default=DEFAULT_TABLE, help="DynamoDB table (default: %(default)s)")
+    ap.add_argument("--region", default=os.environ.get("AWS_REGION", "us-east-1"))
+    ap.add_argument("--import-file", type=Path, metavar="PATH",
+                    help="copy every key in a Phase 3a JSON key file into DynamoDB, then exit")
     args = ap.parse_args(argv)
     try:
         limits = dict(parse_limit(x) for x in args.limit)
     except ValueError as exc:
         ap.error(str(exc))
-    raw = mint(args.file, args.user, args.role, args.tier, limits)
+    if args.import_file is None and not args.user:
+        ap.error("--user is required (or --import-file)")
+
+    if args.store == "file":
+        if args.import_file is not None:
+            ap.error("--import-file needs --store dynamodb")
+        raw = mint(args.file, args.user, args.role, args.tier, limits)
+        where = str(args.file)
+    else:
+        endpoint = "" if args.aws else args.endpoint
+        client = dynamo_client(endpoint, args.region)
+        where = "DynamoDB table {} at {}".format(args.table, endpoint or "AWS " + args.region)
+        if args.import_file is not None:
+            n = import_file(client, args.table, args.import_file)
+            print("imported {} key(s) from {} into {}".format(n, args.import_file, where), file=sys.stderr)
+            return 0
+        raw = mint_dynamo(client, args.table, args.user, args.role, args.tier, limits)
     print("API key for user_id={} role={} tier={} (shown once, only its SHA-256 is stored in {}):".format(
-        args.user, args.role, args.tier, args.file), file=sys.stderr)
+        args.user, args.role, args.tier, where), file=sys.stderr)
     print(raw)
     print("export API_KEY={}".format(raw), file=sys.stderr)
     return 0

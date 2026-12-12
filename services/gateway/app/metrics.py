@@ -30,6 +30,8 @@ UNITS = {
     "TokensCharged": "Count",
     "TokensReconciled": "Count",
     "CachedPromptTokens": "Count",
+    # Phase 3c
+    "KeyStoreLookups": "Count",
 }
 
 

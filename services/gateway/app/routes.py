@@ -24,8 +24,9 @@ from app.admission import (
     RedisIncrAdmissionCounter,
     RedisLeaseAdmissionCounter,
 )
-from app.auth import Authenticator, AuthError, InMemoryKeyStore
+from app.auth import Authenticator, AuthError, CachedKeyStore, DynamoKeyStore, InMemoryKeyStore, KeyStore
 from app.config import Settings
+from app.dynamo import DynamoTable, make_client
 from app.inference_client import InferenceClient
 from app.metrics import Metrics, log
 from app.pipeline import ChatPipeline, error
@@ -66,10 +67,24 @@ def make_rate_limiter(settings: Settings, redis, renewer: LeaseRenewer | None, h
                                max(1, math.ceil(settings.redis_retry_s)))
 
 
+def make_table(settings: Settings) -> DynamoTable:
+    client = make_client(settings.aws_region, settings.dynamodb_endpoint_url, settings.dynamodb_timeout_ms)
+    return DynamoTable(client, settings.table_name)
+
+
+def make_key_store(settings: Settings, table: DynamoTable | None, metrics: Metrics) -> KeyStore:
+    if settings.key_store == "file":
+        return InMemoryKeyStore(path=settings.api_keys_file)
+    assert table is not None
+    return CachedKeyStore(DynamoKeyStore(table), settings.key_cache_ttl_s, metrics)
+
+
 def create_app(settings: Settings | None = None, redis_client=None,
-               clock: Callable[[], float] = time.time) -> FastAPI:
+               clock: Callable[[], float] = time.time, table: DynamoTable | None = None) -> FastAPI:
     """redis_client: injected by tests (fakeredis); otherwise built from
-    REDIS_URL when a Redis-backed counter or limiter is configured."""
+    REDIS_URL when a Redis-backed counter or limiter is configured.
+    table: injected by tests (moto); otherwise built from TABLE_NAME /
+    DYNAMODB_ENDPOINT_URL when key_store=dynamodb."""
     settings = settings or Settings.from_env()
     metrics = Metrics(settings.metric_namespace, settings.emit_metrics)
     safety = make_safety_filter(settings.safety_mode, settings.safety_secret)
@@ -79,7 +94,9 @@ def create_app(settings: Settings | None = None, redis_client=None,
     renewer = LeaseRenewer(redis, settings.lease_ttl_s, clock) if redis is not None else None
     admission = make_admission(settings, redis, renewer, redis_health, metrics)
     rate_limiter = make_rate_limiter(settings, redis, renewer, redis_health, clock)
-    authenticator = Authenticator(settings.auth_mode, InMemoryKeyStore(path=settings.api_keys_file),
+    if table is None and settings.needs_dynamodb:
+        table = make_table(settings)
+    authenticator = Authenticator(settings.auth_mode, make_key_store(settings, table, metrics),
                                   settings.anonymous_tier)
     state: dict = {}
 
@@ -111,6 +128,9 @@ def create_app(settings: Settings | None = None, redis_client=None,
             safety_mode=settings.safety_mode,
             enable_thinking=settings.enable_thinking,
             auth_mode=settings.auth_mode,
+            key_store=settings.key_store,
+            key_cache_ttl_s=settings.key_cache_ttl_s,
+            table_name=settings.table_name if settings.needs_dynamodb else None,
             admission_limit=settings.admission_limit,
             max_output_tokens=settings.max_output_tokens,
             max_tokens_policy=settings.max_tokens_policy,
@@ -170,6 +190,11 @@ def create_app(settings: Settings | None = None, redis_client=None,
     def auth_failure(exc: AuthError, path: str) -> JSONResponse:
         metrics.emit(AuthFailures=1)
         log(event="auth_failure", reason=exc.reason, path=path)
+        if exc.status == 503:
+            # The key store is down and the key is not cached: fail closed.
+            return error(503, {"error": "auth_unavailable", "reason": exc.reason,
+                               "detail": "the API key store is unavailable, retry later"},
+                         {"Retry-After": "5"})
         headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
         return error(exc.status, {"error": "unauthorized" if exc.status == 401 else "forbidden",
                                   "reason": exc.reason}, headers)
@@ -232,6 +257,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
             "safety_mode": settings.safety_mode,
             "enable_thinking": settings.enable_thinking,
             "auth_mode": settings.auth_mode,
+            "key_store": settings.key_store,
             "admission_limit": settings.admission_limit,
             "admission_counter": settings.admission_counter,
             "in_flight": await admission.in_flight(),
