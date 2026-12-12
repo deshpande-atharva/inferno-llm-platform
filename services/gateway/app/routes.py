@@ -28,12 +28,20 @@ from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.types import Receive, Scope, Send
 
-from app.admission import AdmissionCounter, InMemoryAdmissionCounter
+from app.admission import (
+    AdmissionCounter,
+    FailoverAdmissionCounter,
+    InMemoryAdmissionCounter,
+    LeaseRenewer,
+    RedisIncrAdmissionCounter,
+    RedisLeaseAdmissionCounter,
+)
 from app.auth import Authenticator, AuthError, Identity, InMemoryKeyStore
 from app.config import Settings
 from app.inference_client import InferenceClient, UpstreamError, new_stats
 from app.metrics import Metrics, log
 from app.ratelimit import NoopRateLimiter, RateLimiter
+from app.redis_util import REDIS_ERRORS, RedisHealth, make_redis
 from app.safety import make_safety_filter
 from app.schemas import ChatRequest
 from app.tokens import TokenCount, TokenCounter
@@ -78,12 +86,32 @@ class ManagedStreamingResponse(StreamingResponse):
                 await self._on_close()
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def make_admission(settings: Settings, redis, renewer: LeaseRenewer | None, health: RedisHealth,
+                   metrics: Metrics) -> AdmissionCounter:
+    if settings.admission_counter == "memory":
+        return InMemoryAdmissionCounter(settings.admission_limit)
+    if settings.admission_counter == "redis_incr":
+        primary: AdmissionCounter = RedisIncrAdmissionCounter(redis, settings.admission_limit)
+    else:
+        assert renewer is not None
+        primary = RedisLeaseAdmissionCounter(redis, settings.admission_limit, renewer, metrics)
+    return FailoverAdmissionCounter(primary, health, settings.gateway_count)
+
+
+def create_app(settings: Settings | None = None, redis_client=None,
+               clock: Callable[[], float] = time.time) -> FastAPI:
+    """redis_client: injected by tests (fakeredis); otherwise built from
+    REDIS_URL when a Redis-backed counter or limiter is configured."""
     settings = settings or Settings.from_env()
     metrics = Metrics(settings.metric_namespace, settings.emit_metrics)
     safety = make_safety_filter(settings.safety_mode, settings.safety_secret)
     rate_limiter: RateLimiter = NoopRateLimiter()
-    admission: AdmissionCounter = InMemoryAdmissionCounter(settings.admission_limit)
+    needs_redis = settings.admission_counter != "memory"
+    owns_redis = needs_redis and redis_client is None
+    redis = make_redis(settings.redis_url, settings.redis_timeout_ms) if owns_redis else redis_client
+    health = RedisHealth(settings.redis_retry_s, metrics)
+    renewer = LeaseRenewer(redis, settings.lease_ttl_s, clock) if redis is not None else None
+    admission = make_admission(settings, redis, renewer, health, metrics)
     authenticator = Authenticator(settings.auth_mode, InMemoryKeyStore(path=settings.api_keys_file))
     state: dict = {}
 
@@ -105,6 +133,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             timeout_s=settings.tokenize_timeout_s,
         )
         poller = asyncio.create_task(state["inference"].poll_metrics(settings.metrics_poll_s, metrics))
+        background = [poller, asyncio.create_task(gauge_loop())]
+        if renewer is not None:
+            background.append(asyncio.create_task(renew_loop()))
         log(
             event="startup",
             inference_url=settings.inference_url,
@@ -118,14 +149,45 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             max_input_tokens=settings.max_input_tokens,
             token_count_mode=settings.token_count_mode,
             expose_debug=settings.expose_debug,
+            admission_counter=settings.admission_counter,
+            lease_ttl_s=settings.lease_ttl_s,
+            lease_renew_s=settings.lease_renew_s,
+            gateway_count=settings.gateway_count,
         )
         yield
-        poller.cancel()
+        for task in background:
+            task.cancel()
         await http.aclose()
+        if owns_redis:
+            await redis.aclose()
+
+    async def renew_loop() -> None:
+        """Renew every lease this task holds (one pipelined call per period)."""
+        assert renewer is not None
+        while True:
+            await asyncio.sleep(settings.lease_renew_s)
+            if not health.available():
+                continue
+            try:
+                await renewer.renew_once()
+            except REDIS_ERRORS as exc:
+                health.failed("lease_renew", exc)
+
+    async def gauge_loop() -> None:
+        """InFlight: what the admission counter believes is running. With the
+        naive counter it stays up after a gateway dies (Scenario H)."""
+        while True:
+            await asyncio.sleep(settings.metrics_poll_s)
+            try:
+                metrics.emit(InFlight=await admission.in_flight())
+            except REDIS_ERRORS as exc:
+                health.failed("in_flight_gauge", exc)
 
     app = FastAPI(title="Inferno LLM Gateway", lifespan=lifespan)
     app.state.settings = settings
     app.state.admission = admission
+    app.state.renewer = renewer
+    app.state.redis_health = health
 
     # ------------------------------------------------------------------ helpers
     def upstream_messages(req: ChatRequest) -> list[dict]:
@@ -409,6 +471,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "enable_thinking": settings.enable_thinking,
             "auth_mode": settings.auth_mode,
             "admission_limit": settings.admission_limit,
+            "admission_counter": settings.admission_counter,
             "in_flight": await admission.in_flight(),
             "max_output_tokens": settings.max_output_tokens,
             "max_tokens_policy": settings.max_tokens_policy,
