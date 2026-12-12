@@ -21,6 +21,7 @@ CLI (used by the Makefile):
   python3 scripts/local_stack.py machine   -> windows | mac
   python3 scripts/local_stack.py args      -> compose arguments, one line
   python3 scripts/local_stack.py url       -> base URL the load tests should hit
+  python3 scripts/local_stack.py inference-url -> llama-server, straight (readiness checks)
 """
 
 from __future__ import annotations
@@ -40,6 +41,15 @@ MACHINES = ("windows", "mac")
 BASE_URLS = {
     "windows": "http://127.0.0.1:8080",
     "mac": "http://127.0.0.1:8000",
+}
+
+# llama-server itself, bypassing the gateway: readiness checks ("model loaded")
+# without the gateway's /debug endpoints, which are off by default since Phase 3a.
+# windows: the inference container's port 8080 published on 127.0.0.1:8081;
+# mac: native llama-server on :8080.
+INFERENCE_URLS = {
+    "windows": "http://127.0.0.1:8081",
+    "mac": "http://127.0.0.1:8080",
 }
 
 ENV_LOCAL = ".env.local"
@@ -87,16 +97,22 @@ def base_url(machine: str | None = None) -> str:
     return BASE_URLS[machine or detect_machine()]
 
 
+def inference_url(machine: str | None = None) -> str:
+    return INFERENCE_URLS[machine or detect_machine()]
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[1] not in ("machine", "args", "url"):
+    if len(argv) != 2 or argv[1] not in ("machine", "args", "url", "inference-url"):
         print(__doc__.strip().splitlines()[0])
-        print("usage: local_stack.py machine|args|url", file=sys.stderr)
+        print("usage: local_stack.py machine|args|url|inference-url", file=sys.stderr)
         return 2
     machine = detect_machine()
     if argv[1] == "machine":
         print(machine)
     elif argv[1] == "args":
         print(" ".join(compose_args(machine)))
+    elif argv[1] == "inference-url":
+        print(inference_url(machine))
     else:
         print(base_url(machine))
     return 0

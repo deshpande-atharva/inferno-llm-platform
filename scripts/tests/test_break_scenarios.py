@@ -52,3 +52,15 @@ def test_measure_default_url():
     assert mt.default_url({}) == "http://localhost:8000"
     assert mt.default_url({"ALB_DNS": "abc.elb.amazonaws.com"}) == "http://abc.elb.amazonaws.com"
     assert mt.default_url({"ALB_DNS": "http://127.0.0.1:8080/"}) == "http://127.0.0.1:8080"
+
+
+def test_auth_headers_from_api_key(monkeypatch):
+    monkeypatch.delenv("API_KEY", raising=False)
+    assert bs.auth_headers() == {}
+    monkeypatch.setenv("API_KEY", "inf_x")
+    assert bs.auth_headers() == {"Authorization": "Bearer inf_x"}
+
+
+def test_measure_auth_headers():
+    assert mt.auth_headers({}) == {}
+    assert mt.auth_headers({"API_KEY": " k "}) == {"Authorization": "Bearer k"}
