@@ -17,3 +17,31 @@ Findings:
   needs ~50 s more, past the 60 s ALB idle timeout. buffer 0 delivered 6 answers vs 4, 0 vs 3 x 504, TTFT p99 1.6 s vs
   29.9 s. Decision: admission_queue_buffer=0 locally (.env.local.example); the CDK default stays 2 until the Fargate
   measurement in Phase 9 (faster CPUs give a queued request more room inside the timeout).
+
+LOCAL "after" results (Phase 3b), 2026-12-11. Same laptop and stack; gateway with per-user token buckets and
+admission leases in Redis (redis container), AUTH_MODE=api_key, admission_queue_buffer 0.
+Details: collapse-grader/ and redis-overhead/.
+
+| Run | Key / tier | 200 | 429 (limit) | 504 | 2xx p50 / p99 s | Redis before first token p50 / p99 ms | Redis total per request p50 / p99 ms |
+|-----|------------|-----|-------------|-----|-----------------|----------------------------------------|---------------------------------------|
+| collapse (10 / 60 s) | grader | 5 | 5 (all overloaded, 0 per-user) | 0 | 51.6 / 53.7 | 2.96 / 3.75 | 19.6 / 21.5 (12 OTPM charges) |
+| 100 sequential, max_tokens 32 | grader | 100 | 0 | 0 | - | 2.20 / 3.80 | 7.17 / 9.89 (2 OTPM charges) |
+
+Findings:
+- The grader tier is limited only by admission control: every 429 in the collapse run named "overloaded".
+- Redis costs about 1 ms per round trip from the 0.5-CPU gateway: ~3 ms added to TTFT, ~20 ms per 200-token
+  answer, both far below the run-to-run noise of this laptop.
+
+Break Scenarios G and H (Phase 3b), before / after, one run each. Details: scenario-G/, scenario-H/.
+
+| Scenario | Setting | Key numbers | Finding (one line) |
+|----------|---------|-------------|--------------------|
+| G before | AUTH_MODE=none, ANONYMOUS_TIER=free; attacker 10/60 s with a new body user_id each, honest 1/40 s, 240 s | honest 3 x 200 / 3 x 429 overloaded; attacker 17 x 200 / 23 x 429 overloaded; per-user 429s 0 | Fresh fake IDs get fresh buckets: the limiter sees no violation, the attacker takes 85% of answers |
+| G after | AUTH_MODE=api_key, both keys free (concurrency 2) | honest 5 x 200 / 1 x 504; attacker 9 x 200 / 30 x 429 concurrency / 1 x 504; 429 overloaded 0 | One key = one bucket: the attacker is capped at 2 places, every honest request is admitted (504s = 60 s ALB idle, Scenario C) |
+| H before | ADMISSION_COUNTER=redis_incr; fill 4, kill gateway, restart, probe 90 s | counter stuck at 4 with 0 slots busy; 17/17 probes 429 overloaded | A dead task's DECR never runs: an idle server rejects everyone until Redis is reset |
+| H after | ADMISSION_COUNTER=redis_lease, lease_ttl_s 30 | 4 probes 429, first 200 30.0 s after the kill, then 11/11 x 200 | Leases expire by themselves: capacity returns in lease_ttl_s, no operator |
+| H after rerun | same, gateway with the lease-count fix | leases expired 29.0 s after the kill; first 200 on the next probe (34.3 s, ~6 s probe spacing); AdmissionLeasesExpired = 4 (was 0) | Same recovery, and the expired leases are now counted and logged |
+
+- H after found an observability bug: AdmissionLeasesExpired stayed 0 because the global lease set's key TTL
+  deleted the whole set first. Fixed (only per-user lease sets have a key TTL) and confirmed by the rerun:
+  AdmissionLeasesExpired = 4 (scenario-H/observation.txt, scenario-H/after-rerun/).

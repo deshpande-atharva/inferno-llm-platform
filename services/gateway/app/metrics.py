@@ -22,6 +22,14 @@ UNITS = {
     "InputTooLong": "Count",
     "TokenizeFallbacks": "Count",
     "ClientDisconnects": "Count",
+    # Phase 3b
+    "InFlight": "Count",
+    "AdmissionLeasesExpired": "Count",
+    "RateLimiterDegraded": "Count",
+    "RateLimited429": "Count",
+    "TokensCharged": "Count",
+    "TokensReconciled": "Count",
+    "CachedPromptTokens": "Count",
 }
 
 
@@ -37,20 +45,25 @@ class Metrics:
         self.enabled = enabled
 
     def emit(self, **values: float) -> None:
+        self.emit_dims({}, **values)
+
+    def emit_dims(self, dims: dict[str, str], **values: float) -> None:
+        """EMF with extra dimensions next to Service, e.g. {"LimitType": "otpm"}."""
         if not self.enabled or not values:
             return
-        doc = {
+        doc: dict = {
             "_aws": {
                 "Timestamp": int(time.time() * 1000),
                 "CloudWatchMetrics": [
                     {
                         "Namespace": self.namespace,
-                        "Dimensions": [["Service"]],
+                        "Dimensions": [["Service", *dims]],
                         "Metrics": [{"Name": k, "Unit": UNITS.get(k, "None")} for k in values],
                     }
                 ],
             },
             "Service": "gateway",
         }
+        doc.update(dims)
         doc.update(values)
         print(json.dumps(doc), flush=True)

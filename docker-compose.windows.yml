@@ -43,3 +43,6 @@ services:
         condition: service_healthy
       internal-alb:
         condition: service_healthy
+      # Phase 3b: rate limits and admission leases (fail open without it).
+      redis:
+        condition: service_healthy
