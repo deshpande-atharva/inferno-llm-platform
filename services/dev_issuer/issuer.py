@@ -66,8 +66,8 @@ class Config:
             users = json.load(f)["users"]
         redirects = os.environ.get(
             "REDIRECT_URIS",
-            "http://localhost:8080/callback,http://localhost:8080/login,"
-            "http://localhost:3000/callback,http://localhost:3000/login",
+            "http://localhost:8080/callback/,http://localhost:8080/login/,"
+            "http://localhost:3000/callback/,http://localhost:3000/login/",
         )
         return cls(
             issuer=os.environ.get("ISSUER", "http://localhost:8080/idp").rstrip("/"),
