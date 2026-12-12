@@ -7,7 +7,8 @@ Follows the local stack's logs and prints a terminal dashboard every few seconds
     MaxTokensRejected, InputTooLong, TokenizeFallbacks, ClientDisconnects) and
     Phase 3b: RateLimited429 by LimitType, InFlight (what the admission counter
     believes is running; it stays up after a gateway dies with the naive
-    counter, Scenario H), AdmissionLeasesExpired, RateLimiterDegraded
+    counter, Scenario H), AdmissionLeasesExpired, RateLimiterDegraded;
+    Phase 3c: ClientHistoryRejected and the conversation-store counters
   - gateway request_complete log events (status as the GATEWAY saw it)
   - "alb" / "internal-alb" nginx JSON access logs (status as the CLIENT saw it):
     2xx, 429, 5xx, 504. ALB 504s never appear in the gateway's own logs, which
@@ -49,6 +50,12 @@ COUNTER_METRICS = {
     # Phase 3b
     "AdmissionLeasesExpired": "Leases expired (dead task)",
     "RateLimiterDegraded": "Decisions without Redis",
+    # Phase 3c
+    "ClientHistoryRejected": "400 client assistant turns",
+    "ConversationTurns": "Conversation turns saved",
+    "HistoryTrimmedMessages": "History messages trimmed",
+    "ConversationLockConflicts": "409 conversation busy",
+    "ConversationStoreErrors": "Conversation store errors",
 }
 # RateLimited429 carries a LimitType dimension; shown in this order.
 LIMIT_TYPES = ("rpm", "itpm", "otpm", "concurrency", "overloaded")

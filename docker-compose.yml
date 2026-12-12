@@ -22,6 +22,7 @@
 #
 # Host ports: 8080 public ALB, 8000 gateway (direct, bypasses the ALB),
 # 8081 llama-server (direct, debugging only), 6379 redis, 8002 dynamodb-local.
+# API keys live in dynamodb-local (persistent volume): python3 scripts/mint_api_key.py
 services:
   gateway:
     build: ./services/gateway
@@ -31,6 +32,12 @@ services:
       INFERENCE_URL: "${INFERENCE_URL:-http://host.docker.internal:8080}"
       INFERENCE_READ_TIMEOUT_S: "${INFERENCE_READ_TIMEOUT_S:-60}"
       SAFETY_MODE: "${SAFETY_MODE:-off}"
+      # Phase 3c safety (same names and defaults as cdk/stack.py DEFAULTS)
+      SYSTEM_PROMPT_MODE: "${SYSTEM_PROMPT_MODE:-legacy}"
+      SAFETY_HOLDBACK_CHARS: "${SAFETY_HOLDBACK_CHARS:-0}"
+      SAFETY_MIN_PARTIAL_CHARS: "${SAFETY_MIN_PARTIAL_CHARS:-8}"
+      CLASSIFIER_MODE: "${CLASSIFIER_MODE:-off}"
+      CLASSIFIER_THRESHOLD: "${CLASSIFIER_THRESHOLD:-0.5}"
       ENABLE_THINKING: "${ENABLE_THINKING:-false}"
       EMIT_METRICS: "${EMIT_METRICS:-false}"
       EXPOSE_DEBUG: "${EXPOSE_DEBUG:-false}"
@@ -38,6 +45,8 @@ services:
       # Phase 3a (same names and defaults as cdk/stack.py DEFAULTS)
       INFERENCE_SLOTS: "${INFERENCE_SLOTS:-4}"
       INFERENCE_COUNT: "${INFERENCE_COUNT:-1}"
+      # Phase 3c: conversation history is trimmed to INFERENCE_CTX / INFERENCE_SLOTS
+      INFERENCE_CTX: "${INFERENCE_CTX:-8192}"
       ADMISSION_QUEUE_BUFFER: "${ADMISSION_QUEUE_BUFFER:-2}"
       ADMISSION_RETRY_AFTER_S: "${ADMISSION_RETRY_AFTER_S:-20}"
       MAX_OUTPUT_TOKENS: "${MAX_OUTPUT_TOKENS:-512}"
@@ -49,7 +58,10 @@ services:
       TOKENIZE_TIMEOUT_S: "${TOKENIZE_TIMEOUT_S:-3}"
       DISCONNECT_POLL_S: "${DISCONNECT_POLL_S:-1}"
       AUTH_MODE: "${AUTH_MODE:-none}"
-      # Key store for auth_mode=api_key (scripts/mint_api_key.py writes it).
+      # Key store for auth_mode=api_key: dynamodb (Phase 3c, dynamodb-local) |
+      # file (Phase 3a JSON file). scripts/mint_api_key.py writes either.
+      KEY_STORE: "${KEY_STORE:-dynamodb}"
+      KEY_CACHE_TTL_S: "${KEY_CACHE_TTL_S:-60}"
       API_KEYS_FILE: "/keys/api_keys.json"
       # Phase 3b: rate limits and leases in Redis (the redis container; ElastiCache on AWS).
       # RATE_LIMIT_TIERS has no compose default (JSON braces would end ${...});
@@ -68,13 +80,30 @@ services:
       OTPM_CHARGE_EVERY_N: "${OTPM_CHARGE_EVERY_N:-16}"
       OTPM_EXHAUSTION_POLICY: "${OTPM_EXHAUSTION_POLICY:-finish}"
       RATELIMIT_FAIL_MODE: "${RATELIMIT_FAIL_MODE:-open}"
-      # Not read by the gateway yet (Phase 3c): conversation store.
+      # Phase 3c: the gateway's DynamoDB table (keys + conversations) in dynamodb-local.
       DYNAMODB_ENDPOINT_URL: "http://dynamodb-local:8000"
+      TABLE_NAME: "inferno"
+      DYNAMODB_TIMEOUT_MS: "${DYNAMODB_TIMEOUT_MS:-2000}"
+      CONVERSATION_STORE: "${CONVERSATION_STORE:-dynamodb}"
+      CONVERSATION_TTL_DAYS: "${CONVERSATION_TTL_DAYS:-30}"
+      CONVERSATION_TURN_TTL_S: "${CONVERSATION_TURN_TTL_S:-30}"
+      CONVERSATION_TURN_RENEW_S: "${CONVERSATION_TURN_RENEW_S:-10}"
+      CLIENT_HISTORY_POLICY: "${CLIENT_HISTORY_POLICY:-allow}"
+      AWS_REGION: "us-east-1"
+      # dynamodb-local accepts any credentials; boto3 needs some.
+      AWS_ACCESS_KEY_ID: "local"
+      AWS_SECRET_ACCESS_KEY: "local"
     volumes:
       # A directory, not the file: binding a missing file would create a directory.
       - ./local/keys:/keys:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    depends_on:
+      # The table must exist before the first key lookup. required: false so the
+      # gateway alone (no profile) still starts.
+      dynamodb-init:
+        condition: service_completed_successfully
+        required: false
 
   inference:
     profiles: ["full"]
@@ -137,9 +166,35 @@ services:
       timeout: 3s
       retries: 12
 
+  # DynamoDB stand-in. Persistent (named volume): API keys and conversations
+  # survive `make down` / `make up`. `docker compose down -v` wipes them.
   dynamodb-local:
     profiles: ["full", "deps"]
     image: amazon/dynamodb-local:2.5.4
-    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory"]
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/home/dynamodblocal/data"]
+    working_dir: /home/dynamodblocal
+    # A fresh named volume is owned by root; the image's own user cannot write it.
+    user: root
+    volumes:
+      - dynamodb-data:/home/dynamodblocal/data
     ports:
       - "127.0.0.1:8002:8000"
+
+  # One-shot: creates the table (and its TTL) if missing, then exits 0.
+  # On AWS the CDK stack owns the table.
+  dynamodb-init:
+    profiles: ["full", "deps"]
+    build: ./services/gateway
+    command: ["python", "-m", "app.store_init"]
+    environment:
+      DYNAMODB_ENDPOINT_URL: "http://dynamodb-local:8000"
+      TABLE_NAME: "inferno"
+      AWS_REGION: "us-east-1"
+      AWS_ACCESS_KEY_ID: "local"
+      AWS_SECRET_ACCESS_KEY: "local"
+    depends_on:
+      - dynamodb-local
+    restart: "no"
+
+volumes:
+  dynamodb-data:

@@ -30,6 +30,15 @@ UNITS = {
     "TokensCharged": "Count",
     "TokensReconciled": "Count",
     "CachedPromptTokens": "Count",
+    # Phase 3c
+    "KeyStoreLookups": "Count",
+    "ConversationTurns": "Count",
+    "HistoryTrimmedMessages": "Count",
+    "ConversationLockConflicts": "Count",
+    "ConversationTurnLockLost": "Count",
+    "ConversationStoreErrors": "Count",
+    "ClientHistoryRejected": "Count",
+    "SafetyLayerBlocks": "Count",
 }
 
 

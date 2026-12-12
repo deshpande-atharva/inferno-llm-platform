@@ -12,7 +12,6 @@ import httpx
 
 from app.metrics import Metrics, log
 from app.ratelimit import OutputMeter
-from app.safety import SafetyFilter
 
 PROM_LINE = re.compile(r"^(llamacpp:[a-z_]+)(?:\{[^}]*\})?\s+([0-9.eE+-]+)$")
 
@@ -53,6 +52,7 @@ def new_stats(user_id: str, stream: bool) -> dict:
         # e.g. when the client disconnects first).
         "prompt_tokens": None,
         "cached_tokens": None,
+        "finish_reason": None,  # stop | length (hit max_tokens)
     }
 
 
@@ -67,15 +67,14 @@ class InferenceClient:
         messages: list[dict],
         max_tokens: int,
         enable_thinking: bool,
-        safety: SafetyFilter,
         stats: dict,
         meter: OutputMeter | None = None,
     ) -> AsyncIterator[tuple[str, str]]:
-        """Async generator of ("delta", text), ("blocked", reason) and
-        ("rate_limited", "otpm") events. `meter` charges output tokens as they
-        are generated (thinking tokens too); when it says stop
-        (otpm_exhaustion_policy=cut), generation ends and the upstream stream
-        is closed, which frees the slot.
+        """Async generator of ("delta", text) and ("rate_limited", "otpm")
+        events; output safety is the caller's job (pipeline StreamGuard).
+        `meter` charges output tokens as they are generated (thinking tokens
+        too); when it says stop (otpm_exhaustion_policy=cut), generation ends
+        and the upstream stream is closed, which frees the slot.
 
         Fills `stats` with ttft_ms, output_tokens, thinking_tokens as it goes.
         Raises UpstreamError for failures before or during generation."""
@@ -94,7 +93,6 @@ class InferenceClient:
         }
         timeout = httpx.Timeout(connect=2.0, read=self.read_timeout_s, write=10.0, pool=5.0)
         start = stats["start"]
-        text = ""
         chunk_tokens = 0
         exact_tokens = None
 
@@ -140,6 +138,8 @@ class InferenceClient:
                 if not choices:
                     continue
                 delta = choices[0].get("delta") or {}
+                if choices[0].get("finish_reason"):
+                    stats["finish_reason"] = choices[0]["finish_reason"]  # stop | length
 
                 thinking = delta.get("reasoning_content")
                 if thinking:
@@ -157,11 +157,6 @@ class InferenceClient:
                     chunk_tokens += 1
                     if stats["ttft_ms"] is None:
                         stats["ttft_ms"] = (time.time() - start) * 1000
-                    text += piece
-                    reason = safety.check_output(text)
-                    if reason:
-                        yield ("blocked", reason)
-                        return
                     yield ("delta", piece)
                     if meter is not None and not await meter.add(1):
                         yield ("rate_limited", "otpm")

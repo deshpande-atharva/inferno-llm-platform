@@ -31,6 +31,7 @@ from aws_cdk import (
 )
 from constructs import Construct
 from inferno_constructs.cache import RedisCache
+from inferno_constructs.store import GatewayStore
 
 # Explicit mapping: CDK construct name -> services/ directory.
 # Do not derive directory names with string manipulation (see Week 4 notes).
@@ -57,7 +58,7 @@ DEFAULTS = {
     "gateway_memory": "1024",         # SPEC
     "gateway_count": "1",             # SPEC
     "inference_read_timeout_s": "60", # SPEC: max silence between upstream chunks
-    "safety_mode": "off",             # SPEC: off | input | input_output
+    "safety_mode": "off",             # SPEC: off | input | input_output | layered (Phase 3c)
     "enable_thinking": "false",       # SPEC: Qwen3.5 thinking mode (Break bonus)
     "expose_debug": "false",          # SPEC: /debug/* on the public ALB; true = admin key required
     # Gateway admission and request limits (Phase 3a)
@@ -71,7 +72,7 @@ DEFAULTS = {
     "admission_queue_buffer": "2",    # SPEC: in-flight limit = slots x inference_count + this
     "admission_retry_after_s": "20",  # SPEC: Retry-After on 429 overloaded
     "disconnect_poll_s": "1",         # SPEC: non-stream client-disconnect check interval
-    # Auth (Phase 3a; jwt in Phase 5, DynamoDB key store in Phase 3c)
+    # Auth (Phase 3a; jwt in Phase 5). none until Phase 9 mints a grader key into the table.
     "auth_mode": "none",              # SPEC: none | api_key
     # Rate limiting and shared state (Phase 3b). docs/REFERENCE_SPEC.md has the
     # LOCAL numbers behind each value.
@@ -97,6 +98,23 @@ DEFAULTS = {
     "redis_retry_s": "5",             # SPEC: after a Redis error, skip Redis this long
     "cache_mode": "node",             # SPEC: node (one cache.t4g.micro) | serverless
     "cache_node_type": "cache.t4g.micro",  # SPEC: node size for cache_mode=node
+    # DynamoDB: API keys + conversation store (Phase 3c). docs/REFERENCE_SPEC.md.
+    "key_store": "dynamodb",          # SPEC: dynamodb | file (no key file exists on Fargate)
+    "key_cache_ttl_s": "60",          # SPEC: in-process key cache = worst-case revocation delay
+    "dynamodb_timeout_ms": "2000",    # SPEC: connect + read timeout per DynamoDB call
+    "table_removal": "destroy",       # SPEC: destroy | retain (cdk destroy keeps the table)
+    "conversation_store": "dynamodb", # SPEC: dynamodb | memory (single task only)
+    "conversation_ttl_days": "30",    # SPEC: DynamoDB TTL on conversations/messages; 0 = forever
+    "conversation_turn_ttl_s": "30",  # SPEC: turn lock lease; a dead gateway frees it after this
+    "conversation_turn_renew_s": "10",  # SPEC: live turns renew their lock this often
+    # /v1/chat client-held history: allow (professor's contract) | reject_assistant_turns
+    "client_history_policy": "allow",
+    # Safety (Phase 3c). Defaults keep the professor's behavior; Scenario D variants override.
+    "system_prompt_mode": "legacy",   # SPEC: legacy (secret in prompt) | no_secret
+    "safety_holdback_chars": "0",     # SPEC: layered streaming holdback; 0 = auto (longest secret + 8)
+    "safety_min_partial_chars": "8",  # SPEC: layered: this many consecutive secret chars = a leak
+    "classifier_mode": "off",         # SPEC: off | stub (Phase 7: ML injection classifier)
+    "classifier_threshold": "0.5",    # SPEC: classifier score that blocks
     # Network / lifecycle
     "alb_idle_timeout_s": "60",       # SPEC: applies to BOTH ALBs
     "health_grace_s": "240",          # SPEC: seconds before ECS trusts health checks
@@ -275,6 +293,9 @@ class LlmServingStack(Stack):
             node_type=ctx("cache_node_type"),
         )
 
+        # Phase 3c: DynamoDB table (keys + conversations), gateway VPC endpoint.
+        store = GatewayStore(self, "Store", vpc=vpc, removal=ctx("table_removal"))
+
         gw_task = ecs.FargateTaskDefinition(
             self,
             "GatewayTask",
@@ -290,12 +311,19 @@ class LlmServingStack(Stack):
                 "INFERENCE_URL": "http://{}:8080".format(internal_alb.load_balancer_dns_name),
                 "INFERENCE_READ_TIMEOUT_S": ctx("inference_read_timeout_s"),
                 "SAFETY_MODE": ctx("safety_mode"),
+                "SYSTEM_PROMPT_MODE": ctx("system_prompt_mode"),
+                "SAFETY_HOLDBACK_CHARS": ctx("safety_holdback_chars"),
+                "SAFETY_MIN_PARTIAL_CHARS": ctx("safety_min_partial_chars"),
+                "CLASSIFIER_MODE": ctx("classifier_mode"),
+                "CLASSIFIER_THRESHOLD": ctx("classifier_threshold"),
                 "ENABLE_THINKING": ctx("enable_thinking"),
                 "METRIC_NAMESPACE": METRIC_NAMESPACE,
                 "EXPOSE_DEBUG": ctx("expose_debug"),
                 # Admission control sizes itself from the inference tier.
                 "INFERENCE_SLOTS": ctx("inference_slots"),
                 "INFERENCE_COUNT": ctx("inference_count"),
+                # Conversation history is trimmed to inference_ctx / inference_slots.
+                "INFERENCE_CTX": ctx("inference_ctx"),
                 "ADMISSION_QUEUE_BUFFER": ctx("admission_queue_buffer"),
                 "ADMISSION_RETRY_AFTER_S": ctx("admission_retry_after_s"),
                 "MAX_OUTPUT_TOKENS": ctx("max_output_tokens"),
@@ -306,9 +334,19 @@ class LlmServingStack(Stack):
                 "TOKENIZE_FALLBACK_MULTIPLIER": ctx("tokenize_fallback_multiplier"),
                 "TOKENIZE_TIMEOUT_S": ctx("tokenize_timeout_s"),
                 "DISCONNECT_POLL_S": ctx("disconnect_poll_s"),
-                # api_key mode: the in-memory KeyStore has no file on Fargate, so
-                # every request gets 401 until the DynamoDB KeyStore (Phase 3c).
+                # api_key mode looks keys up in the DynamoDB table (Phase 3c).
                 "AUTH_MODE": ctx("auth_mode"),
+                "KEY_STORE": ctx("key_store"),
+                "KEY_CACHE_TTL_S": ctx("key_cache_ttl_s"),
+                # Phase 3c: DynamoDB (regional endpoint via the VPC gateway endpoint)
+                "TABLE_NAME": store.table.table_name,
+                "AWS_REGION": self.region,
+                "DYNAMODB_TIMEOUT_MS": ctx("dynamodb_timeout_ms"),
+                "CONVERSATION_STORE": ctx("conversation_store"),
+                "CONVERSATION_TTL_DAYS": ctx("conversation_ttl_days"),
+                "CONVERSATION_TURN_TTL_S": ctx("conversation_turn_ttl_s"),
+                "CONVERSATION_TURN_RENEW_S": ctx("conversation_turn_renew_s"),
+                "CLIENT_HISTORY_POLICY": ctx("client_history_policy"),
                 # Phase 3b: rate limits and leases in Redis (ElastiCache)
                 "REDIS_URL": cache.url,
                 "REDIS_TIMEOUT_MS": ctx("redis_timeout_ms"),
@@ -328,6 +366,9 @@ class LlmServingStack(Stack):
             port_mappings=[ecs.PortMapping(container_port=8000)],
             logging=ecs.LogDrivers.aws_logs(stream_prefix="gateway", log_group=log_group("Gateway")),
         )
+        # Only the gateway may read or write keys and conversations.
+        store.grant_gateway(gw_task.task_role)
+
         gw_service = ecs.FargateService(
             self,
             "GatewayService",
@@ -476,6 +517,40 @@ class LlmServingStack(Stack):
                 width=8,
             ),
         )
+        # Phase 3c: safety by layer, conversation store, key store.
+        dashboard.add_widgets(
+            cw.GraphWidget(
+                title="Safety blocks by layer, fake history rejected",
+                left=[
+                    llm_metric("SafetyLayerBlocks", "Sum", layer, Layer=layer)
+                    for layer in ("keyword_input", "keyword_output", "normalized_input", "classifier",
+                                  "normalized_output")
+                ],
+                right=[llm_metric("ClientHistoryRejected", "Sum", "400 client assistant turns")],
+                width=8,
+            ),
+            cw.GraphWidget(
+                title="Conversation store",
+                left=[
+                    llm_metric("ConversationTurns", "Sum", "turns saved"),
+                    llm_metric("HistoryTrimmedMessages", "Sum", "history messages trimmed"),
+                ],
+                right=[
+                    llm_metric("ConversationLockConflicts", "Sum", "409 conversation busy"),
+                    llm_metric("ConversationTurnLockLost", "Sum", "turn lock lost"),
+                    llm_metric("ConversationStoreErrors", "Sum", "store errors"),
+                ],
+                width=8,
+            ),
+            cw.GraphWidget(
+                title="API key lookups (cache)",
+                left=[
+                    llm_metric("KeyStoreLookups", "Sum", result, Result=result)
+                    for result in ("hit", "miss", "stale", "error")
+                ],
+                width=8,
+            ),
+        )
         dashboard.add_widgets(
             cw.GraphWidget(
                 title="ALB target response time p99 (s)",
@@ -494,6 +569,7 @@ class LlmServingStack(Stack):
         CfnOutput(self, "ClusterName", value=cluster.cluster_name)
         CfnOutput(self, "GatewayServiceName", value=gw_service.service_name)
         CfnOutput(self, "InferenceServiceName", value=inf_service.service_name)
+        CfnOutput(self, "TableName", value=store.table.table_name)
         CfnOutput(
             self,
             "DashboardUrl",
