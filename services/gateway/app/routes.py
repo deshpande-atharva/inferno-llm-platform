@@ -34,6 +34,7 @@ from app.conversations import (
 )
 from app.dynamo import DynamoTable, make_client
 from app.inference_client import InferenceClient
+from app.jwt_auth import JwksCache, JwtVerifier
 from app.metrics import Metrics, log
 from app.pipeline import ChatPipeline, error
 from app.ratelimit import (
@@ -86,6 +87,14 @@ def make_key_store(settings: Settings, table: DynamoTable | None, metrics: Metri
     return CachedKeyStore(DynamoKeyStore(table), settings.key_cache_ttl_s, metrics)
 
 
+def make_jwt_verifier(settings: Settings, metrics: Metrics) -> JwtVerifier | None:
+    if settings.auth_mode != "jwt":
+        return None
+    jwks = JwksCache(settings.jwt_jwks_url, settings.jwt_jwks_cache_s, metrics)
+    return JwtVerifier(jwks, settings.jwt_issuer, settings.jwt_audience, settings.jwt_leeway_s,
+                       settings.jwt_groups_claim, settings.jwt_default_tier, tuple(settings.rate_limit_tiers))
+
+
 def make_conversation_repo(settings: Settings, table: DynamoTable | None) -> ConversationRepository:
     if settings.conversation_store == "memory":
         return InMemoryConversationRepository(settings.conversation_ttl_days)
@@ -113,7 +122,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
     if table is None and settings.needs_dynamodb:
         table = make_table(settings)
     authenticator = Authenticator(settings.auth_mode, make_key_store(settings, table, metrics),
-                                  settings.anonymous_tier)
+                                  settings.anonymous_tier, make_jwt_verifier(settings, metrics))
     conversations = make_conversation_repo(settings, table)
     state: dict = {}
 
@@ -155,6 +164,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
             reserved_tokens_mode=settings.reserved_tokens_mode if settings.safety_mode != "off" else "off",
             enable_thinking=settings.enable_thinking,
             auth_mode=settings.auth_mode,
+            jwt_issuer=settings.jwt_issuer if settings.auth_mode == "jwt" else None,
             key_store=settings.key_store,
             conversation_store=settings.conversation_store,
             client_history_policy=settings.client_history_policy,
@@ -224,7 +234,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
         if exc.status == 503:
             # The key store is down and the key is not cached: fail closed.
             return error(503, {"error": "auth_unavailable", "reason": exc.reason,
-                               "detail": "the API key store is unavailable, retry later"},
+                               "detail": "the credential store (API keys or JWKS) is unavailable, retry later"},
                          {"Retry-After": "5"})
         headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
         return error(exc.status, {"error": "unauthorized" if exc.status == 401 else "forbidden",

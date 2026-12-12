@@ -69,6 +69,10 @@ def test_gateway_defaults_match_cdk():
     assert s.lease_renew_s == float(d["lease_renew_s"])
     assert s.redis_timeout_ms == int(d["redis_timeout_ms"])
     assert s.redis_retry_s == float(d["redis_retry_s"])
+    assert s.jwt_jwks_cache_s == float(d["jwt_jwks_cache_s"])
+    assert s.jwt_leeway_s == float(d["jwt_leeway_s"])
+    assert s.jwt_groups_claim == d["jwt_groups_claim"]
+    assert s.jwt_default_tier == d["jwt_default_tier"]
 
 
 def longest_prompt_estimate() -> int:

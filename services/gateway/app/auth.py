@@ -5,7 +5,10 @@ auth_mode=none     the professor's core: user_id comes from the request body
 auth_mode=api_key  `Authorization: Bearer <key>`; the gateway looks up the
                    SHA-256 of the key in a KeyStore and takes user_id (and role,
                    tier) from the key record. The body user_id is IGNORED.
-                   jwt mode arrives with the chat UI in Phase 5.
+auth_mode=jwt      (Phase 5) OIDC access tokens from the chat UI, verified
+                   against the issuer's JWKS (app/jwt_auth.py); a bearer value
+                   that is not shaped like a JWT is treated as an API key, so
+                   Artillery and grader keys keep working.
 
 Only key hashes are stored: a leaked store does not leak usable keys, and the
 raw key is shown once by scripts/mint_api_key.py.
@@ -31,6 +34,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.dynamo import DYNAMO_ERRORS, DynamoTable
+from app.jwt_auth import JwksUnavailable, JwtInvalid, JwtVerifier, looks_like_jwt
 from app.metrics import Metrics, log
 from app.ratelimit import LIMIT_NAMES, TIERS
 
@@ -96,7 +100,8 @@ def record_from_doc(rec: dict) -> ApiKeyRecord | None:
 
 
 class AuthError(Exception):
-    """reason: missing | malformed | invalid | forbidden | unavailable (503)."""
+    """reason: missing | malformed | invalid | jwt_<why> (jwt_expired, jwt_bad_audience, ...) |
+    forbidden (403) | unavailable (503)."""
 
     def __init__(self, reason: str, status: int = 401):
         super().__init__(reason)
@@ -245,10 +250,19 @@ def bearer_token(authorization: str | None) -> str | None:
 
 
 class Authenticator:
-    def __init__(self, mode: str, store: KeyStore, anonymous_tier: str = "free"):
+    """mode none | api_key | jwt. jwt routes by the token's shape: a JWT is
+    verified against the issuer's JWKS (the browser UI), anything else is an
+    API key looked up in the key store (Artillery, graders, scripts). So one
+    deployment serves both, and /v1/chat keeps its load-test contract."""
+
+    def __init__(self, mode: str, store: KeyStore, anonymous_tier: str = "free",
+                 jwt_verifier: JwtVerifier | None = None):
+        if mode == "jwt" and jwt_verifier is None:
+            raise ValueError("auth_mode=jwt needs a JwtVerifier")
         self.mode = mode
         self.store = store
         self.anonymous_tier = anonymous_tier
+        self.jwt_verifier = jwt_verifier
 
     async def lookup(self, authorization: str | None) -> ApiKeyRecord:
         token = bearer_token(authorization)
@@ -262,25 +276,38 @@ class Authenticator:
             raise AuthError("invalid")
         return record
 
+    async def resolve(self, authorization: str | None) -> Identity:
+        """The caller's identity from a JWT (jwt mode) or an API key."""
+        if self.mode == "jwt":
+            assert self.jwt_verifier is not None
+            token = bearer_token(authorization)
+            if token is not None and looks_like_jwt(token):
+                try:
+                    claims = await self.jwt_verifier.verify(token)
+                except JwtInvalid as exc:
+                    raise AuthError("jwt_" + exc.reason) from exc
+                except JwksUnavailable as exc:
+                    raise AuthError("unavailable", status=503) from exc
+                return Identity(user_id=claims.user_id, role=claims.role, authenticated=True, tier=claims.tier)
+        record = await self.lookup(authorization)
+        return Identity(user_id=record.user_id, role=record.role, authenticated=True, tier=record.tier,
+                        limits=record.limits)
+
     async def identify(self, authorization: str | None, claimed_user_id: str) -> Identity:
         if self.mode == "none":
             # The body user_id is only a claim here (Break Scenario G).
             return Identity(user_id=claimed_user_id, role="anonymous", authenticated=False,
                             tier=self.anonymous_tier)
-        record = await self.lookup(authorization)
-        return Identity(user_id=record.user_id, role=record.role, authenticated=True, tier=record.tier,
-                        limits=record.limits)
+        return await self.resolve(authorization)
 
     async def require_key(self, authorization: str | None) -> Identity:
-        """Conversation endpoints: a key is required in EVERY auth_mode. With
-        auth_mode=none a body user_id would let anyone read anyone's history."""
-        record = await self.lookup(authorization)
-        return Identity(user_id=record.user_id, role=record.role, authenticated=True, tier=record.tier,
-                        limits=record.limits)
+        """Conversation endpoints: a credential is required in EVERY auth_mode.
+        With auth_mode=none a body user_id would let anyone read anyone's history."""
+        return await self.resolve(authorization)
 
     async def require_admin(self, authorization: str | None) -> Identity:
-        """Debug endpoints: an admin key is required in EVERY auth_mode."""
-        record = await self.lookup(authorization)
-        if record.role != "admin":
+        """Debug and admin endpoints: role=admin is required in EVERY auth_mode."""
+        identity = await self.resolve(authorization)
+        if identity.role != "admin":
             raise AuthError("forbidden", status=403)
-        return Identity(user_id=record.user_id, role=record.role, authenticated=True, tier=record.tier)
+        return identity

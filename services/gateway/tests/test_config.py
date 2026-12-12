@@ -22,7 +22,7 @@ def test_defaults():
 
 @pytest.mark.parametrize(
     "name,value",
-    [("AUTH_MODE", "jwt"), ("MAX_TOKENS_POLICY", "truncate"), ("TOKEN_COUNT_MODE", "magic")],
+    [("AUTH_MODE", "oauth"), ("MAX_TOKENS_POLICY", "truncate"), ("TOKEN_COUNT_MODE", "magic")],
 )
 def test_bad_enum_fails_at_startup(name, value):
     with pytest.raises(ValueError, match=name):

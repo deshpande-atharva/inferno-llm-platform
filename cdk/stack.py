@@ -73,7 +73,12 @@ DEFAULTS = {
     "admission_retry_after_s": "20",  # SPEC: Retry-After on 429 overloaded
     "disconnect_poll_s": "1",         # SPEC: non-stream client-disconnect check interval
     # Auth (Phase 3a; jwt in Phase 5). none until Phase 9 mints a grader key into the table.
-    "auth_mode": "none",              # SPEC: none | api_key
+    "auth_mode": "none",              # SPEC: none | api_key | jwt (JWTs from the UI + API keys)
+    # Phase 5 jwt mode. JWKS URL, issuer and audience come from the Cognito construct.
+    "jwt_jwks_cache_s": "3600",       # SPEC: JWKS trusted this long; an unknown kid refetches sooner
+    "jwt_leeway_s": "30",             # SPEC: clock skew allowed on exp / nbf / iat
+    "jwt_groups_claim": "cognito:groups",  # SPEC: groups claim -> role (admin) and tier (tier-<name>)
+    "jwt_default_tier": "free",       # SPEC: tier when the token has no tier-<name> group
     # Rate limiting and shared state (Phase 3b). docs/REFERENCE_SPEC.md has the
     # LOCAL numbers behind each value.
     "rate_limit_enabled": "true",     # SPEC: per-user RPM/ITPM/OTPM buckets + concurrency
@@ -340,6 +345,10 @@ class LlmServingStack(Stack):
                 "DISCONNECT_POLL_S": ctx("disconnect_poll_s"),
                 # api_key mode looks keys up in the DynamoDB table (Phase 3c).
                 "AUTH_MODE": ctx("auth_mode"),
+                "JWT_JWKS_CACHE_S": ctx("jwt_jwks_cache_s"),
+                "JWT_LEEWAY_S": ctx("jwt_leeway_s"),
+                "JWT_GROUPS_CLAIM": ctx("jwt_groups_claim"),
+                "JWT_DEFAULT_TIER": ctx("jwt_default_tier"),
                 "KEY_STORE": ctx("key_store"),
                 "KEY_CACHE_TTL_S": ctx("key_cache_ttl_s"),
                 # Phase 3c: DynamoDB (regional endpoint via the VPC gateway endpoint)

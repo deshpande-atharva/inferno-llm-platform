@@ -6,3 +6,5 @@ pydantic>=2.6
 redis>=5.0
 # Phase 3c: DynamoDB (API keys, conversation store); calls run in worker threads
 boto3>=1.34
+# Phase 5: auth_mode=jwt (RS256 verification against the issuer's JWKS)
+pyjwt[crypto]>=2.8
