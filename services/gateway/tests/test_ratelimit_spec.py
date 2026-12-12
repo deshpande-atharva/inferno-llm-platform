@@ -6,10 +6,11 @@ The grader math, from the course's AWS load-test rates (Lecture 2: collapse
 2 req/s for 60 s, containment 0.3 req/s) and our LOCAL measurements:
 
   RPM          collapse sends 2 x 60 = 120 requests in a minute.
-  ITPM         every request is charged its estimate up front, admitted or
-               not (refunded only when admission rejects it): longest
-               prompts.csv line ceil(60 / 4) + 4 = 19, plus the system prompt
-               (54 tokens measured with /tokenize) = 73 -> 120 x 73 = 8,760.
+  ITPM         every request is charged its estimate up front (refunded
+               only when admission rejects it), then settled to the real
+               prompt_tokens: longest prompts.csv line ceil(60 / 4) + 4 = 19
+               plus the system prompt (41 by /tokenize) = 60 estimated; the
+               real prompt_tokens measured LOCAL is 67 -> 120 x 67 = 8,040.
   OTPM         only ADMITTED requests generate, so output is bounded by what
                the inference tier can produce: 642 tokens/min LOCAL (10.7
                tok/s aggregate, results/local-baseline/measure.txt), about
@@ -32,7 +33,8 @@ from app.ratelimit import DEFAULT_TIERS, DEFAULT_TIERS_JSON, Limits
 REPO = Path(__file__).resolve().parents[3]
 
 COLLAPSE_RATE_PER_S = 2.0  # Lecture 2 default collapse rate (AWS)
-SYSTEM_PROMPT_TOKENS = 54  # /tokenize on the local stack, incl. chat template
+SYSTEM_PROMPT_TOKENS = 41  # /tokenize on the local stack, incl. the 4-token template allowance
+REAL_PROMPT_TOKENS = 67  # usage.prompt_tokens for the same request (local stack)
 OTPM_PER_TASK_LOCAL = 642  # 10.7 tok/s x 60
 FARGATE_SPEEDUP = 2.0  # Lecture 2: Fargate ~0.10 req/s vs LOCAL 0.053
 MAX_INFERENCE_COUNT = 10  # well past anything we plan to deploy
@@ -79,14 +81,14 @@ def test_grader_tier_never_binds_before_admission():
     d = cdk_defaults()
     grader = Limits(**DEFAULT_TIERS["grader"])
     requests_per_min = COLLAPSE_RATE_PER_S * 60
-    itpm_demand = requests_per_min * longest_prompt_estimate()
+    itpm_demand = requests_per_min * max(longest_prompt_estimate(), REAL_PROMPT_TOKENS)
     otpm_capacity = OTPM_PER_TASK_LOCAL * FARGATE_SPEEDUP * MAX_INFERENCE_COUNT
     admission_limit = int(d["inference_slots"]) * MAX_INFERENCE_COUNT + int(d["admission_queue_buffer"])
 
     assert requests_per_min == 120
-    assert longest_prompt_estimate() == 73
+    assert longest_prompt_estimate() == 60
     assert grader.rpm >= MARGIN * requests_per_min  # 1,200 vs 120
-    assert grader.itpm >= MARGIN * itpm_demand  # 100,000 vs 8,760
+    assert grader.itpm >= MARGIN * itpm_demand  # 100,000 vs 8,040
     assert grader.otpm >= MARGIN * otpm_capacity  # 100,000 vs 12,840 (10 tasks)
     assert grader.concurrency >= MARGIN * admission_limit / 2  # 256 vs 42 (10 tasks)
     assert grader.concurrency >= admission_limit
