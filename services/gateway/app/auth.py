@@ -10,17 +10,28 @@ auth_mode=api_key  `Authorization: Bearer <key>`; the gateway looks up the
 Only key hashes are stored: a leaked store does not leak usable keys, and the
 raw key is shown once by scripts/mint_api_key.py.
 
-KeyStore is an interface: InMemoryKeyStore (loaded from a JSON file) now,
-DynamoDB (PK=KEY#<sha256>) in Phase 3c.
+KeyStore is an interface (SPEC key_store):
+  file      InMemoryKeyStore, loaded from a JSON file (Phase 3a; tests).
+  dynamodb  DynamoKeyStore, item PK=KEY#<sha256> SK=KEY in the gateway's
+            table (Phase 3c; dynamodb-local locally). Wrapped in
+            CachedKeyStore: key_cache_ttl_s in-process cache, so a request
+            does not pay a DynamoDB round trip; a revoked key stops working
+            within that time. When DynamoDB fails, an expired cached record
+            is still served (stale-on-error); a key never seen gets 503
+            auth_unavailable. Auth fails CLOSED, never open.
 """
 
 import hashlib
 import json
 import os
+import time
 from abc import ABC, abstractmethod
+from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from app.metrics import log
+from app.dynamo import DYNAMO_ERRORS, DynamoTable
+from app.metrics import Metrics, log
 from app.ratelimit import LIMIT_NAMES, TIERS
 
 ROLES = ("user", "admin", "grader")
@@ -62,8 +73,30 @@ def parse_limits(raw: object) -> tuple[tuple[str, int], ...]:
     return tuple(out)
 
 
+def record_from_doc(rec: dict) -> ApiKeyRecord | None:
+    """One stored key record (JSON file entry or DynamoDB item) -> ApiKeyRecord.
+    None (logged) when it is unusable: bad role, tier or limits, or revoked."""
+    user_id = str(rec.get("user_id"))
+    if rec.get("revoked"):
+        return None
+    role = rec.get("role", "user")
+    if role not in ROLES:
+        log(event="api_key_skipped", reason="unknown role " + str(role), user_id=user_id)
+        return None
+    tier = str(rec.get("tier", "free"))
+    try:
+        limits = parse_limits(rec.get("limits"))
+    except ValueError as exc:
+        log(event="api_key_skipped", reason=str(exc), user_id=user_id)
+        return None
+    if tier not in TIERS:
+        log(event="api_key_skipped", reason="unknown tier " + tier, user_id=user_id)
+        return None
+    return ApiKeyRecord(user_id=user_id, role=role, tier=tier, limits=limits)
+
+
 class AuthError(Exception):
-    """reason: missing | malformed | invalid | forbidden."""
+    """reason: missing | malformed | invalid | forbidden | unavailable (503)."""
 
     def __init__(self, reason: str, status: int = 401):
         super().__init__(reason)
@@ -95,21 +128,11 @@ class InMemoryKeyStore(KeyStore):
     def parse(doc: dict) -> dict[str, ApiKeyRecord]:
         out = {}
         for key_hash, rec in (doc.get("keys") or {}).items():
-            role = rec.get("role", "user")
-            if role not in ROLES:
-                continue
-            tier = str(rec.get("tier", "free"))
-            try:
-                limits = parse_limits(rec.get("limits"))
-            except ValueError as exc:
-                log(event="api_key_skipped", reason=str(exc), user_id=str(rec.get("user_id")))
-                continue
-            if tier not in TIERS:
-                log(event="api_key_skipped", reason="unknown tier " + tier, user_id=str(rec.get("user_id")))
-                continue
-            out[key_hash.lower()] = ApiKeyRecord(
-                user_id=str(rec["user_id"]), role=role, tier=tier, limits=limits
-            )
+            if "user_id" not in rec:
+                raise KeyError("user_id")
+            record = record_from_doc(rec)
+            if record is not None:
+                out[key_hash.lower()] = record
         return out
 
     def _reload_if_changed(self) -> None:
@@ -137,6 +160,78 @@ class InMemoryKeyStore(KeyStore):
         return self._records.get(key_hash.lower())
 
 
+def key_pk(key_hash: str) -> str:
+    return "KEY#" + key_hash.lower()
+
+
+KEY_SK = "KEY"
+
+
+class DynamoKeyStore(KeyStore):
+    """PK=KEY#<sha256> SK=KEY. Raises DYNAMO_ERRORS when DynamoDB fails."""
+
+    def __init__(self, table: DynamoTable):
+        self.table = table
+
+    async def get(self, key_hash: str) -> ApiKeyRecord | None:
+        item = await self.table.get(key_pk(key_hash), KEY_SK)
+        return record_from_doc(item) if item else None
+
+
+class KeyStoreUnavailable(Exception):
+    """The key store failed and nothing usable is cached: 503, never fail open."""
+
+
+class CachedKeyStore(KeyStore):
+    """In-process TTL cache in front of a remote KeyStore.
+
+    ttl_s: how long a found record is trusted (= worst-case revocation delay).
+    negative_ttl_s: how long "no such key" is remembered (min(ttl, 5 s)): a
+      flood of random keys costs one DynamoDB read per key per 5 s, and a key
+      minted right after a failed try works within 5 s.
+    max_entries: bounded (oldest evicted), so random keys cannot grow memory."""
+
+    def __init__(self, inner: KeyStore, ttl_s: float, metrics: Metrics | None = None,
+                 clock: Callable[[], float] = time.monotonic, max_entries: int = 10000):
+        self.inner = inner
+        self.ttl_s = ttl_s
+        self.negative_ttl_s = min(ttl_s, 5.0)
+        self.metrics = metrics
+        self.clock = clock
+        self.max_entries = max_entries
+        self._cache: OrderedDict[str, tuple[ApiKeyRecord | None, float]] = OrderedDict()
+
+    def _count(self, result: str) -> None:
+        if self.metrics is not None:
+            self.metrics.emit_dims({"Result": result}, KeyStoreLookups=1)
+
+    async def get(self, key_hash: str) -> ApiKeyRecord | None:
+        key_hash = key_hash.lower()
+        now = self.clock()
+        cached = self._cache.get(key_hash)
+        if cached is not None:
+            record, fetched = cached
+            ttl = self.ttl_s if record is not None else self.negative_ttl_s
+            if now - fetched < ttl:
+                self._count("hit")
+                return record
+        try:
+            record = await self.inner.get(key_hash)
+        except DYNAMO_ERRORS as exc:
+            log(event="key_store_error", error=type(exc).__name__, stale=bool(cached and cached[0]))
+            if cached is not None and cached[0] is not None:
+                self._count("stale")
+                return cached[0]
+            self._count("error")
+            raise KeyStoreUnavailable() from exc
+        self._count("miss")
+        self._cache[key_hash] = (record, now)
+        self._cache.move_to_end(key_hash)
+        while len(self._cache) > self.max_entries:
+            self._cache.popitem(last=False)
+        return record
+
+
 def bearer_token(authorization: str | None) -> str | None:
     """The key from `Authorization: Bearer <key>`; None when absent or empty.
     Raises AuthError("malformed") for any other scheme."""
@@ -159,7 +254,10 @@ class Authenticator:
         token = bearer_token(authorization)
         if token is None:
             raise AuthError("missing")
-        record = await self.store.get(hash_key(token))
+        try:
+            record = await self.store.get(hash_key(token))
+        except KeyStoreUnavailable as exc:
+            raise AuthError("unavailable", status=503) from exc
         if record is None:
             raise AuthError("invalid")
         return record
@@ -169,6 +267,13 @@ class Authenticator:
             # The body user_id is only a claim here (Break Scenario G).
             return Identity(user_id=claimed_user_id, role="anonymous", authenticated=False,
                             tier=self.anonymous_tier)
+        record = await self.lookup(authorization)
+        return Identity(user_id=record.user_id, role=record.role, authenticated=True, tier=record.tier,
+                        limits=record.limits)
+
+    async def require_key(self, authorization: str | None) -> Identity:
+        """Conversation endpoints: a key is required in EVERY auth_mode. With
+        auth_mode=none a body user_id would let anyone read anyone's history."""
         record = await self.lookup(authorization)
         return Identity(user_id=record.user_id, role=record.role, authenticated=True, tier=record.tier,
                         limits=record.limits)
