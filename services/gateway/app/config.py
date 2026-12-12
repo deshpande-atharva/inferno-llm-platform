@@ -4,7 +4,9 @@ passed to the container as an environment variable (and, locally, through
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from app.ratelimit import TIERS, Limits, parse_tiers
 
 
 def _bool(value: str) -> bool:
@@ -22,6 +24,9 @@ MAX_TOKENS_POLICIES = ("reject", "clamp")
 AUTH_MODES = ("none", "api_key")
 TOKEN_COUNT_MODES = ("estimate", "tokenize", "hybrid")
 ADMISSION_COUNTERS = ("memory", "redis_incr", "redis_lease")
+RATE_LIMIT_BACKENDS = ("redis", "memory")
+OTPM_POLICIES = ("finish", "cut")
+FAIL_MODES = ("open", "closed")
 
 
 @dataclass(frozen=True)
@@ -71,9 +76,25 @@ class Settings:
     lease_ttl_s: float = 30.0  # a lease nobody renews disappears after this
     lease_renew_s: float = 10.0  # live requests renew their leases this often
 
+    # Phase 3b: per-user rate limits (token buckets: RPM, ITPM, OTPM + concurrency)
+    rate_limit_enabled: bool = True
+    rate_limit_backend: str = "redis"  # redis | memory (single task, tests)
+    rate_limit_tiers: dict[str, Limits] = field(default_factory=lambda: parse_tiers(""))
+    anonymous_tier: str = "grader"  # tier for auth_mode=none (body user_id); local: free
+    otpm_charge_every_n: int = 16  # charge streamed output every N tokens
+    otpm_exhaustion_policy: str = "finish"  # finish (debt) | cut (SSE rate_limited)
+    ratelimit_fail_mode: str = "open"  # Redis down: open (no per-user limits) | closed (503)
+
     def __post_init__(self) -> None:
+        if self.otpm_charge_every_n < 1:
+            raise ValueError("OTPM_CHARGE_EVERY_N must be >= 1")
         if self.lease_renew_s >= self.lease_ttl_s:
             raise ValueError("LEASE_RENEW_S must be < LEASE_TTL_S (a live lease would expire)")
+
+    @property
+    def needs_redis(self) -> bool:
+        return self.admission_counter != "memory" or (
+            self.rate_limit_enabled and self.rate_limit_backend == "redis")
 
     @property
     def admission_limit(self) -> int:
@@ -126,4 +147,17 @@ class Settings:
             ),
             lease_ttl_s=float(env.get("LEASE_TTL_S", "30")),
             lease_renew_s=float(env.get("LEASE_RENEW_S", "10")),
+            rate_limit_enabled=_bool(env.get("RATE_LIMIT_ENABLED", "true")),
+            rate_limit_backend=_choice(
+                "RATE_LIMIT_BACKEND", env.get("RATE_LIMIT_BACKEND", "redis"), RATE_LIMIT_BACKENDS
+            ),
+            rate_limit_tiers=parse_tiers(env.get("RATE_LIMIT_TIERS", "")),
+            anonymous_tier=_choice("ANONYMOUS_TIER", env.get("ANONYMOUS_TIER", "grader"), TIERS),
+            otpm_charge_every_n=int(env.get("OTPM_CHARGE_EVERY_N", "16")),
+            otpm_exhaustion_policy=_choice(
+                "OTPM_EXHAUSTION_POLICY", env.get("OTPM_EXHAUSTION_POLICY", "finish"), OTPM_POLICIES
+            ),
+            ratelimit_fail_mode=_choice(
+                "RATELIMIT_FAIL_MODE", env.get("RATELIMIT_FAIL_MODE", "open"), FAIL_MODES
+            ),
         )

@@ -22,7 +22,9 @@ BASE_ENV = {
     "METRICS_POLL_S": "3600",
     # No Redis in unit tests: in-memory counters. Redis behavior is tested with
     # fakeredis by passing a client to create_app (tests/test_redis_*.py).
+    # Per-user limits are off unless a test turns them on (tests/test_ratelimit*.py).
     "ADMISSION_COUNTER": "memory",
+    "RATE_LIMIT_ENABLED": "false",
     "RATE_LIMIT_BACKEND": "memory",
 }
 

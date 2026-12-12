@@ -148,13 +148,22 @@ class LeaseRenewer:
     def expiry(self) -> float:
         return self.clock() + self.ttl_s
 
+    def key_ttl(self) -> int:
+        return math.ceil(self.ttl_s) + 1
+
     async def renew_once(self) -> int:
         if not self._held:
             return 0
         score = self.expiry()
         pipe = self.redis.pipeline(transaction=False)
+        keys = set()
         for key, member in list(self._held):
             pipe.zadd(key, {member: score}, xx=True)
+            keys.add(key)
+        # Per-user lease sets carry a key TTL (spoofed IDs must not pile up in
+        # memory); keep it ahead of the leases it holds.
+        for key in keys:
+            pipe.expire(key, self.key_ttl())
         await pipe.execute()
         return len(self._held)
 

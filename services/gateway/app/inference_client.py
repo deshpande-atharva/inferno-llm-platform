@@ -11,6 +11,7 @@ import anyio
 import httpx
 
 from app.metrics import Metrics, log
+from app.ratelimit import OutputMeter
 from app.safety import SafetyFilter
 
 PROM_LINE = re.compile(r"^(llamacpp:[a-z_]+)(?:\{[^}]*\})?\s+([0-9.eE+-]+)$")
@@ -68,8 +69,13 @@ class InferenceClient:
         enable_thinking: bool,
         safety: SafetyFilter,
         stats: dict,
+        meter: OutputMeter | None = None,
     ) -> AsyncIterator[tuple[str, str]]:
-        """Async generator of ("delta", text) and ("blocked", reason) events.
+        """Async generator of ("delta", text), ("blocked", reason) and
+        ("rate_limited", "otpm") events. `meter` charges output tokens as they
+        are generated (thinking tokens too); when it says stop
+        (otpm_exhaustion_policy=cut), generation ends and the upstream stream
+        is closed, which frees the slot.
 
         Fills `stats` with ttft_ms, output_tokens, thinking_tokens as it goes.
         Raises UpstreamError for failures before or during generation."""
@@ -142,6 +148,9 @@ class InferenceClient:
                     chunk_tokens += 1
                     if stats["ttft_ms"] is None:
                         stats["ttft_ms"] = (time.time() - start) * 1000
+                    if meter is not None and not await meter.add(1):
+                        yield ("rate_limited", "otpm")
+                        return
 
                 piece = delta.get("content")
                 if piece:
@@ -154,6 +163,9 @@ class InferenceClient:
                         yield ("blocked", reason)
                         return
                     yield ("delta", piece)
+                    if meter is not None and not await meter.add(1):
+                        yield ("rate_limited", "otpm")
+                        return
         except httpx.ConnectError as exc:
             raise UpstreamError(503, "inference unreachable: {}".format(type(exc).__name__)) from exc
         except httpx.TimeoutException as exc:
