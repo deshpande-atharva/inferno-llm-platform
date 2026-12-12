@@ -25,6 +25,14 @@ since the previous deploy (docker keeps logs only for the current container, and
 up -d recreates the ones whose settings change) into the results folder of the
 deployment being replaced, e.g. results/local-hardened/scenario-G/logs/before-<UTC>/.
 --results-dir changes the root, --no-save-logs skips it.
+
+PROFILES (Phase 4): --profile hardened puts every Phase 3 defense under the
+scenario's own overrides, so "after" = the same break condition on the hardened
+stack (the scenario's keys win where both set one):
+  python3 scripts/break_scenarios.py reset --local --profile hardened --apply \
+      --results-dir results/local-hardened/after         # hardened, no break
+  python3 scripts/break_scenarios.py deploy A --local --profile hardened --apply \
+      --results-dir results/local-hardened/after         # slots=1 on hardened
 Each SPEC context key maps to the env var of the same name in upper case
 (inference_slots -> INFERENCE_SLOTS), the names used in .env.local.example.
 """
@@ -191,6 +199,43 @@ SCENARIOS = {
         ],
     },
 }
+
+
+# Phase 4 "after" stack: every Phase 3 defense at once (--profile hardened).
+# Caps repeat the .env.local values so the profile does not drift if .env.local
+# changes. Scenario overrides are applied ON TOP (slots=1 for A, etc.).
+PROFILES = {
+    "hardened": {
+        # 3a/3c: identity from the API key (grader key for Artillery), not the body user_id
+        "auth_mode": "api_key",
+        "key_store": "dynamodb",
+        # 3a: in-flight limit = slots x count + 0 (buffer 0 measured better on this CPU)
+        "admission_queue_buffer": "0",
+        "max_output_tokens": "512",
+        "max_tokens_policy": "reject",
+        "max_input_tokens": "1024",
+        "token_count_mode": "hybrid",
+        # 3b: per-user token buckets + leased admission counter in Redis
+        "rate_limit_enabled": "true",
+        "rate_limit_backend": "redis",
+        "admission_counter": "redis_lease",
+        "ratelimit_fail_mode": "open",
+        # 3c: layered safety, no secret in the prompt, no client-held assistant turns
+        "safety_mode": "layered",
+        "system_prompt_mode": "no_secret",
+        "client_history_policy": "reject_assistant_turns",
+        "expose_debug": "false",
+    },
+}
+
+
+def profile_context(profile, context: dict) -> dict:
+    """The profile's values with the scenario's overrides on top."""
+    if not profile:
+        return dict(context)
+    merged = dict(PROFILES[profile])
+    merged.update(context)
+    return merged
 
 
 # Set from --url by main(); otherwise base_url() reads ALB_DNS.
@@ -919,6 +964,8 @@ def main():
     p_dep.add_argument("--after", action="store_true",
                        help="D, G and H: deploy the fix (the scenario's 'after' settings)")
     p_dep.add_argument("--variant", help="D: before | filters | history | no_secret")
+    p_dep.add_argument("--profile", choices=sorted(PROFILES),
+                       help="base settings under the scenario's overrides (Phase 4: hardened)")
     p_dep.add_argument("--results-dir", default=DEFAULT_RESULTS_DIR,
                        help="--local: where logs of the replaced deployment go (default %(default)s)")
     p_dep.add_argument("--no-save-logs", action="store_true",
@@ -942,6 +989,8 @@ def main():
     p_reset.add_argument("--apply", action="store_true")
     p_reset.add_argument("--local", action="store_true",
                          help="local docker compose stack instead of cdk deploy")
+    p_reset.add_argument("--profile", choices=sorted(PROFILES),
+                         help="reset to this profile instead of plain .env.local (Phase 4: hardened)")
     p_reset.add_argument("--results-dir", default=DEFAULT_RESULTS_DIR,
                          help="--local: where logs of the replaced deployment go (default %(default)s)")
     p_reset.add_argument("--no-save-logs", action="store_true",
@@ -973,6 +1022,9 @@ def main():
             print("  - " + item)
     elif args.cmd == "deploy":
         context, label = scenario_context(args.scenario, args.after, args.variant)
+        if args.profile:
+            context = profile_context(args.profile, context)
+            label = "{} {}".format(label, args.profile) if label == "scenario " + args.scenario else label
         if args.local:
             if args.scenario == "E":
                 print("Scenario E (scale-out lag) is AWS-only: run it in Phase 9.")
@@ -1000,10 +1052,12 @@ def main():
     elif args.cmd == "summarize":
         print(summarize_d_file(args.json_path))
     elif args.cmd == "reset":
+        context = profile_context(args.profile, {})
+        label = args.profile or "reset"
         if args.local:
-            do_deploy_local({}, args.apply, "reset", args.results_dir, not args.no_save_logs)
+            do_deploy_local(context, args.apply, label, args.results_dir, not args.no_save_logs)
         else:
-            do_deploy({}, args.apply)
+            do_deploy(context, args.apply)
 
 
 if __name__ == "__main__":
