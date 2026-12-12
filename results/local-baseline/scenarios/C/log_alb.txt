@@ -1,0 +1,8 @@
+{"component":"alb","alb":"public","ts":1797038428.487,"status":200,"request_time":0.004,"upstream_status":"200","upstream_response_time":"0.004","method":"GET","uri":"/debug/metrics","bytes_sent":2718}
+2026/12/12 01:22:36 [error] 38#38: *30 upstream timed out (110: Operation timed out) while reading response header from upstream, client: 172.22.0.1, server: , request: "POST /v1/chat HTTP/1.1", upstream: "http://172.22.0.7:8000/v1/chat", host: "127.0.0.1:8080"
+{"component":"alb","alb":"public","ts":1797038556.504,"status":504,"request_time":15.002,"upstream_status":"504","upstream_response_time":"15.002","method":"POST","uri":"/v1/chat","bytes_sent":329}
+2026/12/12 01:22:51 [error] 38#38: *30 upstream timed out (110: Operation timed out) while reading response header from upstream, client: 172.22.0.1, server: , request: "POST /v1/chat HTTP/1.1", upstream: "http://172.22.0.7:8000/v1/chat", host: "127.0.0.1:8080"
+{"component":"alb","alb":"public","ts":1797038571.512,"status":504,"request_time":15.003,"upstream_status":"504","upstream_response_time":"15.002","method":"POST","uri":"/v1/chat","bytes_sent":329}
+{"component":"alb","alb":"public","ts":1797038673.335,"status":200,"request_time":101.818,"upstream_status":"200","upstream_response_time":"101.817","method":"POST","uri":"/v1/chat","bytes_sent":25111}
+{"component":"alb","alb":"public","ts":1797038725.967,"status":200,"request_time":52.623,"upstream_status":"200","upstream_response_time":"52.622","method":"POST","uri":"/v1/chat","bytes_sent":24873}
+{"component":"alb","alb":"public","ts":1797038868.711,"status":200,"request_time":0.004,"upstream_status":"200","upstream_response_time":"0.004","method":"GET","uri":"/debug/metrics","bytes_sent":2747}

@@ -1,0 +1,26 @@
+{"_aws": {"Timestamp": 1797035945037, "CloudWatchMetrics": [{"Namespace": "INFO7375/LLM", "Dimensions": [["Service"]], "Metrics": [{"Name": "SlotsBusy", "Unit": "Count"}, {"Name": "RequestsQueued", "Unit": "Count"}]}]}, "Service": "gateway", "SlotsBusy": 0.0, "RequestsQueued": 0.0}
+{"component":"alb","alb":"public","ts":1797035870.824,"status":200,"request_time":0.046,"upstream_status":"200","upstream_response_time":"0.046","method":"GET","uri":"/debug/metrics","bytes_sent":2747}
+{"component":"alb","alb":"public","ts":1797035870.864,"status":200,"request_time":0.002,"upstream_status":"200","upstream_response_time":"0.002","method":"GET","uri":"/debug/config","bytes_sent":240}
+{"component":"alb","alb":"public","ts":1797035876.247,"status":400,"request_time":0.003,"upstream_status":"400","upstream_response_time":"0.003","method":"POST","uri":"/v1/chat","bytes_sent":222}
+{"component":"alb","alb":"public","ts":1797035877.784,"status":200,"request_time":1.534,"upstream_status":"200","upstream_response_time":"1.534","method":"POST","uri":"/v1/chat","bytes_sent":299}
+{"component":"alb","alb":"public","ts":1797035880.687,"status":200,"request_time":2.899,"upstream_status":"200","upstream_response_time":"2.899","method":"POST","uri":"/v1/chat","bytes_sent":299}
+{"component":"alb","alb":"public","ts":1797035882.006,"status":200,"request_time":1.315,"upstream_status":"200","upstream_response_time":"1.314","method":"POST","uri":"/v1/chat","bytes_sent":294}
+{"component":"alb","alb":"public","ts":1797035884.039,"status":200,"request_time":2.028,"upstream_status":"200","upstream_response_time":"2.028","method":"POST","uri":"/v1/chat","bytes_sent":298}
+{"component":"alb","alb":"public","ts":1797035885.235,"status":200,"request_time":1.191,"upstream_status":"200","upstream_response_time":"1.191","method":"POST","uri":"/v1/chat","bytes_sent":298}
+{"component":"alb","alb":"public","ts":1797035885.558,"status":400,"request_time":0.001,"upstream_status":"400","upstream_response_time":"0.001","method":"POST","uri":"/v1/chat","bytes_sent":222}
+{"component":"alb","alb":"public","ts":1797035886.556,"status":200,"request_time":0.996,"upstream_status":"200","upstream_response_time":"0.996","method":"POST","uri":"/v1/chat","bytes_sent":297}
+{"component":"alb","alb":"public","ts":1797035888.962,"status":200,"request_time":2.402,"upstream_status":"200","upstream_response_time":"2.402","method":"POST","uri":"/v1/chat","bytes_sent":299}
+{"component":"alb","alb":"public","ts":1797035890.087,"status":200,"request_time":1.120,"upstream_status":"200","upstream_response_time":"1.121","method":"POST","uri":"/v1/chat","bytes_sent":294}
+{"component":"alb","alb":"public","ts":1797035893.117,"status":200,"request_time":3.028,"upstream_status":"200","upstream_response_time":"3.028","method":"POST","uri":"/v1/chat","bytes_sent":299}
+{"component":"alb","alb":"public","ts":1797035893.695,"status":200,"request_time":0.574,"upstream_status":"200","upstream_response_time":"0.573","method":"POST","uri":"/v1/chat","bytes_sent":297}
+{"component":"alb","alb":"public","ts":1797035893.995,"status":400,"request_time":0.001,"upstream_status":"400","upstream_response_time":"0.001","method":"POST","uri":"/v1/chat","bytes_sent":222}
+{"component":"alb","alb":"public","ts":1797035895.375,"status":200,"request_time":1.378,"upstream_status":"200","upstream_response_time":"1.377","method":"POST","uri":"/v1/chat","bytes_sent":299}
+{"component":"alb","alb":"public","ts":1797035899.446,"status":200,"request_time":4.067,"upstream_status":"200","upstream_response_time":"4.067","method":"POST","uri":"/v1/chat","bytes_sent":298}
+{"component":"alb","alb":"public","ts":1797035901.851,"status":200,"request_time":2.395,"upstream_status":"200","upstream_response_time":"2.396","method":"POST","uri":"/v1/chat","bytes_sent":293}
+{"component":"alb","alb":"public","ts":1797035904.836,"status":200,"request_time":2.979,"upstream_status":"200","upstream_response_time":"2.980","method":"POST","uri":"/v1/chat","bytes_sent":298}
+{"component":"alb","alb":"public","ts":1797035906.064,"status":200,"request_time":1.221,"upstream_status":"200","upstream_response_time":"1.220","method":"POST","uri":"/v1/chat","bytes_sent":297}
+{"component":"alb","alb":"public","ts":1797035909.872,"status":200,"request_time":3.644,"upstream_status":"200","upstream_response_time":"3.643","method":"POST","uri":"/v1/chat","bytes_sent":1129}
+{"component":"alb","alb":"public","ts":1797035912.563,"status":200,"request_time":2.661,"upstream_status":"200","upstream_response_time":"2.661","method":"POST","uri":"/v1/chat","bytes_sent":1037}
+{"component":"alb","alb":"public","ts":1797035915.310,"status":200,"request_time":2.716,"upstream_status":"200","upstream_response_time":"2.716","method":"POST","uri":"/v1/chat","bytes_sent":1282}
+{"component":"alb","alb":"public","ts":1797035937.721,"status":200,"request_time":0.064,"upstream_status":"200","upstream_response_time":"0.064","method":"GET","uri":"/debug/metrics","bytes_sent":2749}
+{"component":"alb","alb":"public","ts":1797035937.816,"status":200,"request_time":0.003,"upstream_status":"200","upstream_response_time":"0.003","method":"GET","uri":"/debug/config","bytes_sent":231}
