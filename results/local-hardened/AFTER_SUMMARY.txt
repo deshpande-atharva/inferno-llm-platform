@@ -40,3 +40,17 @@ reference column only. One run per cell.
    5 x 504): the buffer is always full, so the 2nd queued request needs 2 x 9.8 + 39.2 = 58.8 s, 1.2 s of margin.
    Buffer 0 never produced a 504. Decision: buffer 0 stays the local default; buffer 1 (9.8 + 39.2 = 49 s at
    today's speed) is the Phase 9 candidate on Fargate, measured both ways.
+
+4. Scenario A, slot exhaustion (INFERENCE_SLOTS=1), back-to-back pair       details: after/scenario-A/{before,after}/
+| run | gateway | speed tok/s | 200 | 429 | 504 | TTFT | queue max | answers finished after the client's 504 |
+|-----|---------|-------------|-----|-----|-----|------|-----------|------------------------------------------|
+| containment 6/240 s | Phase 2 baseline (ref) | throttled | 6 | 0 | 0 | - | 0 | 0 |
+| containment 6/240 s | professor | 12.4 | 6 | 0 | 0 | p50 0.35 / p99 1.0 s | 0 | 0 |
+| containment 6/240 s | hardened (limit 1) | 15.8 | 6 | 0 | 0 | p50 0.34 / p99 0.55 s | 0 | 0 |
+| collapse 10/60 s | Phase 2 baseline (ref) | throttled | 4 | 0 | 6 | 0.3 -> 56.8 s by queue position | 6 | 2 (~40 slot-s) |
+| collapse 18/60 s | professor | 18.1 | 6 | 0 | 12 | 0.1 -> 59.9 s by queue position | 13 | 4 (54.3 slot-s) |
+| collapse 18/60 s | hardened (limit 1) | 18.8 (after run) | 5 | 13 (<= 9 ms) | 0 | p50 0.36 / p99 0.39 s | 0 | 0 |
+   tok/s per request stayed 14.2-18.1 in the professor run while TTFT grew 600x: requests wait longer to start,
+   they are not slower. Fix responsible: 3a admission control sized from inference_slots (limit = 1 x 1 + 0)
+   and 3a cancel on disconnect. Cost: one fewer 200 (5 vs 6) and the slot idles ~2 s between answers (no queue).
+   The hardened collapse was started without a pre-run speed check; verified 22/22 before and after, same container.
