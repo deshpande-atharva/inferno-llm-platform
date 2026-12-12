@@ -1,0 +1,23 @@
+Phase 3b collapse test with the GRADER key, LOCAL, 2026-12-11.
+Same laptop/model/stack as results/local-hardened/SUMMARY.txt (4 slots x 2,048 ctx, admission_queue_buffer 0,
+ALB idle 60 s), gateway with Phase 3b: per-user token buckets in Redis (rate_limit_backend=redis), admission
+leases in Redis (admission_counter=redis_lease, lease_ttl_s 30, lease_renew_s 10), AUTH_MODE=api_key with the
+grader key (tier grader: rpm 1200, itpm 100000, otpm 100000, concurrency 256). Load: load-test/load-test.yml
+(10 arrivals / 60 s, non-stream, max_tokens 200). One run.
+
+Result: 10 requests -> 5 x 200, 5 x 429, 0 x 5xx, 0 x 504.
+  Every 429 was {"error":"overloaded","limit":"overloaded"} (gateway: 5 x admission_rejected, RateLimited429
+  LimitType=overloaded 5, LimitType rpm/itpm/otpm/concurrency 0). The grader key was limited ONLY by
+  admission control, which is the requirement for the TAs' tests.
+  2xx latency p50 51.6 s / p99 53.7 s; TTFT p50 1,289 ms / p99 2,691 ms; SlotsBusy max 4; RequestsQueued 0;
+  InFlight (admission) max 4 = the limit.
+
+Compared with Phase 3a buffer 0 (results/local-hardened/collapse-buffer0): 6 x 200 / 4 x 429 / 0 x 504 then,
+5 / 5 / 0 now. One request moved from 200 to 429; that depends on when a slot freed relative to an arrival
+(one run each, the laptop throttles about 2x). Redis adds about 3 ms before the first token (see
+redis_overhead.txt), which cannot explain a seconds-scale difference. TTFT p50 1,289 vs 484 ms: same caveat.
+
+Redis overhead in this run (redis_overhead.txt, gateway-side time in Redis round trips per admitted request):
+  before first token (check + admission) p50 2.96 / p99 3.75 ms
+  streamed OTPM charges (12 per 200-token answer, every 16 tokens) p50 13.4 / p99 16.4 ms in total
+  total per request p50 19.6 / p99 21.5 ms, about 0.04% of a ~50 s request.
