@@ -1,0 +1,12 @@
+Collapse LOCAL "after" (Phase 3a; 10 arrivals / 60 s, 4 slots, admission limit 4 + 2 = 6, AUTH_MODE=api_key with the
+grader key, ALB idle 60 s, non-stream 200-token answers), run 2026-12-12T02:19:27Z.
+Artillery: 4x 200 (33.2 / 51.2 / 52.4 / 55.4 s), 3x 429 in 3-4 ms, 3x 504 at 60.0 s; baseline was 1x 200 (36.0 s) and 9x 504.
+Admission: the 3 arrivals that found 6 requests in flight got 429 {"error":"overloaded"} with Retry-After 20 in 3-4 ms
+instead of joining the queue (AdmissionRejected 3). RequestsQueued peaked at 2 = admission_queue_buffer, SlotsBusy at 4.
+Cancel on disconnect: each 504 was followed 50-65 ms later by a gateway client_disconnect (status 499, ClientDisconnects 3)
+and llama-server "stop: cancel task" + slot release (tasks 216, 243, 268); the gateway logged 0 5xx. Nothing kept generating
+after the last client left; at baseline the model finished every answer for clients that were already gone.
+The 3 cancelled answers were 193, 140 and 184 of 200 tokens: at full load a 200-token non-stream answer takes 51-55 s, so
+anything that waits for a slot crosses the 60 s ALB idle timeout. Two of the three had TTFT 28-30 s (the 2 buffer requests
+queued in llama-server), the third 10.3 s. Next: compare admission_queue_buffer=0 (those 2 would become fast 429s) and
+streaming (bytes keep the ALB connection alive).
