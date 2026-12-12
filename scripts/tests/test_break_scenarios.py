@@ -64,3 +64,28 @@ def test_auth_headers_from_api_key(monkeypatch):
 def test_measure_auth_headers():
     assert mt.auth_headers({}) == {}
     assert mt.auth_headers({"API_KEY": " k "}) == {"Authorization": "Bearer k"}
+
+
+def test_g_and_h_have_before_and_after():
+    g, h = bs.SCENARIOS["G"], bs.SCENARIOS["H"]
+    assert g["context"] == {"auth_mode": "none", "anonymous_tier": "free"}
+    assert g["after"] == {"auth_mode": "api_key"}
+    assert h["context"] == {"admission_counter": "redis_incr"}
+    assert h["after"] == {"admission_counter": "redis_lease"}
+    assert bs.scenario_context("H", True) == ({"admission_counter": "redis_lease"}, "scenario H after")
+    assert bs.local_env(h["context"]) == {"ADMISSION_COUNTER": "redis_incr"}
+
+
+def test_after_only_for_g_and_h():
+    import pytest
+
+    with pytest.raises(SystemExit):
+        bs.scenario_context("A", True)
+
+
+def test_outcome_names_the_limit():
+    assert bs.outcome(429, {"error": "rate_limited", "limit": "otpm"}) == "429:otpm"
+    assert bs.outcome(429, {"error": "overloaded", "limit": "overloaded"}) == "429:overloaded"
+    assert bs.outcome(429, {"error": "overloaded"}) == "429:overloaded"  # 3a gateways
+    assert bs.outcome(200, {}) == "200"
+    assert bs.tally([{"outcome": "200"}, {"outcome": "200"}, {"outcome": "429:otpm"}]) == {"200": 2, "429:otpm": 1}
