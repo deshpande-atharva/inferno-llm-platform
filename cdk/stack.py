@@ -13,6 +13,7 @@ Every value marked SPEC: is a design decision. Override any of them at deploy
 time without editing this file, for example:
   cdk deploy -c inference_slots=1 -c alb_idle_timeout_s=15
 """
+import json
 import os
 
 from aws_cdk import (
@@ -29,6 +30,7 @@ from aws_cdk import (
     aws_s3 as s3,
 )
 from constructs import Construct
+from inferno_constructs.cache import RedisCache
 
 # Explicit mapping: CDK construct name -> services/ directory.
 # Do not derive directory names with string manipulation (see Week 4 notes).
@@ -71,6 +73,30 @@ DEFAULTS = {
     "disconnect_poll_s": "1",         # SPEC: non-stream client-disconnect check interval
     # Auth (Phase 3a; jwt in Phase 5, DynamoDB key store in Phase 3c)
     "auth_mode": "none",              # SPEC: none | api_key
+    # Rate limiting and shared state (Phase 3b). docs/REFERENCE_SPEC.md has the
+    # LOCAL numbers behind each value.
+    "rate_limit_enabled": "true",     # SPEC: per-user RPM/ITPM/OTPM buckets + concurrency
+    "rate_limit_backend": "redis",    # SPEC: redis | memory (single task only)
+    # SPEC: tiers as JSON {tier: {rpm, itpm, otpm, concurrency}}; per-key overrides on the key record
+    "rate_limit_tiers": (
+        '{"free":{"rpm":10,"itpm":2000,"otpm":400,"concurrency":2},'
+        '"pro":{"rpm":30,"itpm":8000,"otpm":1600,"concurrency":4},'
+        '"admin":{"rpm":60,"itpm":16000,"otpm":3200,"concurrency":4},'
+        '"grader":{"rpm":1200,"itpm":100000,"otpm":100000,"concurrency":256}}'
+    ),
+    # SPEC: tier for auth_mode=none (body user_id). grader until Phase 3c puts the
+    # key store on AWS and we switch to auth_mode=api_key with a grader key.
+    "anonymous_tier": "grader",
+    "otpm_charge_every_n": "16",      # SPEC: charge streamed output every N tokens
+    "otpm_exhaustion_policy": "finish",  # SPEC: finish (debt) | cut (SSE rate_limited)
+    "ratelimit_fail_mode": "open",    # SPEC: Redis down -> open (no per-user limits) | closed (503)
+    "admission_counter": "redis_lease",  # SPEC: memory | redis_incr (naive, Scenario H) | redis_lease
+    "lease_ttl_s": "30",              # SPEC: an unrenewed lease disappears after this
+    "lease_renew_s": "10",            # SPEC: live requests renew their leases this often
+    "redis_timeout_ms": "100",        # SPEC: Redis socket/connect timeout, no retries
+    "redis_retry_s": "5",             # SPEC: after a Redis error, skip Redis this long
+    "cache_mode": "node",             # SPEC: node (one cache.t4g.micro) | serverless
+    "cache_node_type": "cache.t4g.micro",  # SPEC: node size for cache_mode=node
     # Network / lifecycle
     "alb_idle_timeout_s": "60",       # SPEC: applies to BOTH ALBs
     "health_grace_s": "240",          # SPEC: seconds before ECS trusts health checks
@@ -87,6 +113,13 @@ class LlmServingStack(Stack):
 
         def ctx_int(name: str) -> int:
             return int(ctx(name))
+
+        def ctx_json(name: str) -> str:
+            """-c gives a string; a value in cdk.json may arrive parsed."""
+            value = self.node.try_get_context(name)
+            if value is None:
+                return DEFAULTS[name]
+            return value if isinstance(value, str) else json.dumps(value, separators=(",", ":"))
 
         model_bucket_name = self.node.try_get_context("model_bucket")
         model_key = self.node.try_get_context("model_key")
@@ -229,6 +262,19 @@ class LlmServingStack(Stack):
         # ------------------------------------------------------------------
         # Gateway tier
         # ------------------------------------------------------------------
+        gw_sg = ec2.SecurityGroup(
+            self, "GatewaySg", vpc=vpc, description="Gateway tasks", allow_all_outbound=True
+        )
+        # Shared gateway state: rate-limit buckets and leases (Phase 3b).
+        cache = RedisCache(
+            self,
+            "Cache",
+            vpc=vpc,
+            client_sg=gw_sg,
+            mode=ctx("cache_mode"),
+            node_type=ctx("cache_node_type"),
+        )
+
         gw_task = ecs.FargateTaskDefinition(
             self,
             "GatewayTask",
@@ -263,12 +309,24 @@ class LlmServingStack(Stack):
                 # api_key mode: the in-memory KeyStore has no file on Fargate, so
                 # every request gets 401 until the DynamoDB KeyStore (Phase 3c).
                 "AUTH_MODE": ctx("auth_mode"),
+                # Phase 3b: rate limits and leases in Redis (ElastiCache)
+                "REDIS_URL": cache.url,
+                "REDIS_TIMEOUT_MS": ctx("redis_timeout_ms"),
+                "REDIS_RETRY_S": ctx("redis_retry_s"),
+                "GATEWAY_COUNT": ctx("gateway_count"),
+                "ADMISSION_COUNTER": ctx("admission_counter"),
+                "LEASE_TTL_S": ctx("lease_ttl_s"),
+                "LEASE_RENEW_S": ctx("lease_renew_s"),
+                "RATE_LIMIT_ENABLED": ctx("rate_limit_enabled"),
+                "RATE_LIMIT_BACKEND": ctx("rate_limit_backend"),
+                "RATE_LIMIT_TIERS": ctx_json("rate_limit_tiers"),
+                "ANONYMOUS_TIER": ctx("anonymous_tier"),
+                "OTPM_CHARGE_EVERY_N": ctx("otpm_charge_every_n"),
+                "OTPM_EXHAUSTION_POLICY": ctx("otpm_exhaustion_policy"),
+                "RATELIMIT_FAIL_MODE": ctx("ratelimit_fail_mode"),
             },
             port_mappings=[ecs.PortMapping(container_port=8000)],
             logging=ecs.LogDrivers.aws_logs(stream_prefix="gateway", log_group=log_group("Gateway")),
-        )
-        gw_sg = ec2.SecurityGroup(
-            self, "GatewaySg", vpc=vpc, description="Gateway tasks", allow_all_outbound=True
         )
         gw_service = ecs.FargateService(
             self,
@@ -316,11 +374,11 @@ class LlmServingStack(Stack):
                 label=label,
             )
 
-        def llm_metric(name, stat, label):
+        def llm_metric(name, stat, label, **dims):
             return cw.Metric(
                 namespace=METRIC_NAMESPACE,
                 metric_name=name,
-                dimensions_map={"Service": "gateway"},
+                dimensions_map={"Service": "gateway", **dims},
                 statistic=stat,
                 period=Duration.minutes(1),
                 label=label,
@@ -383,6 +441,36 @@ class LlmServingStack(Stack):
                     llm_metric("TokenizeFallbacks", "Sum", "/tokenize failed (estimate x 2.5 used)"),
                 ],
                 width=12,
+            ),
+        )
+        # Phase 3b: which limit said no, who holds capacity, and Redis health.
+        dashboard.add_widgets(
+            cw.GraphWidget(
+                title="429 by limit (per-user buckets vs global admission)",
+                left=[
+                    llm_metric("RateLimited429", "Sum", "429 " + limit, LimitType=limit)
+                    for limit in ("rpm", "itpm", "otpm", "concurrency", "overloaded")
+                ],
+                width=8,
+            ),
+            cw.GraphWidget(
+                title="In flight, expired leases, Redis degraded",
+                left=[llm_metric("InFlight", "Maximum", "in flight (admission counter)")],
+                right=[
+                    llm_metric("AdmissionLeasesExpired", "Sum", "leases expired (dead task)"),
+                    llm_metric("RateLimiterDegraded", "Sum", "requests served without Redis"),
+                ],
+                width=8,
+            ),
+            cw.GraphWidget(
+                title="Tokens charged and estimate error",
+                left=[
+                    llm_metric("TokensCharged", "Sum", "input charged (estimate)", Direction="input"),
+                    llm_metric("TokensCharged", "Sum", "output charged", Direction="output"),
+                    llm_metric("CachedPromptTokens", "Sum", "prompt tokens from cache"),
+                ],
+                right=[llm_metric("TokensReconciled", "Sum", "input real - estimate", Direction="input")],
+                width=8,
             ),
         )
         dashboard.add_widgets(
