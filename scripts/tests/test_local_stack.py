@@ -1,0 +1,67 @@
+"""Tests for scripts/local_stack.py."""
+
+import pytest
+from _load import load
+
+local_stack = load("local_stack")
+
+
+def test_detect_machine_env_wins():
+    assert local_stack.detect_machine({"MACHINE": "Mac"}, system="Linux") == "mac"
+    assert local_stack.detect_machine({"MACHINE": "windows"}, system="Darwin") == "windows"
+
+
+def test_detect_machine_from_platform():
+    assert local_stack.detect_machine({}, system="Darwin") == "mac"
+    assert local_stack.detect_machine({}, system="Linux") == "windows"
+
+
+def test_detect_machine_rejects_unknown():
+    with pytest.raises(ValueError):
+        local_stack.detect_machine({"MACHINE": "linux"})
+
+
+def test_windows_args_use_override_and_full_profile(tmp_path):
+    args = local_stack.compose_args("windows", root=tmp_path)
+    assert args[:6] == ["-f", "docker-compose.yml", "-f", "docker-compose.windows.yml", "--profile", "full"]
+    # no .env.local yet -> the committed example
+    assert args[-2:] == ["--env-file", ".env.local.example"]
+
+
+def test_mac_args_have_no_override(tmp_path):
+    args = local_stack.compose_args("mac", root=tmp_path)
+    assert "docker-compose.windows.yml" not in args
+    assert "full" not in args
+
+
+def test_env_files_order(tmp_path):
+    (tmp_path / ".env.local").write_text("X=1\n")
+    assert local_stack.env_files(tmp_path) == [".env.local"]
+    (tmp_path / ".env.scenario").write_text("X=2\n")
+    # later file wins in docker compose, so the scenario must come last
+    assert local_stack.env_files(tmp_path) == [".env.local", ".env.scenario"]
+
+
+def test_base_urls():
+    assert local_stack.base_url("windows") == "http://127.0.0.1:8080"
+    assert local_stack.base_url("mac") == "http://127.0.0.1:8000"
+
+
+def test_example_env_mirrors_cdk_defaults():
+    """Every cdk/stack.py DEFAULTS key has an upper-case line in .env.local.example."""
+    import ast
+
+    root = local_stack.REPO_ROOT
+    tree = ast.parse((root / "cdk" / "stack.py").read_text())
+    defaults = next(
+        node.value for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "DEFAULTS" for t in node.targets)
+    )
+    keys = {k.value: v.value for k, v in zip(defaults.keys, defaults.values, strict=True)}
+    env = {}
+    for line in (root / ".env.local.example").read_text().splitlines():
+        if line and not line.startswith("#"):
+            name, _, value = line.partition("=")
+            env[name] = value
+    for key, value in keys.items():
+        assert env.get(key.upper()) == value, key

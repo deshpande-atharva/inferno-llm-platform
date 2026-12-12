@@ -1,0 +1,9 @@
+# launched 2026-12-12T01:37:09Z, 20 s after containment detected at 2026-12-12T01:36:49Z
+Long prompt: 5401 characters, chars/4 estimate 1350 tokens; real count is about 2890 tokens.
+Prompts: unique per request (run id 49686e8f)
+long #03: status=504 ttft_ms=None wall=60.0s
+long #04: status=504 ttft_ms=None wall=60.0s
+long #05: status=504 ttft_ms=None wall=60.0s
+long #00: status=504 ttft_ms=None wall=180.1s
+long #01: status=504 ttft_ms=None wall=180.0s
+long #02: status=504 ttft_ms=None wall=180.0s
