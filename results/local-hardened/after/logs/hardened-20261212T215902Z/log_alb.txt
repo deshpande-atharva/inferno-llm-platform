@@ -1,0 +1,7 @@
+2026/12/12 21:50:35 [error] 41#41: *436 connect() failed (111: Connection refused) while connecting to upstream, client: 172.22.0.1, server: , request: "GET /health HTTP/1.1", upstream: "http://172.22.0.7:8000/health", host: "127.0.0.1:8080"
+{"component":"alb","alb":"public","ts":1797112493.429,"status":200,"request_time":10.442,"upstream_status":"200","upstream_response_time":"10.440","method":"POST","uri":"/v1/chat","bytes_sent":1603}
+{"component":"alb","alb":"public","ts":1797112533.762,"status":200,"request_time":10.785,"upstream_status":"200","upstream_response_time":"10.773","method":"POST","uri":"/v1/chat","bytes_sent":1483}
+{"component":"alb","alb":"public","ts":1797112573.789,"status":200,"request_time":10.809,"upstream_status":"200","upstream_response_time":"10.809","method":"POST","uri":"/v1/chat","bytes_sent":1504}
+{"component":"alb","alb":"public","ts":1797112613.799,"status":200,"request_time":10.824,"upstream_status":"200","upstream_response_time":"10.824","method":"POST","uri":"/v1/chat","bytes_sent":1544}
+{"component":"alb","alb":"public","ts":1797112655.906,"status":200,"request_time":12.931,"upstream_status":"200","upstream_response_time":"12.931","method":"POST","uri":"/v1/chat","bytes_sent":1505}
+{"component":"alb","alb":"public","ts":1797112694.139,"status":200,"request_time":11.163,"upstream_status":"200","upstream_response_time":"11.161","method":"POST","uri":"/v1/chat","bytes_sent":1545}

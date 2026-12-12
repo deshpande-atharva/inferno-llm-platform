@@ -1,0 +1,2 @@
+2026/12/12 21:23:32 [error] 40#40: *111 connect() failed (111: Connection refused) while connecting to upstream, client: 172.22.0.1, server: , request: "GET /health HTTP/1.1", upstream: "http://172.22.0.7:8000/health", host: "127.0.0.1:8080"
+{"component":"alb","alb":"public","ts":1797111679.916,"status":200,"request_time":0.774,"upstream_status":"200","upstream_response_time":"0.773","method":"POST","uri":"/v1/chat","bytes_sent":629}
