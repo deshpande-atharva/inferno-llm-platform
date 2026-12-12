@@ -1,0 +1,27 @@
+Admission counter before the run: incr=4 leases=0 (slots busy 0)
+Resetting the naive counter left by an earlier run (DEL inferno:admission:count).
+1. Fill: 4 long requests (the admission limit locally is 4 slots + buffer 0).
+   in flight: incr=0 leases=4, slots busy 4
+2. Kill the gateway mid-request: docker compose kill gateway
+   fill requests ended: [502, 502, 502, 502]
+   after the kill: incr=0 leases=4, slots busy 0
+3. Start it again: docker compose up -d gateway
+4. Probe every 5 s for 90 s (max_tokens 8):
+     t probe              counter                    slots busy
+    0s 429:overloaded     incr=0 leases=4            0
+    6s 429:overloaded     incr=0 leases=4            0
+   11s 429:overloaded     incr=0 leases=4            0
+   17s 429:overloaded     incr=0 leases=4            0
+   23s 200                incr=0 leases=0            0
+   30s 200                incr=0 leases=0            0
+   36s 200                incr=0 leases=0            0
+   42s 200                incr=0 leases=0            0
+   48s 200                incr=0 leases=0            0
+   55s 200                incr=0 leases=0            0
+   61s 200                incr=0 leases=0            0
+   67s 200                incr=0 leases=0            0
+   73s 200                incr=0 leases=0            0
+   80s 200                incr=0 leases=0            0
+   86s 200                incr=0 leases=0            0
+
+RESULT: first 200 23 s after the gateway restarted.

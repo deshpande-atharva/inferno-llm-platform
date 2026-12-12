@@ -1,0 +1,46 @@
+Break Scenario H: leaked in-flight counter, kill the gateway under load (Phase 3b), LOCAL, 2026-12-11 (EST).
+Stack as results/local-hardened/SUMMARY.txt: admission limit 4 (4 slots + buffer 0), one gateway task,
+grader key (per-user limits never bind). scripts/break_scenarios.py run H --local:
+  1. fill: 4 long non-stream requests (max_tokens 200); 2. after 8 s `docker compose kill gateway`;
+  3. `docker compose up -d gateway`; 4. probe every ~5.5 s for 90 s (max_tokens 8), printing the Redis
+  counter (incr = naive count, leases = live leases) and llama-server slots busy.
+One run each.
+
+BEFORE: deploy H --local (ADMISSION_COUNTER=redis_incr, the naive INCR/DECR counter).
+  Output: before.txt. Logs: before/ (public ALB, internal ALB, inference, redis).
+  Kill at 22:45:20 (the 4 fill requests got ALB 502 after 9.8 s).
+  llama-server logged "stop: cancel task" x4 (22:45:20): the slots were freed at once (slots busy 0).
+  The counter stayed at incr=4 = the limit. All 17 probes (22:45:25-22:46:55) got 429 overloaded in
+  7-31 ms. RESULT: capacity never came back in 90 s, and would not without someone resetting Redis:
+  an idle server rejecting everyone, and it looks like ordinary overload on the dashboard.
+
+AFTER: deploy H --local --after (ADMISSION_COUNTER=redis_lease, lease_ttl_s 30, lease_renew_s 10).
+  Output: after.txt. Logs: after/ (public ALB, internal ALB, inference, redis, gateway).
+  Kill at 22:49:22.9 (4 x ALB 502 after 10.3 s); llama-server cancelled the 4 tasks; leases=4 remained.
+  Gateway restarted (startup 22:49:28.9). Probes at 22:49:29.8, 35.3, 40.8, 46.4: 429 overloaded,
+  admission_rejected in_flight 4 / limit 4. First 200 at 22:49:52.9, then 200 on every probe (11 x 200).
+  RESULT: capacity came back 30.0 s after the kill (probe resolution ~5.5 s), i.e. lease_ttl_s after the
+  dead task's last renewal (renewals every 10 s from startup 22:49:10.7 -> last one ~22:49:20.7, expiry
+  ~22:49:50.7). No reset, no operator.
+
+Finding (bug, observability only, FIXED in commit be6ba32): in this first AFTER run AdmissionLeasesExpired
+  stayed 0 and no admission_leases_expired event was logged. The lease renewer also set a 31 s key TTL on the
+  GLOBAL admission set; with the only gateway dead, nobody refreshed it, so Redis deleted the whole key at
+  ~22:49:51.7 instead of the next acquire removing the 4 expired leases one by one (which is what logs and
+  counts them). Recovery was correct either way; the metric undercounted whenever every holder died (always
+  with gateway_count=1). Fix: only per-user lease sets get a key TTL; acquire PERSISTs the global set.
+
+AFTER RERUN (fixed gateway, same settings: ADMISSION_COUNTER=redis_lease, lease_ttl_s 30, lease_renew_s 10).
+  Output: after-rerun/after.txt. Logs: after-rerun/ (all services incl. gateway, saved by the new
+  `reset --local` log capture before containers were recreated).
+  Fill sent 22:57:37.8; gateway (started 22:57:36.1) renewed the 4 leases at ~22:57:46.1 -> expiry ~22:58:16.1.
+  Kill at 22:57:47.1 (4 x ALB 502 after 9.3 s); llama-server cancelled the 4 tasks (slots busy 0); leases=4.
+  Gateway restarted (startup 22:57:52.5). Probes 1-5: 429 overloaded. The leases expired ~29.0 s after the
+  kill; the next probe (22:58:21.3, 34.3 s after the kill, 29 s after the restart; probes are ~6 s apart)
+  got 200, and that acquire logged admission_leases_expired expired=4 (in_flight 1 = the probe itself).
+  AdmissionLeasesExpired = 4 (was 0). Then 10/10 probes 200. No redis-py UserWarning at startup (also fixed).
+  RESULT: same recovery (lease_ttl_s after the last renewal), and now the dashboard says why.
+
+Caveat: before/ and after/ were collected after the fact, and before/ has no gateway log (that container was
+recreated by the --after deploy); the client output, the ALB log and the inference log agree on every event
+above. Since commit be6ba32, deploy/reset --local save every service's logs before recreating containers.

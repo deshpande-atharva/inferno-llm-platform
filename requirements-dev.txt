@@ -3,3 +3,5 @@ ruff>=0.15,<1.0
 pytest>=8.0
 # Gateway tests: mock llama-server over httpx (Phase 3a)
 respx>=0.21
+# Gateway tests: Redis with Lua scripting, in-process (Phase 3b)
+fakeredis[lua]>=2.23

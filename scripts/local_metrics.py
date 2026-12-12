@@ -4,7 +4,10 @@ Follows the local stack's logs and prints a terminal dashboard every few seconds
   - gateway EMF lines (the same lines CloudWatch turns into metrics on AWS):
     TTFTms, OutputTokensPerSecond, SlotsBusy, RequestsQueued, SafetyBlocks,
     UpstreamErrors, and the Phase 3a counters (AdmissionRejected, AuthFailures,
-    MaxTokensRejected, InputTooLong, TokenizeFallbacks, ClientDisconnects)
+    MaxTokensRejected, InputTooLong, TokenizeFallbacks, ClientDisconnects) and
+    Phase 3b: RateLimited429 by LimitType, InFlight (what the admission counter
+    believes is running; it stays up after a gateway dies with the naive
+    counter, Scenario H), AdmissionLeasesExpired, RateLimiterDegraded
   - gateway request_complete log events (status as the GATEWAY saw it)
   - "alb" / "internal-alb" nginx JSON access logs (status as the CLIENT saw it):
     2xx, 429, 5xx, 504. ALB 504s never appear in the gateway's own logs, which
@@ -43,10 +46,15 @@ COUNTER_METRICS = {
     "AuthFailures": "401/403 auth failures",
     "ClientDisconnects": "Client disconnects (cancelled)",
     "TokenizeFallbacks": "/tokenize fallbacks",
+    # Phase 3b
+    "AdmissionLeasesExpired": "Leases expired (dead task)",
+    "RateLimiterDegraded": "Decisions without Redis",
 }
+# RateLimited429 carries a LimitType dimension; shown in this order.
+LIMIT_TYPES = ("rpm", "itpm", "otpm", "concurrency", "overloaded")
 EMF_METRICS = (
     "TTFTms", "OutputTokensPerSecond", "SlotsBusy", "RequestsQueued", "SafetyBlocks", "UpstreamErrors",
-    *COUNTER_METRICS,
+    "RateLimited429", "InFlight", *COUNTER_METRICS,
 )
 
 # Services whose logs the dashboard follows, per machine (mac has no ALB containers).
@@ -81,6 +89,8 @@ def parse_line(line: str) -> Event | None:
         values = {k: obj[k] for k in EMF_METRICS if isinstance(obj.get(k), (int, float))}
         if not values:
             return None
+        if "RateLimited429" in values:
+            values["LimitType"] = str(obj.get("LimitType", "unknown"))
         return Event("emf", aws["Timestamp"] / 1000.0, values)
     component = obj.get("component")
     if component == "gateway" and obj.get("event") == "request_complete":
@@ -113,9 +123,10 @@ def summarize(events: list[Event], now: float | None, window_s: float | None) ->
     if window_s is not None and now is not None:
         events = [e for e in events if now - window_s <= e.ts <= now + 1]
     ttft, tps = [], []
-    slots, queued = [], []
+    slots, queued, in_flight = [], [], []
     safety = upstream = 0
     counters: Counter = Counter()
+    limited: Counter = Counter()
     public, internal, gateway = Counter(), Counter(), Counter()
     for e in sorted(events, key=lambda ev: ev.ts):
         if e.kind == "emf":
@@ -128,6 +139,10 @@ def summarize(events: list[Event], now: float | None, window_s: float | None) ->
                 slots.append(float(d["SlotsBusy"]))
             if "RequestsQueued" in d:
                 queued.append(float(d["RequestsQueued"]))
+            if "InFlight" in d:
+                in_flight.append(float(d["InFlight"]))
+            if "RateLimited429" in d:
+                limited[d.get("LimitType", "unknown")] += int(d["RateLimited429"])
             safety += int(d.get("SafetyBlocks", 0))
             upstream += int(d.get("UpstreamErrors", 0))
             for name in COUNTER_METRICS:
@@ -157,6 +172,9 @@ def summarize(events: list[Event], now: float | None, window_s: float | None) ->
         "safety_blocks": safety,
         "upstream_errors": upstream,
         "counters": {name: counters.get(name, 0) for name in COUNTER_METRICS},
+        "limited": {name: limited.get(name, 0) for name in LIMIT_TYPES},
+        "in_flight_now": in_flight[-1] if in_flight else None,
+        "in_flight_max": max(in_flight) if in_flight else None,
         "public": dict(public),
         "internal": dict(internal),
         "gateway": dict(gateway),
@@ -200,6 +218,11 @@ def render(win: dict, tot: dict, window_s: float, source: str, now: float) -> st
     ]
     rows += [("Gateway: " + label, win["counters"][name], tot["counters"][name])
              for name, label in COUNTER_METRICS.items()]
+    rows += [
+        ("429 rpm/itpm/otpm/conc/overl", limit_row(win["limited"]), limit_row(tot["limited"])),
+        ("InFlight (admission) now / max", "{} / {}".format(fmt(win["in_flight_now"]), fmt(win["in_flight_max"])),
+         "max {}".format(fmt(tot["in_flight_max"]))),
+    ]
     header = "Inferno LOCAL dashboard   {}   source: {}".format(time.strftime("%H:%M:%S", time.localtime(now)), source)
     lines = [header, "-" * len(header)]
     for label, w, t in rows:
@@ -211,6 +234,10 @@ def render(win: dict, tot: dict, window_s: float, source: str, now: float) -> st
         lines.append("! {} 5xx at the ALB vs {} in the gateway: the edge saw failures the app did not.".format(
             edge_5xx, gw_5xx))
     return "\n".join(lines)
+
+
+def limit_row(c: dict) -> str:
+    return "/".join(str(c.get(name, 0)) for name in LIMIT_TYPES)
 
 
 def gw_triplet(c: dict) -> str:

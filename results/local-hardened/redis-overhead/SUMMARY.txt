@@ -1,0 +1,23 @@
+Phase 3b Redis overhead per request, LOCAL, 2026-12-11.
+Gateway container 0.5 CPU (LOCAL_GATEWAY_CPUS), redis:7.4-alpine container on the same Docker network,
+grader key, rate_limit_backend=redis, admission_counter=redis_lease, otpm_charge_every_n 16.
+Measured inside the gateway: the `redis_timing` log event (time spent awaiting each Redis call), reported by
+scripts/redis_overhead.py. Per admitted request there are 4 fixed round trips (check, admission, settle,
+release) plus one OTPM charge per 16 output tokens.
+
+1) sequential.txt: 100 requests one after another, non-stream, max_tokens 32 (2 OTPM charges each), all 200.
+   before first token (check + admission)  p50 2.20  p99 3.80 ms
+     rate-limit check (Lua)                p50 1.26  p99 2.19 ms
+     admission lease (Lua)                 p50 0.94  p99 1.57 ms
+   streamed OTPM charges (2 per request)   p50 2.64  p99 4.13 ms
+   settle (reconcile, Lua)                 p50 1.46  p99 2.67 ms
+   release admission lease                 p50 0.73  p99 1.61 ms
+   total per request                       p50 7.17  p99 9.89 ms
+
+2) ../collapse-grader/redis_overhead.txt: collapse test (5 admitted requests, 200 tokens, 12 OTPM charges each).
+   before first token  p50 2.96 / p99 3.75 ms; total per request p50 19.6 / p99 21.5 ms.
+
+Reading: one Redis round trip costs about 0.7-1.8 ms from the 0.5-CPU gateway. Added TTFT is about 2-4 ms
+against a single-request TTFT of ~150-300 ms here (~1%); the total is ~20 ms per 200-token answer that takes
+~30-75 s (<0.1%). otpm_charge_every_n=16 keeps streamed charges to about one call per 1-2 s of generation.
+AWS number in Phase 9 (ElastiCache in the same VPC; expect a similar sub-ms to low-ms round trip).

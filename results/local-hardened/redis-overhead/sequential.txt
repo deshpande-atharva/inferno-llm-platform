@@ -1,0 +1,10 @@
+100 requests, backend/admission: redis/redis_lease
+stream charge calls per request: p50 2 / max 2
+Redis time (ms)                                  p50       p99       max
+before first token (check + admission)          2.20      3.80      4.57
+  rate-limit check (Lua)                        1.26      2.19      2.88
+  admission lease (Lua)                         0.94      1.57      2.86
+stream OTPM charges (per request)               2.64      4.13      4.47
+settle (reconcile, Lua)                         1.46      2.67      2.91
+release admission lease                         0.73      1.61      2.16
+total per request                               7.17      9.89     10.56

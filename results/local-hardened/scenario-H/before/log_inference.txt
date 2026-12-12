@@ -1,0 +1,16 @@
+64.30.200.018 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.672 (> 0.100 thold), f_keep = 0.171
+64.30.229.495 I slot launch_slot_: id  0 | task 6306 | processing task, is_child = 0
+64.30.713.820 I slot       select: id  1 | task -1 | selected slot by LCP similarity, f_sim_best = 0.672 (> 0.100 thold), f_keep = 0.171
+64.30.728.839 I slot launch_slot_: id  1 | task 6307 | processing task, is_child = 0
+64.30.728.951 I slot       select: id  2 | task -1 | selected slot by LCP similarity, f_sim_best = 0.672 (> 0.100 thold), f_keep = 0.171
+64.30.729.019 I slot launch_slot_: id  2 | task 6308 | processing task, is_child = 0
+64.30.729.043 I slot       select: id  3 | task -1 | selected slot by LCP similarity, f_sim_best = 0.672 (> 0.100 thold), f_keep = 0.171
+64.30.729.098 I slot launch_slot_: id  3 | task 6309 | processing task, is_child = 0
+64.40.139.281 W srv          stop: cancel task, id_task = 6306
+64.40.139.567 W srv          stop: cancel task, id_task = 6307
+64.40.140.814 W srv          stop: cancel task, id_task = 6308
+64.40.142.082 I slot      release: id  2 | task 6308 | stop processing: n_tokens = 102, truncated = 0
+64.40.142.127 I slot      release: id  1 | task 6307 | stop processing: n_tokens = 103, truncated = 0
+64.40.142.142 I slot      release: id  0 | task 6306 | stop processing: n_tokens = 103, truncated = 0
+64.40.142.244 W srv          stop: cancel task, id_task = 6309
+64.40.219.850 I slot      release: id  3 | task 6309 | stop processing: n_tokens = 103, truncated = 0
