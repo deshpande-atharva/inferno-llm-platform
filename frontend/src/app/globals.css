@@ -1,0 +1,162 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------------
+   Inferno "Kiln" design tokens.
+   Warm paper and charcoal; ONE accent (ember) used for focus, the streaming
+   caret, meters and the primary action, nothing else. Amber only where it
+   means heat (a meter running low). Numbers are always mono + tabular.
+   Dark mode: class "dark" on <html> (system preference or the user's choice).
+   ------------------------------------------------------------------------ */
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --paper: #f5f0e8;
+  --paper-2: #ede6da;
+  --card: #fbf8f3;
+  --ink: #1b1512;
+  --ink-2: #4a3f38;
+  --muted: #7a6d63;
+  --line: #e2d8ca;
+  --line-strong: #cbbdab;
+  --ember: #e4572e;
+  --ember-ink: #b23a17;
+  --ember-soft: #f6dccf;
+  --amber: #c27c0e;
+  --ash: #b4a89d;
+  --ok: #3f7d58;
+  --danger: #b3261e;
+  --code-bg: #efe8dc;
+  --shadow: 0 1px 0 rgb(27 21 18 / 0.04), 0 8px 24px -12px rgb(27 21 18 / 0.18);
+  color-scheme: light;
+}
+
+.dark {
+  --paper: #13100e;
+  --paper-2: #0e0b0a;
+  --card: #1b1714;
+  --ink: #f1eae1;
+  --ink-2: #cfc4b8;
+  --muted: #998b7f;
+  --line: #2b2420;
+  --line-strong: #3d342e;
+  --ember: #f06a3f;
+  --ember-ink: #ff8a5c;
+  --ember-soft: #3a1f15;
+  --amber: #f2a33a;
+  --ash: #5c524b;
+  --ok: #6fbf8c;
+  --danger: #ff6b5e;
+  --code-bg: #0f0c0b;
+  --shadow: 0 1px 0 rgb(0 0 0 / 0.3), 0 12px 32px -16px rgb(0 0 0 / 0.7);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ember: var(--ember);
+  --color-ember-ink: var(--ember-ink);
+  --color-ember-soft: var(--ember-soft);
+  --color-amber: var(--amber);
+  --color-ash: var(--ash);
+  --color-ok: var(--ok);
+  --color-danger: var(--danger);
+  --color-code: var(--code-bg);
+  --font-display: "Fraunces Variable", ui-serif, Georgia, serif;
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --shadow-card: var(--shadow);
+  --animate-ember: ember 1.4s ease-in-out infinite;
+  --animate-rise: rise 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes ember {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgb(228 87 46 / 0.0), 0 0 12px 2px rgb(228 87 46 / 0.55); }
+  50% { opacity: 0.55; box-shadow: 0 0 0 0 rgb(228 87 46 / 0.0), 0 0 4px 0 rgb(228 87 46 / 0.25); }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+html, body {
+  height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection { background: var(--ember-soft); color: var(--ink); }
+
+:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* Display headings: Fraunces with soft optical sizing. */
+.display {
+  font-family: var(--font-display);
+  font-variation-settings: "SOFT" 100, "WONK" 0;
+  letter-spacing: -0.015em;
+}
+
+/* Scrollbars that do not shout. */
+.quiet-scroll { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+
+/* ----------------------------------------------------------------- prose */
+.prose-inferno { line-height: 1.7; font-size: 0.975rem; overflow-wrap: anywhere; }
+.prose-inferno > * + * { margin-top: 0.85em; }
+.prose-inferno h1, .prose-inferno h2, .prose-inferno h3 {
+  font-family: var(--font-display); font-weight: 560; line-height: 1.25; margin-top: 1.3em;
+}
+.prose-inferno h1 { font-size: 1.45rem; }
+.prose-inferno h2 { font-size: 1.25rem; }
+.prose-inferno h3 { font-size: 1.08rem; }
+.prose-inferno a { color: var(--ember-ink); text-decoration: underline; text-underline-offset: 3px; }
+.prose-inferno ul { list-style: disc; padding-left: 1.3em; }
+.prose-inferno ol { list-style: decimal; padding-left: 1.4em; }
+.prose-inferno li + li { margin-top: 0.3em; }
+.prose-inferno li::marker { color: var(--muted); }
+.prose-inferno blockquote { border-left: 2px solid var(--line-strong); padding-left: 1em; color: var(--ink-2); }
+.prose-inferno :not(pre) > code {
+  font-family: var(--font-mono); font-size: 0.86em; background: var(--code-bg);
+  border: 1px solid var(--line); border-radius: 5px; padding: 0.1em 0.35em;
+}
+.prose-inferno table { width: 100%; border-collapse: collapse; font-size: 0.92em; }
+.prose-inferno th, .prose-inferno td { border-bottom: 1px solid var(--line); padding: 0.45em 0.6em; text-align: left; }
+.prose-inferno th { font-weight: 600; color: var(--ink-2); }
+.prose-inferno hr { border: 0; border-top: 1px solid var(--line); }
+
+/* ------------------------------------------------- code highlighting (hljs) */
+.hljs { color: var(--ink); background: transparent; }
+.hljs-comment, .hljs-quote { color: var(--muted); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type { color: #9b3d8a; }
+.hljs-string, .hljs-attr, .hljs-symbol, .hljs-bullet, .hljs-addition { color: #3f7d58; }
+.hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable { color: #b8540f; }
+.hljs-title, .hljs-section, .hljs-function .hljs-title { color: #2f5f9e; }
+.hljs-meta, .hljs-deletion { color: var(--danger); }
+.dark .hljs-keyword, .dark .hljs-selector-tag, .dark .hljs-built_in, .dark .hljs-type { color: #d79be8; }
+.dark .hljs-string, .dark .hljs-attr, .dark .hljs-symbol, .dark .hljs-bullet, .dark .hljs-addition { color: #9fd39a; }
+.dark .hljs-number, .dark .hljs-literal, .dark .hljs-variable, .dark .hljs-template-variable { color: #f2a65a; }
+.dark .hljs-title, .dark .hljs-section, .dark .hljs-function .hljs-title { color: #8db8f2; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

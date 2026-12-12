@@ -1,5 +1,6 @@
 # Inferno developer commands. Run from the repo root.
 #   make check    ASCII + ruff + tests (same as CI)      make synth   cdk synth (free; never deploys)
+#   make web-check  chat UI: npm ci, build, typecheck, vitest, build checks   make check-all = check + web-check
 #   make up       local stack, waits until ready         make down    stop the local stack
 #   make logs     follow logs (SERVICE=gateway)          make dash    live terminal dashboard
 #   make measure  measure_throughput -> results/$(RESULTS)/measure.txt
@@ -50,12 +51,19 @@ SYNTH_ARGS ?=
 LINT_PATHS := services scripts cdk
 RESULTS_DIR := results/$(RESULTS)
 
-.PHONY: verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse
+.PHONY: web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse
 
 help:
 	@sed -n '2,13p' Makefile
 
 check: ascii lint test
+
+# Chat UI (frontend/). Separate from `check` so Python-only work needs no Node.
+web-check:
+	cd frontend && npm ci --no-audit --no-fund && npm run build && npm run typecheck && npm test
+	$(PYTHON) scripts/check_frontend_build.py
+
+check-all: check web-check
 
 ascii:
 	$(PYTHON) scripts/check_ascii.py

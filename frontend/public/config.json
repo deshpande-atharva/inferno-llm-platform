@@ -1,0 +1,11 @@
+{
+  "_comment": "Runtime config, read by the UI at startup. LOCAL values (dev issuer through the alb). On AWS the CDK stack overwrites this file with the Cognito values.",
+  "authority": "/idp",
+  "authorizeUrl": "/idp/authorize",
+  "tokenUrl": "/idp/token",
+  "logoutUrl": "/idp/logout",
+  "clientId": "inferno-web",
+  "scope": "openid email profile",
+  "apiBase": "",
+  "providerName": "Inferno ID (local dev issuer)"
+}
