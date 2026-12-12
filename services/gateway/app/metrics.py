@@ -43,6 +43,8 @@ UNITS = {
     "JwksFetches": "Count",
     "ConversationRenames": "Count",
     "MeRequests": "Count",
+    "AdminStatsRequests": "Count",
+    "StatsDropped": "Count",
 }
 
 

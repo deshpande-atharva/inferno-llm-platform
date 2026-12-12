@@ -136,6 +136,11 @@ class Settings:
     otpm_exhaustion_policy: str = "finish"  # finish (debt) | cut (SSE rate_limited)
     ratelimit_fail_mode: str = "open"  # Redis down: open (no per-user limits) | closed (503)
 
+    # Phase 5: GET /v1/admin/stats (per-minute counters in Redis, fire-and-forget)
+    admin_stats_enabled: bool = True
+    admin_stats_window_min: int = 15  # minutes of history the admin page shows
+    admin_stats_top_users: int = 20  # rows in the per-user table
+
     def __post_init__(self) -> None:
         if self.otpm_charge_every_n < 1:
             raise ValueError("OTPM_CHARGE_EVERY_N must be >= 1")
@@ -143,6 +148,8 @@ class Settings:
             raise ValueError("LEASE_RENEW_S must be < LEASE_TTL_S (a live lease would expire)")
         if self.safety_min_partial_chars < 4:
             raise ValueError("SAFETY_MIN_PARTIAL_CHARS must be >= 4 (shorter windows block ordinary words)")
+        if not 1 <= self.admin_stats_window_min <= 120:
+            raise ValueError("ADMIN_STATS_WINDOW_MIN must be 1..120 (counters are kept 2 h)")
         if self.auth_mode == "jwt" and not (self.jwt_jwks_url and self.jwt_issuer):
             raise ValueError("AUTH_MODE=jwt needs JWT_JWKS_URL and JWT_ISSUER")
         if self.conversation_turn_renew_s >= self.conversation_turn_ttl_s:
@@ -255,4 +262,7 @@ class Settings:
             ratelimit_fail_mode=_choice(
                 "RATELIMIT_FAIL_MODE", env.get("RATELIMIT_FAIL_MODE", "open"), FAIL_MODES
             ),
+            admin_stats_enabled=_bool(env.get("ADMIN_STATS_ENABLED", "true")),
+            admin_stats_window_min=int(env.get("ADMIN_STATS_WINDOW_MIN", "15")),
+            admin_stats_top_users=int(env.get("ADMIN_STATS_TOP_USERS", "20")),
         )
