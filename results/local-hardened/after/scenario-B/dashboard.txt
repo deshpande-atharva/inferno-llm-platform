@@ -1,0 +1,33 @@
+Inferno LOCAL dashboard   18:06:06   source: <scratch>/snap.yILI/all.log
+---------------------------------------------------------------------------------------------------------
+                                       last 3600s          total
+Requests at public ALB                         12             12
+  2xx                                           6              6
+  429 (rate limited)                            0              0
+  4xx (all)                                     6              6
+  5xx (all)                                     0              0
+  504 (ALB idle timeout)                        0              0
+  502 (target unreachable)                      0              0
+Internal ALB 504 / 5xx                      0 / 0          0 / 0
+Gateway completed (2xx/4xx/5xx)             6/0/0          6/0/0
+TTFT ms p50 / p99                       332 / 652      332 / 652
+Tokens/s per request (avg)                   17.9           17.9
+SlotsBusy now / max                         0 / 1          max 1
+RequestsQueued now / max                    0 / 0          max 0
+Safety blocks                                   0              0
+Upstream errors (gateway)                       0              0
+Gateway: 429 overloaded (admission)              0              0
+Gateway: 400 max_tokens too large               0              0
+Gateway: 400 input too long                     6              6
+Gateway: 401/403 auth failures                  0              0
+Gateway: Client disconnects (cancelled)              0              0
+Gateway: /tokenize fallbacks                    0              0
+Gateway: Leases expired (dead task)              0              0
+Gateway: Decisions without Redis                0              0
+Gateway: 400 client assistant turns              0              0
+Gateway: Conversation turns saved               0              0
+Gateway: History messages trimmed               0              0
+Gateway: 409 conversation busy                  0              0
+Gateway: Conversation store errors              0              0
+429 rpm/itpm/otpm/conc/overl            0/0/0/0/0      0/0/0/0/0
+InFlight (admission) now / max              0 / 1          max 1
