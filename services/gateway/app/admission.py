@@ -254,7 +254,7 @@ class FailoverAdmissionCounter(AdmissionCounter):
                 return lease
             except REDIS_ERRORS as exc:
                 self.health.failed("admission_acquire", exc)
-        self.health.note_degraded_request()
+        self.health.note_degraded_request("admission")
         return await self.fallback.try_acquire()
 
     async def release(self, lease: Lease) -> None:

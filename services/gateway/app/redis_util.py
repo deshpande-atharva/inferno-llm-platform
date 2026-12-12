@@ -67,10 +67,12 @@ class RedisHealth:
                 retry_s=self.retry_s)
         self._down = True
 
-    def note_degraded_request(self) -> None:
-        """One request was served without Redis (fallback counter / fail mode)."""
+    def note_degraded_request(self, component: str) -> None:
+        """One decision was made without Redis. component: admission (the
+        per-task fallback counter) | ratelimit (fail mode open/closed). A
+        request served while Redis is down usually counts once for each."""
         if self.metrics is not None:
-            self.metrics.emit(RateLimiterDegraded=1)
+            self.metrics.emit_dims({"Component": component}, RateLimiterDegraded=1)
 
     def ok(self) -> None:
         if self._down:

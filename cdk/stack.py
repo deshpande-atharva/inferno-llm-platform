@@ -458,7 +458,10 @@ class LlmServingStack(Stack):
                 left=[llm_metric("InFlight", "Maximum", "in flight (admission counter)")],
                 right=[
                     llm_metric("AdmissionLeasesExpired", "Sum", "leases expired (dead task)"),
-                    llm_metric("RateLimiterDegraded", "Sum", "requests served without Redis"),
+                    llm_metric("RateLimiterDegraded", "Sum", "admission decided without Redis",
+                               Component="admission"),
+                    llm_metric("RateLimiterDegraded", "Sum", "rate limit decided without Redis",
+                               Component="ratelimit"),
                 ],
                 width=8,
             ),

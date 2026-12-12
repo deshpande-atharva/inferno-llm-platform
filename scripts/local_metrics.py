@@ -48,7 +48,7 @@ COUNTER_METRICS = {
     "TokenizeFallbacks": "/tokenize fallbacks",
     # Phase 3b
     "AdmissionLeasesExpired": "Leases expired (dead task)",
-    "RateLimiterDegraded": "Served without Redis",
+    "RateLimiterDegraded": "Decisions without Redis",
 }
 # RateLimited429 carries a LimitType dimension; shown in this order.
 LIMIT_TYPES = ("rpm", "itpm", "otpm", "concurrency", "overloaded")

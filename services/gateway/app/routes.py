@@ -260,8 +260,8 @@ def create_app(settings: Settings | None = None, redis_client=None,
 
     async def system_prompt_tokens() -> int:
         """Our system prompt is part of every prompt llama-server processes,
-        so the ITPM estimate includes it. Counted once with /tokenize (54
-        tokens LOCAL incl. template); the chars/4 estimate until that works."""
+        so the ITPM estimate includes it. Counted once with /tokenize (41
+        tokens LOCAL incl. the 4-token template allowance); chars/4 until that works."""
         if "system_tokens" in state:
             return state["system_tokens"]
         msgs = [{"role": "system", "content": settings.system_prompt}]

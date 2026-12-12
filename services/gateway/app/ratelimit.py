@@ -358,7 +358,7 @@ class FailModeRateLimiter(RateLimiter):
         self.retry_s = retry_s
 
     def _degraded(self, limits: Limits) -> Decision:
-        self.health.note_degraded_request()
+        self.health.note_degraded_request("ratelimit")
         if self.fail_mode == "open":
             return Decision(True, limits, degraded=True)
         return Decision(False, limits, limit="unavailable", retry_after_s=self.retry_s, degraded=True)
