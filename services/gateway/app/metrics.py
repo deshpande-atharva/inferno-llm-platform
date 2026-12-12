@@ -37,6 +37,7 @@ UNITS = {
     "ConversationLockConflicts": "Count",
     "ConversationTurnLockLost": "Count",
     "ConversationStoreErrors": "Count",
+    "ClientHistoryRejected": "Count",
 }
 
 
