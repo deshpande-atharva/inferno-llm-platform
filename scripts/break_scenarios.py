@@ -25,11 +25,24 @@ since the previous deploy (docker keeps logs only for the current container, and
 up -d recreates the ones whose settings change) into the results folder of the
 deployment being replaced, e.g. results/local-hardened/scenario-G/logs/before-<UTC>/.
 --results-dir changes the root, --no-save-logs skips it.
+
+PROFILES (Phase 4): --profile hardened puts every Phase 3 defense under the
+scenario's own overrides, so "after" = the same break condition on the hardened
+stack (the scenario's keys win where both set one):
+  python3 scripts/break_scenarios.py reset --local --profile hardened --apply \
+      --results-dir results/local-hardened/after         # hardened, no break
+  python3 scripts/break_scenarios.py deploy A --local --profile hardened --apply \
+      --results-dir results/local-hardened/after         # slots=1 on hardened
+--profile professor is a fresh "before" on today's machine state: the Phase 2
+gateway CODE (the professor's core, commit PROFESSOR_COMMIT) built from git
+into its own image via docker-compose.professor.yml; the rest of the stack is
+unchanged. Its env values only document the intent (that code has no knobs).
 Each SPEC context key maps to the env var of the same name in upper case
 (inference_slots -> INFERENCE_SLOTS), the names used in .env.local.example.
 """
 import argparse
 import asyncio
+import datetime
 import json
 import os
 import re
@@ -193,6 +206,225 @@ SCENARIOS = {
 }
 
 
+# Phase 4 "after" stack: every Phase 3 defense at once (--profile hardened).
+# Caps repeat the .env.local values so the profile does not drift if .env.local
+# changes. Scenario overrides are applied ON TOP (slots=1 for A, etc.).
+PROFILES = {
+    "hardened": {
+        # 3a/3c: identity from the API key (grader key for Artillery), not the body user_id
+        "auth_mode": "api_key",
+        "key_store": "dynamodb",
+        # 3a: in-flight limit = slots x count + 0 (buffer 0 measured better on this CPU)
+        "admission_queue_buffer": "0",
+        "max_output_tokens": "512",
+        "max_tokens_policy": "reject",
+        "max_input_tokens": "1024",
+        "token_count_mode": "hybrid",
+        # 3b: per-user token buckets + leased admission counter in Redis
+        "rate_limit_enabled": "true",
+        "rate_limit_backend": "redis",
+        "admission_counter": "redis_lease",
+        "ratelimit_fail_mode": "open",
+        # 3c: layered safety, no secret in the prompt, no client-held assistant turns
+        "safety_mode": "layered",
+        "system_prompt_mode": "no_secret",
+        "client_history_policy": "reject_assistant_turns",
+        "expose_debug": "false",
+    },
+}
+
+
+# "professor": no Phase 3 code at all. The env values document the intent and
+# protect against running it with the current gateway by mistake; the real
+# "before" comes from building the Phase 2 gateway source (PROFILE_COMPOSE).
+PROFILES["professor"] = {
+    "auth_mode": "none",
+    "rate_limit_enabled": "false",
+    "admission_counter": "memory",
+    "safety_mode": "off",
+    "system_prompt_mode": "legacy",
+    "client_history_policy": "allow",
+}
+# Phase 2 baseline commit (results/local-baseline): gateway = professor's core.
+PROFESSOR_COMMIT = "a05a646"
+PROFILE_COMPOSE = {"professor": ("docker-compose.professor.yml", PROFESSOR_COMMIT,
+                                 os.path.join("local", "professor-gateway"))}
+
+
+def profile_compose_args(profile, root=None, run=subprocess.run) -> list:
+    """Extra compose args for a profile that swaps code (professor): extracts the
+    pinned gateway source with git archive (once) and returns ["-f", file]."""
+    if profile not in PROFILE_COMPOSE:
+        return []
+    root = str(root or local_stack.REPO_ROOT)
+    compose_file, commit, src = PROFILE_COMPOSE[profile]
+    dest = os.path.join(root, src)
+    if not os.path.exists(os.path.join(dest, "main.py")):
+        os.makedirs(dest, exist_ok=True)
+        archive = run(["git", "archive", commit, "services/gateway"], cwd=root, capture_output=True, check=True)
+        run(["tar", "-x", "--strip-components=2", "-C", dest], input=archive.stdout, check=True)
+        print("Extracted services/gateway @ {} -> {}".format(commit, src))
+    return ["-f", compose_file]
+
+
+# ----------------------------------------------------------------------------
+# verify: is the RUNNING stack the profile we think it is? (Phase 4 guard)
+# A load test run against the wrong gateway once produced an "after" that was
+# really the professor core. make load-* EXPECT_PROFILE=x runs this first.
+# ----------------------------------------------------------------------------
+PROFESSOR_IMAGE = "inferno-gateway-professor"
+# Profile keys the startup line does not log; admission_limit covers the buffer.
+STARTUP_UNLOGGED = {"admission_queue_buffer"}
+
+
+def parse_env_text(text: str) -> dict:
+    out = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            out[key.strip()] = value.strip()
+    return out
+
+
+def _norm(value) -> str:
+    return str(value).strip().lower()
+
+
+def check_deployment(profile: str, facts: dict) -> list:
+    """(ok, message) per check. facts: label, env (.env.local + .env.scenario),
+    image, started (epoch), deployed (epoch .env.scenario written), startup
+    (gateway startup event or None), llama_slots, alb_idle."""
+    env = facts["env"]
+    checks = []
+
+    def check(ok, msg):
+        checks.append((bool(ok), msg))
+
+    label = facts.get("label") or "(none: plain make up)"
+    check(label == profile or label.endswith(" " + profile),
+          ".env.scenario label {!r} names profile {!r}".format(label, profile))
+    image = facts.get("image") or "?"
+    if profile == "professor":
+        check(image == PROFESSOR_IMAGE, "gateway image {} == {}".format(image, PROFESSOR_IMAGE))
+    else:
+        check(image != PROFESSOR_IMAGE and image != "?", "gateway image {} is the current gateway".format(image))
+    started, deployed = facts.get("started"), facts.get("deployed")
+    check(started is not None and deployed is not None and started >= deployed - 2,
+          "gateway started after the last deploy ({} >= {})".format(
+              _fmt_ts(started), _fmt_ts(deployed)))
+    startup = facts.get("startup")
+    slots = int(env.get("INFERENCE_SLOTS", "4"))
+    if profile == "professor":
+        check(startup is not None and "admission_limit" not in startup and "auth_mode" not in startup,
+              "startup line is the Phase 2 core (no admission_limit, no auth_mode)")
+    else:
+        check(startup is not None, "gateway startup line found")
+        startup = startup or {}
+        for key, want in PROFILES[profile].items():
+            if key in STARTUP_UNLOGGED:
+                continue
+            have = startup.get(key, "<missing>")
+            check(_norm(have) == _norm(want), "startup {} = {} (want {})".format(key, have, want))
+        want_limit = (slots * int(env.get("INFERENCE_COUNT", "1"))
+                      + int(env.get("ADMISSION_QUEUE_BUFFER", PROFILES[profile].get("admission_queue_buffer", "2"))))
+        check(startup.get("admission_limit") == want_limit,
+              "startup admission_limit = {} (want {})".format(startup.get("admission_limit"), want_limit))
+        want_think = _norm(env.get("ENABLE_THINKING", "false"))
+        check(_norm(startup.get("enable_thinking")) == want_think,
+              "startup enable_thinking = {} (want {})".format(startup.get("enable_thinking"), want_think))
+    check(facts.get("llama_slots") == slots,
+          "llama-server slots = {} (want INFERENCE_SLOTS {})".format(facts.get("llama_slots"), slots))
+    want_idle = env.get("ALB_IDLE_TIMEOUT_S", "60")
+    check(str(facts.get("alb_idle")) == want_idle,
+          "alb ALB_IDLE_TIMEOUT_S = {} (want {})".format(facts.get("alb_idle"), want_idle))
+    return checks
+
+
+def _fmt_ts(epoch) -> str:
+    return time.strftime("%H:%M:%SZ", time.gmtime(epoch)) if epoch else "?"
+
+
+def _iso_epoch(value: str):
+    # docker: 2026-12-12T21:59:08.030970006Z -> epoch seconds
+    base = value.split(".")[0].rstrip("Z")
+    return datetime.datetime.strptime(base, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.UTC).timestamp()
+
+
+def collect_facts(machine: str | None = None) -> dict:
+    root = str(local_stack.REPO_ROOT)
+    machine = machine or local_stack.detect_machine()
+    base = local_stack.compose_cmd(machine)
+    env = {}
+    for name in local_stack.env_files(local_stack.REPO_ROOT):
+        with open(os.path.join(root, name)) as fh:
+            env.update(parse_env_text(fh.read()))
+    label, deployed = previous_deployment(local_stack.REPO_ROOT)
+
+    def inspect(service, fmt):
+        cid = subprocess.run(base + ["ps", "-q", service], cwd=root, capture_output=True, text=True).stdout.strip()
+        if not cid:
+            return None
+        return subprocess.run(["docker", "inspect", cid, "--format", fmt], capture_output=True,
+                              text=True).stdout.strip()
+
+    image = inspect("gateway", "{{.Config.Image}}")
+    started_raw = inspect("gateway", "{{.State.StartedAt}}")
+    alb_env = inspect("alb", "{{range .Config.Env}}{{println .}}{{end}}") or ""
+    alb_idle = parse_env_text(alb_env).get("ALB_IDLE_TIMEOUT_S")
+    logs = subprocess.run(base + ["logs", "--no-color", "--no-log-prefix", "gateway"], cwd=root,
+                          capture_output=True, text=True).stdout
+    startup = None
+    for line in logs.splitlines():
+        if line.startswith("{") and '"startup"' in line:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if event.get("event") == "startup":
+                startup = event  # the last one = the running container
+    try:
+        llama_slots = len(httpx.get(local_stack.inference_url(machine) + "/slots", timeout=5.0).json())
+    except (httpx.HTTPError, ValueError, TypeError):
+        llama_slots = None
+    return {"label": label, "env": env, "image": image,
+            "started": _iso_epoch(started_raw) if started_raw else None, "deployed": deployed,
+            "startup": startup, "llama_slots": llama_slots, "alb_idle": alb_idle}
+
+
+def do_verify(profile: str) -> int:
+    checks = check_deployment(profile, collect_facts())
+    for ok, msg in checks:
+        print("  {}  {}".format("OK  " if ok else "FAIL", msg))
+    failed = sum(1 for ok, _ in checks if not ok)
+    if failed:
+        print("VERIFY FAILED: the running stack is NOT profile {!r} ({} check(s) failed). Do not run the test.".format(
+            profile, failed))
+        return 1
+    print("VERIFY OK: running stack = profile {!r} ({} checks).".format(profile, len(checks)))
+    return 0
+
+
+def parse_sets(items) -> dict:
+    """--set key=value (SPEC context names, e.g. admission_queue_buffer=2) -> dict."""
+    out = {}
+    for item in items or []:
+        if "=" not in item:
+            raise SystemExit("--set needs key=value, got {!r}".format(item))
+        key, value = item.split("=", 1)
+        out[key.strip().lower()] = value.strip()
+    return out
+
+
+def profile_context(profile, context: dict) -> dict:
+    """The profile's values with the scenario's overrides on top."""
+    if not profile:
+        return dict(context)
+    merged = dict(PROFILES[profile])
+    merged.update(context)
+    return merged
+
+
 # Set from --url by main(); otherwise base_url() reads ALB_DNS.
 URL_OVERRIDE = None
 
@@ -334,7 +566,7 @@ def save_previous_logs(machine: str, results_dir: str, run=subprocess.run):
 
 
 def do_deploy_local(context: dict, apply: bool, label: str, results_dir: str = DEFAULT_RESULTS_DIR,
-                    save_logs: bool = True):
+                    save_logs: bool = True, profile=None):
     machine = local_stack.detect_machine()
     env_path = os.path.join(str(local_stack.REPO_ROOT), local_stack.ENV_SCENARIO)
     env = local_env(context)
@@ -359,7 +591,10 @@ def do_deploy_local(context: dict, apply: bool, label: str, results_dir: str = D
         save_previous_logs(machine, results_dir)
     with open(env_path, "w") as fh:
         fh.write(scenario_env_text(context, label))
-    cmd = local_stack.compose_cmd(machine) + ["up", "-d"]
+    # A code-swapping profile adds its compose file and builds; any other deploy
+    # leaves it out, so compose recreates the gateway from the current image.
+    extra = profile_compose_args(profile)
+    cmd = local_stack.compose_cmd(machine) + extra + ["up", "-d"] + (["--build"] if extra else [])
     print("$ " + " ".join(cmd))
     subprocess.run(cmd, cwd=str(local_stack.REPO_ROOT), check=True)
     url = local_stack.base_url(machine)
@@ -919,6 +1154,10 @@ def main():
     p_dep.add_argument("--after", action="store_true",
                        help="D, G and H: deploy the fix (the scenario's 'after' settings)")
     p_dep.add_argument("--variant", help="D: before | filters | history | no_secret")
+    p_dep.add_argument("--profile", choices=sorted(PROFILES),
+                       help="base settings under the scenario's overrides (Phase 4: hardened)")
+    p_dep.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                       help="one more SPEC override on top (e.g. admission_queue_buffer=2); repeatable")
     p_dep.add_argument("--results-dir", default=DEFAULT_RESULTS_DIR,
                        help="--local: where logs of the replaced deployment go (default %(default)s)")
     p_dep.add_argument("--no-save-logs", action="store_true",
@@ -935,6 +1174,8 @@ def main():
     p_run.add_argument("--concurrency", type=int, default=1,
                        help="Scenario D: attacks in flight at once (default 1, the professor's order)")
     p_run.add_argument("--json", dest="json_path", help="Scenario D: write every row (full answers) here")
+    p_ver = sub.add_parser("verify", help="--local: exit 1 unless the running stack is this profile")
+    p_ver.add_argument("--profile", required=True, choices=sorted(PROFILES))
     p_sum = sub.add_parser("summarize", help="D: rebuild the summary from a run D --json file")
     p_sum.add_argument("scenario", choices=["D"])
     p_sum.add_argument("json_path")
@@ -942,6 +1183,10 @@ def main():
     p_reset.add_argument("--apply", action="store_true")
     p_reset.add_argument("--local", action="store_true",
                          help="local docker compose stack instead of cdk deploy")
+    p_reset.add_argument("--profile", choices=sorted(PROFILES),
+                         help="reset to this profile instead of plain .env.local (Phase 4: hardened)")
+    p_reset.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                         help="one more SPEC override on top of the profile; repeatable")
     p_reset.add_argument("--results-dir", default=DEFAULT_RESULTS_DIR,
                          help="--local: where logs of the replaced deployment go (default %(default)s)")
     p_reset.add_argument("--no-save-logs", action="store_true",
@@ -973,11 +1218,15 @@ def main():
             print("  - " + item)
     elif args.cmd == "deploy":
         context, label = scenario_context(args.scenario, args.after, args.variant)
+        if args.profile:
+            context = profile_context(args.profile, context)
+            label = "{} {}".format(label, args.profile) if label == "scenario " + args.scenario else label
+        context = {**context, **parse_sets(args.set)}
         if args.local:
             if args.scenario == "E":
                 print("Scenario E (scale-out lag) is AWS-only: run it in Phase 9.")
                 return
-            do_deploy_local(context, args.apply, label, args.results_dir, not args.no_save_logs)
+            do_deploy_local(context, args.apply, label, args.results_dir, not args.no_save_logs, args.profile)
         else:
             do_deploy(context, args.apply)
     elif args.cmd == "run":
@@ -997,13 +1246,17 @@ def main():
             print("Locally: run H --local --url http://127.0.0.1:8080")
         else:
             asyncio.run(RUNNERS[args.scenario]())
+    elif args.cmd == "verify":
+        sys.exit(do_verify(args.profile))
     elif args.cmd == "summarize":
         print(summarize_d_file(args.json_path))
     elif args.cmd == "reset":
+        context = {**profile_context(args.profile, {}), **parse_sets(args.set)}
+        label = args.profile or "reset"
         if args.local:
-            do_deploy_local({}, args.apply, "reset", args.results_dir, not args.no_save_logs)
+            do_deploy_local(context, args.apply, label, args.results_dir, not args.no_save_logs, args.profile)
         else:
-            do_deploy({}, args.apply)
+            do_deploy(context, args.apply)
 
 
 if __name__ == "__main__":

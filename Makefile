@@ -4,6 +4,7 @@
 #   make logs     follow logs (SERVICE=gateway)          make dash    live terminal dashboard
 #   make measure  measure_throughput -> results/$(RESULTS)/measure.txt
 #   make load-containment / load-collapse   Artillery -> results/$(RESULTS)/*.json + summary.txt
+#                 EXPECT_PROFILE=hardened|professor refuses to start on the wrong stack
 #
 # The local stack depends on the machine (scripts/local_stack.py):
 #   MACHINE=windows (default off macOS): docker-compose.windows.yml + --profile full,
@@ -34,6 +35,11 @@ RESULTS ?= local-baseline
 SLOTS ?= 4
 # make logs SERVICE=gateway (empty = all)
 SERVICE ?=
+# Profile the running stack must be before a load test starts (break_scenarios.py
+# verify): hardened | professor. Empty = no check (prints a warning).
+EXPECT_PROFILE ?=
+# Artillery --overrides JSON file for load tests, e.g. load-test/overrides/collapse-3x-local-fast.json
+OVERRIDES ?=
 # Extra args for make dash, e.g. DASH_ARGS="--window 120"
 DASH_ARGS ?=
 # Seconds make up waits for the gateway and the model
@@ -44,7 +50,7 @@ SYNTH_ARGS ?=
 LINT_PATHS := services scripts cdk
 RESULTS_DIR := results/$(RESULTS)
 
-.PHONY: help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse
+.PHONY: verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse
 
 help:
 	@sed -n '2,13p' Makefile
@@ -108,14 +114,19 @@ measure:
 	@mkdir -p $(RESULTS_DIR)
 	set -o pipefail; $(PYTHON) scripts/measure_throughput.py --url $(URL) --slots $(SLOTS) | tee $(RESULTS_DIR)/measure.txt
 
-load-containment:
+# Refuses to start a load test on the wrong stack (a mis-deployed run is worse than none).
+verify-profile:
+	@if [ -n "$(EXPECT_PROFILE)" ]; then $(PYTHON) scripts/break_scenarios.py verify --profile $(EXPECT_PROFILE); \
+	else echo "WARNING: no EXPECT_PROFILE: the running stack is not checked"; fi
+
+load-containment: verify-profile
 	@mkdir -p $(RESULTS_DIR)
 	set -o pipefail; cd load-test && artillery run --output ../$(RESULTS_DIR)/containment.json \
-	  --target $(URL) load-test-containment.yml | tee ../$(RESULTS_DIR)/containment.txt
+	  --target $(URL) $(if $(OVERRIDES),--overrides "$$(cat ../$(OVERRIDES))") load-test-containment.yml | tee ../$(RESULTS_DIR)/containment.txt
 	$(PYTHON) scripts/summarize_artillery.py $(RESULTS_DIR)/containment.json --name containment
 
-load-collapse:
+load-collapse: verify-profile
 	@mkdir -p $(RESULTS_DIR)
 	set -o pipefail; cd load-test && artillery run --output ../$(RESULTS_DIR)/collapse.json \
-	  --target $(URL) load-test.yml | tee ../$(RESULTS_DIR)/collapse.txt
+	  --target $(URL) $(if $(OVERRIDES),--overrides "$$(cat ../$(OVERRIDES))") load-test.yml | tee ../$(RESULTS_DIR)/collapse.txt
 	$(PYTHON) scripts/summarize_artillery.py $(RESULTS_DIR)/collapse.json --name collapse

@@ -1,0 +1,6 @@
+2026/12/12 23:07:19 [error] 42#42: *11 upstream timed out (110: Operation timed out) while reading response header from upstream, client: 172.22.0.1, server: , request: "POST /v1/chat HTTP/1.1", upstream: "http://172.22.0.4:8000/v1/chat", host: "127.0.0.1:8080"
+{"component":"alb","alb":"public","ts":1797116839.762,"status":504,"request_time":15.014,"upstream_status":"504","upstream_response_time":"15.014","method":"POST","uri":"/v1/chat","bytes_sent":329}
+2026/12/12 23:07:34 [error] 42#42: *11 upstream timed out (110: Operation timed out) while reading response header from upstream, client: 172.22.0.1, server: , request: "POST /v1/chat HTTP/1.1", upstream: "http://172.22.0.4:8000/v1/chat", host: "127.0.0.1:8080"
+{"component":"alb","alb":"public","ts":1797116854.778,"status":504,"request_time":15.013,"upstream_status":"504","upstream_response_time":"15.012","method":"POST","uri":"/v1/chat","bytes_sent":329}
+{"component":"alb","alb":"public","ts":1797116885.102,"status":200,"request_time":30.321,"upstream_status":"200","upstream_response_time":"30.321","method":"POST","uri":"/v1/chat","bytes_sent":21748}
+{"component":"alb","alb":"public","ts":1797116917.439,"status":200,"request_time":32.335,"upstream_status":"200","upstream_response_time":"32.335","method":"POST","uri":"/v1/chat","bytes_sent":21816}

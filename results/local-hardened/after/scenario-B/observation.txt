@@ -1,0 +1,17 @@
+Scenario B "after" (hardened profile + B's settings: 4 slots x 4096 ctx, ALB idle 180 s), 2026-12-12 23:01:50-23:05:20Z.
+verify.txt: 22/22 OK (admission_limit 4, 4 slots, ALB 180), startup ctx_per_slot 4096. Speed check before: 17.7 tok/s.
+Same procedure as the baseline: containment (6 / 240 s) started in Window B; the watcher saw the first slot launch
+at 23:01:50Z and fired `run B` 20 s later (run_b.txt): 6 unique ~2,900-token prompts, one every 10 s.
+Long prompts: 6/6 x 400 input_too_long in <= 0.1 s, never reached llama-server. Gateway log per prompt:
+estimated_tokens 1,360 (chars/4), counted_tokens 2,869 (llama-server /tokenize, hybrid mode: estimate >= 0.4 x
+limit), limit 1,024. The estimate was 2.1x too low (2,869 / 1,360); it was still over the limit here, but by
+that measured ratio a digit-heavy prompt estimated just under 1,024 would really be ~2,150 tokens (derived, not run).
+Short requests (Artillery): 6/6 x 200, p50 11.3 s, p99 11.5 s; gateway TTFT 316-652 ms (p50 332, p99 652);
+SlotsBusy max 1, RequestsQueued max 0. The 2nd short request (arrived ~23:02:30Z) overlapped the long-prompt
+window (23:02:10-23:03:00Z) and had TTFT 342 ms.
+Before (results/local-baseline/scenarios/B, throttled laptop): long 0/6 delivered (3 x ALB 504 at 180 s after
+133-139 s of prefill each, 3 x gateway 504 at 60 s); short 2 x 200, 3 x 504, 1 timeout; short TTFT 22.4 s, 74.4 s
+or never when overlapped (226 ms alone, control p50 561 / p99 1,198 ms).
+Fix responsible: 3a max_input_tokens = 1024 with token_count_mode = hybrid (real count via /tokenize). The 3b ITPM
+bucket and per-user concurrency were not needed here: the cap rejects these prompts before any charge.
+Caveat: different laptop speed (17.7 vs ~7 tok/s); the defense does not depend on it: the prompts never run.

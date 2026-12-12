@@ -44,6 +44,7 @@ from app.ratelimit import (
     RedisRateLimiter,
 )
 from app.redis_util import REDIS_ERRORS, RedisHealth, make_redis
+from app.reserved_tokens import ReservedTokens, discover_loop
 from app.safety import make_safety_filter
 from app.schemas import ChatRequest
 from app.tokens import TokenCounter
@@ -135,6 +136,12 @@ def create_app(settings: Settings | None = None, redis_client=None,
         )
         poller = asyncio.create_task(state["inference"].poll_metrics(settings.metrics_poll_s, metrics))
         background = [poller, asyncio.create_task(gauge_loop())]
+        # DEF-16: the fallback list protects from the first request; the model's
+        # own list replaces it once llama-server answers /props and /tokenize.
+        state["reserved"] = ReservedTokens()
+        if settings.safety_mode != "off" and settings.reserved_tokens_mode == "model":
+            background.append(asyncio.create_task(
+                discover_loop(state["reserved"], http, settings.inference_url, log)))
         if renewer is not None:
             background.append(asyncio.create_task(renew_loop()))
         log(
@@ -145,6 +152,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
             system_prompt_mode=settings.system_prompt_mode,
             safety_holdback_chars=safety.holdback_chars,
             classifier_mode=settings.classifier_mode,
+            reserved_tokens_mode=settings.reserved_tokens_mode if settings.safety_mode != "off" else "off",
             enable_thinking=settings.enable_thinking,
             auth_mode=settings.auth_mode,
             key_store=settings.key_store,

@@ -1,0 +1,11 @@
+Collapse "before @ new rate" (professor profile = Phase 2 gateway code a05a646), 22:05:42-22:07:39Z.
+18 arrivals / 60 s (load-test/overrides/collapse-3x-local-fast.json, ~3x today's 0.10 req/s capacity), non-stream,
+max_tokens 200, public ALB 60 s idle. Speed check right before: 17.1 tok/s (speed_check.txt).
+Client (ALB): 10 x 200, 8 x 504 at ~60 s; p50 55.8 s, p99 60.5 s; 2xx p50 36.0 s, p99 55.8 s. 0 x 429 (no admission).
+Gateway: 17 x 200, 1 x 504 (its own 60 s read timeout); TTFT min/median/max 100 / 24,431 / 55,943 ms (queue wait in
+llama-server: requests do not get slower, they wait longer to start); longest request 83.0 s.
+Wasted work: 7 answers completed at the gateway AFTER their client had already received the ALB 504 (they ran
+104 s in total past the 60 s mark), and the gateway kept generating until 22:07:55Z, 16 s after the last client
+response. These runs held slots that queued requests were waiting for.
+Logs: no snapshot was taken into this folder before the next run; the window is in
+logs/professor-20261212T221545Z/ (gateway/alb JSON lines with ts 22:05:30-22:10:00Z). Numbers above come from there.

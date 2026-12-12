@@ -1,0 +1,11 @@
+# Phase 4 "before" gateway: the professor's core exactly as it ran for the
+# Phase 2 baseline (commit a05a646, services/gateway/main.py), no auth, no
+# admission control, no rate limits, no cancel on disconnect. Everything else
+# (inference, both ALBs, redis, dynamodb-local) is the normal local stack.
+# Used by: scripts/break_scenarios.py deploy|reset --local --profile professor
+# (extracts the old source to local/professor-gateway/ with git archive).
+# Own image name, so the current gateway image is not overwritten.
+services:
+  gateway:
+    image: inferno-gateway-professor
+    build: ./local/professor-gateway
