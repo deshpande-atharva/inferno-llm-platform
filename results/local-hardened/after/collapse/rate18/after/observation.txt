@@ -1,0 +1,11 @@
+Collapse "after @ new rate" (hardened profile), 2026-12-12 ~22:16-22:18Z. verify.txt: 22/22 checks OK
+(admission_limit 4, auth api_key, safety layered, ...). Speed check right before: 16.3 tok/s (speed_check.txt).
+18 arrivals / 60 s (collapse-3x-local-fast.json), non-stream, max_tokens 200, grader key, public ALB 60 s idle.
+Client (ALB): 8 x 200, 10 x 429, 0 x 504. 429s answered in 5-12 ms (Retry-After 20), all LimitType "overloaded"
+(admission control), 0 per-user limits (grader tier). 200s took 17.0-36.8 s (2xx p50 32.5 s, p99 34.6 s).
+Gateway: 8 x 200, 10 admission_rejected; TTFT p50 734 / p99 1,344 ms; RequestsQueued max 0, SlotsBusy max 4,
+InFlight max 4; 0 client disconnects (nobody left early, so nothing to cancel); 0 auth failures.
+Versus "before @ new rate" (professor, same rate, 17.1 tok/s): 10 x 200 + 8 x 504 at 60 s -> 8 x 200 + 10 x 429 in
+~10 ms; gateway TTFT median 24.4 s (max 55.9 s, queued in llama-server) -> p50 0.7 s with RequestsQueued 0; 7 answers finished for clients that were gone -> 0.
+Two fewer 200s: the professor core admitted everything, and 2 extra queued answers happened to finish inside 60 s;
+the hardened gateway rejects instead of betting on the queue. Every client got a fast, explicit answer.

@@ -1,0 +1,37 @@
+/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration
+/docker-entrypoint.sh: Looking for shell scripts in /docker-entrypoint.d/
+/docker-entrypoint.sh: Launching /docker-entrypoint.d/10-listen-on-ipv6-by-default.sh
+10-listen-on-ipv6-by-default.sh: info: Getting the checksum of /etc/nginx/conf.d/default.conf
+10-listen-on-ipv6-by-default.sh: info: Enabled listen on IPv6 in /etc/nginx/conf.d/default.conf
+/docker-entrypoint.sh: Sourcing /docker-entrypoint.d/15-local-resolvers.envsh
+/docker-entrypoint.sh: Launching /docker-entrypoint.d/20-envsubst-on-templates.sh
+20-envsubst-on-templates.sh: Running envsubst on /etc/nginx/templates/default.conf.template to /etc/nginx/conf.d/default.conf
+/docker-entrypoint.sh: Launching /docker-entrypoint.d/30-tune-worker-processes.sh
+/docker-entrypoint.sh: Configuration complete; ready for start up
+2026/12/12 22:59:58 [notice] 1#1: using the "epoll" event method
+2026/12/12 22:59:58 [notice] 1#1: nginx/1.27.5
+2026/12/12 22:59:58 [notice] 1#1: built by gcc 14.2.0 (Alpine 14.2.0) 
+2026/12/12 22:59:58 [notice] 1#1: OS: Linux 6.6.87.2-microsoft-standard-WSL2
+2026/12/12 22:59:58 [notice] 1#1: getrlimit(RLIMIT_NOFILE): 1048576:1048576
+2026/12/12 22:59:58 [notice] 1#1: start worker processes
+2026/12/12 22:59:58 [notice] 1#1: start worker process 36
+2026/12/12 22:59:58 [notice] 1#1: start worker process 37
+2026/12/12 22:59:58 [notice] 1#1: start worker process 38
+2026/12/12 22:59:58 [notice] 1#1: start worker process 39
+2026/12/12 22:59:58 [notice] 1#1: start worker process 40
+2026/12/12 22:59:58 [notice] 1#1: start worker process 41
+2026/12/12 22:59:58 [notice] 1#1: start worker process 42
+2026/12/12 22:59:58 [notice] 1#1: start worker process 43
+2026/12/12 23:00:04 [error] 37#37: *2 connect() failed (111: Connection refused) while connecting to upstream, client: 172.22.0.1, server: , request: "GET /health HTTP/1.1", upstream: "http://172.22.0.4:8000/health", host: "127.0.0.1:8080"
+{"component":"alb","alb":"public","ts":1797116522.156,"status":200,"request_time":12.202,"upstream_status":"200","upstream_response_time":"12.201","method":"POST","uri":"/v1/chat","bytes_sent":1725}
+{"component":"alb","alb":"public","ts":1797116531.058,"status":400,"request_time":0.009,"upstream_status":"400","upstream_response_time":"0.009","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116541.026,"status":400,"request_time":0.007,"upstream_status":"400","upstream_response_time":"0.006","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116551.039,"status":400,"request_time":0.010,"upstream_status":"400","upstream_response_time":"0.011","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116561.046,"status":400,"request_time":0.009,"upstream_status":"400","upstream_response_time":"0.009","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116561.423,"status":200,"request_time":11.480,"upstream_status":"200","upstream_response_time":"11.480","method":"POST","uri":"/v1/chat","bytes_sent":1456}
+{"component":"alb","alb":"public","ts":1797116571.052,"status":400,"request_time":0.005,"upstream_status":"400","upstream_response_time":"0.004","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116581.066,"status":400,"request_time":0.008,"upstream_status":"400","upstream_response_time":"0.007","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116600.364,"status":200,"request_time":10.421,"upstream_status":"200","upstream_response_time":"10.421","method":"POST","uri":"/v1/chat","bytes_sent":1471}
+{"component":"alb","alb":"public","ts":1797116641.351,"status":200,"request_time":11.409,"upstream_status":"200","upstream_response_time":"11.409","method":"POST","uri":"/v1/chat","bytes_sent":1477}
+{"component":"alb","alb":"public","ts":1797116681.192,"status":200,"request_time":11.250,"upstream_status":"200","upstream_response_time":"11.250","method":"POST","uri":"/v1/chat","bytes_sent":1564}
+{"component":"alb","alb":"public","ts":1797116720.818,"status":200,"request_time":10.874,"upstream_status":"200","upstream_response_time":"10.874","method":"POST","uri":"/v1/chat","bytes_sent":1509}

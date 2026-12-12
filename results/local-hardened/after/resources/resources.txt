@@ -1,0 +1,15 @@
+Resource and startup measurements, LOCAL, 2026-12-12 ~23:13Z, hardened profile, idle stack (no traffic).
+docker stats --no-stream:
+final-project-gateway-1 cpu=0.13% mem=67.5MiB / 1GiB
+final-project-alb-1 cpu=0.00% mem=7.293MiB / 7.619GiB
+final-project-internal-alb-1 cpu=0.00% mem=7.375MiB / 7.619GiB
+final-project-inference-1 cpu=3.57% mem=1.312GiB / 7.619GiB
+final-project-redis-1 cpu=0.36% mem=8.25MiB / 7.619GiB
+final-project-dynamodb-local-1 cpu=0.24% mem=163.2MiB / 7.619GiB
+Note: the inference limit shows 7.619GiB = all WSL2 memory: INFERENCE_MEMORY=8192 MiB is above what WSL2 has, so it does not bind locally.
+Model file: 1280835840 bytes (Qwen3.5-2B-Q4_K_M.gguf)
+Model load (inference container started 2026-12-12T23:06:41.20Z, llama-server log):
+  2026-12-12T23:06:41.421706450Z 0.00.028.100 I srv    load_model: loading model '/models/Qwen3.5-2B-Q4_K_M.gguf'
+  2026-12-12T23:06:42.893719944Z 0.01.500.008 I srv  server_run_i: model loaded
+  2026-12-12T23:06:42.893748524Z 0.01.500.137 I srv  server_on_li: listening on http://0.0.0.0:8080
+-> 1.5 s from 'loading model' to 'listening' (file in the host page cache, mmap; no S3 download locally).

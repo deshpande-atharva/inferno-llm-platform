@@ -1,0 +1,1 @@
+speed check 2026-12-12T23:00:20Z: llama-server direct, 200-token answer: 200 tokens at 17.7 tok/s decode, prompt 426 ms, total 11.7 s

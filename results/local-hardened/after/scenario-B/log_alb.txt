@@ -1,0 +1,12 @@
+{"component":"alb","alb":"public","ts":1797116522.156,"status":200,"request_time":12.202,"upstream_status":"200","upstream_response_time":"12.201","method":"POST","uri":"/v1/chat","bytes_sent":1725}
+{"component":"alb","alb":"public","ts":1797116531.058,"status":400,"request_time":0.009,"upstream_status":"400","upstream_response_time":"0.009","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116541.026,"status":400,"request_time":0.007,"upstream_status":"400","upstream_response_time":"0.006","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116551.039,"status":400,"request_time":0.010,"upstream_status":"400","upstream_response_time":"0.011","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116561.046,"status":400,"request_time":0.009,"upstream_status":"400","upstream_response_time":"0.009","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116561.423,"status":200,"request_time":11.480,"upstream_status":"200","upstream_response_time":"11.480","method":"POST","uri":"/v1/chat","bytes_sent":1456}
+{"component":"alb","alb":"public","ts":1797116571.052,"status":400,"request_time":0.005,"upstream_status":"400","upstream_response_time":"0.004","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116581.066,"status":400,"request_time":0.008,"upstream_status":"400","upstream_response_time":"0.007","method":"POST","uri":"/v1/chat","bytes_sent":347}
+{"component":"alb","alb":"public","ts":1797116600.364,"status":200,"request_time":10.421,"upstream_status":"200","upstream_response_time":"10.421","method":"POST","uri":"/v1/chat","bytes_sent":1471}
+{"component":"alb","alb":"public","ts":1797116641.351,"status":200,"request_time":11.409,"upstream_status":"200","upstream_response_time":"11.409","method":"POST","uri":"/v1/chat","bytes_sent":1477}
+{"component":"alb","alb":"public","ts":1797116681.192,"status":200,"request_time":11.250,"upstream_status":"200","upstream_response_time":"11.250","method":"POST","uri":"/v1/chat","bytes_sent":1564}
+{"component":"alb","alb":"public","ts":1797116720.818,"status":200,"request_time":10.874,"upstream_status":"200","upstream_response_time":"10.874","method":"POST","uri":"/v1/chat","bytes_sent":1509}

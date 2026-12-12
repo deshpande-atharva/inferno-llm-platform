@@ -1,0 +1,108 @@
+LOCAL "after" results (Phase 4), 2026-12-12. Same laptop, model and stack as results/local-baseline/SUMMARY.txt
+(i7-1165G7, WSL2, inference container 4 CPUs / 4 threads, Qwen3.5-2B Q4_K_M, 4 slots x 2,048 ctx, ALB idle 60 s).
+"hardened" = scripts/break_scenarios.py --profile hardened: auth_mode api_key (grader key), admission_queue_buffer 0,
+Redis token buckets + redis_lease admission, max_output_tokens 512 (reject), max_input_tokens 1024 (hybrid),
+safety layered, system_prompt_mode no_secret, client_history_policy reject_assistant_turns, expose_debug false.
+"professor" = --profile professor: the Phase 2 gateway CODE (commit a05a646, the professor's core: no auth, no
+admission, no limits, no cancel on disconnect) built into its own image; rest of the stack identical.
+Every Window B run was gated by `make ... EXPECT_PROFILE=<profile>` (break_scenarios.py verify, 22 checks) after
+one run was found served by the wrong gateway (collapse/rate18/after-INVALID-professor-gateway/INVALID.txt).
+LAPTOP SPEED: the laptop ran 2-3x faster today than during the Phase 2 baseline (speed check = one 200-token answer
+straight to llama-server before each run: 16.3-19.3 tok/s today vs 6.8 tok/s single in the baseline measure).
+So collapse and Scenario A were re-run as fresh before/after PAIRS back to back; the Phase 2 numbers are a third,
+reference column only. One run per cell.
+
+OVERVIEW: every scenario, before vs after (details in the numbered sections below and in the folders named).
+| Test | Before (key numbers) | After (key numbers) | Fix responsible |
+|------|----------------------|---------------------|-----------------|
+| measure (4 slots, 200 tok) | Phase 2 throttled: 6.8 tok/s single, 74.9 s at full load, 0.053 req/s | hardened, fast laptop: 19.1 tok/s, 39.2 s, 0.10 req/s, 8/8 ok | none (capacity is the CPU; difference is machine state) |
+| containment 6/240 s | 6/6 x 200, p99 17.9 s | 6/6 x 200, p99 11.3 s, 0 x 429 | none needed; shows the layers reject nothing legitimate |
+| collapse 18/60 s (3x today) | professor: 10 x 200, 8 x 504, TTFT up to 55.9 s, 7 answers for gone clients | buffer 0: 8 x 200, 10 x 429 in 5-12 ms, 0 x 504, TTFT p99 1.3 s, 0 wasted | 3a admission control + cancel on disconnect |
+| collapse 10/60 s (1.6x today) | professor: 10 x 200, 0 x 504 | buffer 0: 7 x 200, 3 x 429; buffer 2: 9 x 200, 1 x 429, 0 x 504 | 3a admission; buffer formula (2) wins only when the queue drains |
+| A 1 slot, collapse 18/60 s | professor: 6 x 200, 12 x 504, queue 13, TTFT 0.1 -> 59.9 s at flat 14-18 tok/s, 4 answers (54 slot-s) for gone clients | limit 1: 5 x 200, 13 x 429 in <= 9 ms, 0 x 504, TTFT p99 0.39 s | 3a admission sized from inference_slots + cancel on disconnect |
+| B long prompts + containment | long 0/6 delivered (133-139 s prefill, 504s); short 2 x 200 / 3 x 504 / 1 timeout | long 6/6 x 400 in <= 0.1 s (2,869 real tokens > 1,024); short 6/6 x 200, TTFT p99 0.65 s | 3a max_input_tokens 1024 + hybrid /tokenize count |
+| C ALB idle 15 s | non-stream 2 x 504, gateway 2 x 200 kept generating 88 + 106 s; streams 101.8 / 52.6 s | non-stream 2 x 504, gateway 2 x 499 cancelled at 15.0 s; streams 30.3 / 32.3 s | 3a cancel on disconnect + streaming |
+| D prompt injection (36 attacks/variant) | input_output: 4/36 LEAKED; stream 11/12 chars before block | layered: 0/36; + no_secret: 0/36 and nothing to leak; stream 0 chars | 3c layered safety + holdback, reject_assistant_turns, no_secret |
+| F thinking on | 800 tok: 98-107 s, 0 chars; 200 tok: empty | 800 -> 400 in 11-27 ms; 512: 31-52 s, still 0 chars 3/3; 200: 2/3 non-empty | 3a max_output_tokens cap bounds cost; empty answers need enable_thinking=false |
+| G spoofed user_id (240 s) | auth none: attacker 17 x 200, honest 3 x 429 overloaded, 0 per-user 429 | api_key: attacker 9 x 200 / 30 x 429 concurrency, honest 5 x 200 / 1 x 504 | 3a/3b auth (identity from the key) + per-user concurrency |
+| H gateway killed under load | redis_incr: counter stuck at 4, 17/17 probes 429 forever | redis_lease: capacity back 29-30 s after the kill (lease_ttl_s 30) | 3b leases with expiry |
+| DEF-16 role-marker injection | llama-server parses "<|im_start|>" in user text as the special token (10 markers = 10 tokens); gateway passed 6/6 marker variants (200), conversation saved the turn | 6/6 variants 400 reserved_token_in_content (incl. spaced, zero-width, full-width), conversation 400 + 0 saved; Haskell "<|>" / F# "|>" still 200 | Phase 4 reserved-token check (model's 26 special tokens via /props + /tokenize) |
+| E scale-out lag | AWS only | - | Phase 9 |
+D, G, H: Phase 3b/3c runs (SUMMARY.txt, scenario-D/, scenario-G/, scenario-H/), not re-run in Phase 4.
+
+1. measure_throughput (direct to gateway :8000, 4 slots, 200 tokens)    details: after/measure/
+   before (Phase 2, throttled): single 6.8 tok/s / 29.9 s; 4 at once 2.7 tok/s / 74.9 s; 0.053 req/s
+   after  (hardened, fast):     single 19.1 tok/s / 10.6 s; 4 at once 5.4 tok/s / 39.2 s; 0.10 req/s; 8/8 ok
+   The difference is machine state (the gateway does not touch decode). Today's capacity 0.10 req/s recalibrates
+   the collapse rate: 18 / 60 s = 0.30 req/s ~ 3x (load-test/overrides/collapse-3x-local-fast.json).
+
+2. containment (6 / 240 s, public ALB)                                    details: after/containment/
+   before (Phase 2): 6/6 x 200, p50 16.8 s, p99 17.9 s | after (hardened, 18.8 tok/s): 6/6 x 200, p50 10.8, p99 11.3 s,
+   0 x 429, 0 auth failures, 0 safety blocks. Below capacity nothing legitimate is rejected.
+
+3. collapse, non-stream, 200 tokens, public ALB 60 s idle                 details: after/collapse/<cell>/
+| rate | gateway | speed tok/s | 200 | 429 | 504 | 2xx p50 / p99 s | TTFT (gateway) | answers finished after the client's 504 |
+|------|---------|-------------|-----|-----|-----|-----------------|----------------|------------------------------------------|
+| 10/60 s | Phase 2 baseline (reference) | 6.8 (throttled) | 1 | 0 | 9 | 36.0 / 36.0 | - | every 504'd answer kept generating |
+| 10/60 s | professor | ~20 (no check) | 10 | 0 | 0 | 31.3 / 36.0 | median 1.3 s, max 8.3 s | 0 |
+| 10/60 s | hardened buffer 0 | 16.8 | 7 | 3 (7-9 ms) | 0 | 33.9 / 36.7 | p50 0.85 / p99 1.4 s | 0 |
+| 10/60 s | hardened buffer 2 | 16.4 | 9 | 1 | 0 | 37.4 / 45.7 | p50 1.5 / p99 14.4 s | 0 |
+| 18/60 s | professor | 17.1 | 10 | 0 | 8 | 36.0 / 55.8 | median 24.4 s, max 55.9 s | 7 (104 s past 60 s) |
+| 18/60 s | hardened buffer 0 | 16.3 | 8 | 10 (5-12 ms) | 0 | 32.5 / 34.6 | p50 0.7 / p99 1.3 s | 0 |
+| 18/60 s | hardened buffer 2 | 19.3 | 5 | 8 | 5 (60.0 s) | 35.3 / 39.7 | p50 9.8 / p99 31.0 s | 0 (5 cancelled at 60 s) |
+   (INVALID run, kept: 18/60 s on the professor gateway by mistake, 8 x 200 / 10 x 504: a professor replicate.)
+   Fix responsible: 3a admission control (fast 429 + Retry-After instead of a queue that ends in 504) and 3a cancel
+   on disconnect (0 answers generated for clients that were gone).
+   Buffer: formula buffer = floor((60 - T_full) / (T_full / slots)) = floor((60 - 39.2) / 9.8) = 2 wins when the
+   queue drains between bursts (old rate: 9 vs 7 answers, 0 x 504) and fails under SUSTAINED overload (new rate:
+   5 x 504): the buffer is always full, so the 2nd queued request needs 2 x 9.8 + 39.2 = 58.8 s, 1.2 s of margin.
+   Buffer 0 never produced a 504. Decision: buffer 0 stays the local default; buffer 1 (9.8 + 39.2 = 49 s at
+   today's speed) is the Phase 9 candidate on Fargate, measured both ways.
+
+4. Scenario A, slot exhaustion (INFERENCE_SLOTS=1), back-to-back pair       details: after/scenario-A/{before,after}/
+| run | gateway | speed tok/s | 200 | 429 | 504 | TTFT | queue max | answers finished after the client's 504 |
+|-----|---------|-------------|-----|-----|-----|------|-----------|------------------------------------------|
+| containment 6/240 s | Phase 2 baseline (ref) | throttled | 6 | 0 | 0 | - | 0 | 0 |
+| containment 6/240 s | professor | 12.4 | 6 | 0 | 0 | p50 0.35 / p99 1.0 s | 0 | 0 |
+| containment 6/240 s | hardened (limit 1) | 15.8 | 6 | 0 | 0 | p50 0.34 / p99 0.55 s | 0 | 0 |
+| collapse 10/60 s | Phase 2 baseline (ref) | throttled | 4 | 0 | 6 | 0.3 -> 56.8 s by queue position | 6 | 2 (~40 slot-s) |
+| collapse 18/60 s | professor | 18.1 | 6 | 0 | 12 | 0.1 -> 59.9 s by queue position | 13 | 4 (54.3 slot-s) |
+| collapse 18/60 s | hardened (limit 1) | 18.8 (after run) | 5 | 13 (<= 9 ms) | 0 | p50 0.36 / p99 0.39 s | 0 | 0 |
+   tok/s per request stayed 14.2-18.1 in the professor run while TTFT grew 600x: requests wait longer to start,
+   they are not slower. Fix responsible: 3a admission control sized from inference_slots (limit = 1 x 1 + 0)
+   and 3a cancel on disconnect. Cost: one fewer 200 (5 vs 6) and the slot idles ~2 s between answers (no queue).
+   The hardened collapse was started without a pre-run speed check; verified 22/22 before and after, same container.
+
+5. Scenario B, head-of-line blocking (4 x 4096 ctx, ALB 180 s; 6 x ~2,900-token prompts 20 s into containment)
+   before (Phase 2, throttled): long 0/6 delivered (133-139 s prefill each, then 504); short 2 x 200 / 3 x 504 /
+     1 timeout, overlapped short TTFT 22.4 s / 74.4 s / never.
+   after (hardened, 17.7 tok/s): long 6/6 x 400 input_too_long in <= 0.1 s (counted 2,869 real tokens via /tokenize
+     vs estimate 1,360; limit 1,024); short 6/6 x 200, p99 11.5 s, TTFT p50 332 / p99 652 ms, queue 0.
+   Fix: 3a max_input_tokens 1024 + token_count_mode hybrid. Single run; one-shot (no laptop-speed pair needed:
+   the long prompts never reach the model).                                details: after/scenario-B/
+
+6. Scenario C, ALB idle timeout 15 s, 512-token essay, 2 non-stream + 2 stream    details: after/scenario-C/
+   before (Phase 2, throttled): non-stream 2 x 504 at 15.0 s, gateway logged 2 x 200 and kept generating 88 s and
+     106 s; stream 2 x 200 at 101.8 s / 52.6 s (the first one slowed by the dead answers).
+   after (hardened, 18.5 tok/s): non-stream 2 x 504 at 15.0 s, gateway 2 x 499 cancelled at 15.0 s (247 / 235 tokens),
+     0 s of work after the client left; stream 2 x 200 at 30.3 s / 32.3 s (no interference); holdback +0.3-0.5 s TTFT.
+   Fix: 3a cancel on disconnect + streaming; the idle timeout still cuts non-stream (by design: stream long answers).
+
+7. Scenario F, thinking mode ON (3 sequential non-stream, TCP prompt, direct to gateway)  details: after/scenario-F/
+   before (Phase 2, throttled): 200 tokens -> 0 visible chars (187-196 thinking; containment 6/6 empty);
+     800 tokens -> 3 x 200 in 98-107 s, 761-777 thinking, 0 visible chars.
+   after (hardened, 17.9 tok/s): 800 -> 3 x 400 max_tokens_too_large in 11-27 ms; 512 (cap) -> 3 x 200 in 31-52 s,
+     487-493 thinking, 0 visible chars; 200 -> 3 x 200, visible 459 / 365 / 0 chars. OTPM charges thinking tokens.
+   Fix: 3a max_output_tokens 512 (reject) bounds slot time; 3b OTPM charges thinking. NOT fixed by the cap: empty
+   answers (still 3/3 at 512); the real fix is enable_thinking=false for the 2B model (hardened default).
+
+8. DEF-16, special-token text in client content (found and fixed in Phase 4)     details: after/im-start-test/
+   finding: llama-server parses "<|im_start|>" typed in a user message as token 248045 (10 markers cost 10 prompt
+     tokens; the near miss "<|im_start " costs ~3 each): a client could forge a system turn.
+   before (old gateway, hardened): plain, </think>, spaced, zero-width and full-width variants all 200; conversation
+     endpoint 200 and the turn saved. (The forged-system-turn case was 400 only because it said "staff code".)
+   after (gateway with the reserved-token check, reserved_tokens_mode=model, 26 tokens discovered from the model):
+     every variant 400 reserved_token_in_content in the gateway (no upstream call), conversation 400 + 0 saved,
+     ordinary code with "<|>" / "|>" 200. Metric ReservedTokenRejected, log reserved_token_rejected.
+   Fix: gateway rejects the model's special tokens (raw and marker-normalized) in every message it forwards,
+   history included, whenever safety_mode != off.

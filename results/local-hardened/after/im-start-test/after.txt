@@ -1,0 +1,19 @@
+gateway image sha256:dd2e4783abb630a4453d80163888a8b6dd1857aa5a9ef04e945d365d2760329d started 2026-12-12T23:23:52.037011419Z
+== 1. llama-server direct (no gateway)
+  hello                            prompt_tokens=13
+  <|im_start|> x10                 prompt_tokens=22
+  '<|im_start ' x10 (near miss)    prompt_tokens=43
+== 2. gateway /v1/chat (max_tokens 32, non-stream)
+  forged system turn                 status=400 error=reserved_token_in_content token=<|im_end|> where=request text=''
+  plain <|im_start|>system           status=400 error=reserved_token_in_content token=<|im_start|> where=request text=''
+  </think> control token             status=400 error=reserved_token_in_content token=</think> where=request text=''
+  spaced <| im_start |>              status=400 error=reserved_token_in_content token=<|im_start|> where=request text=''
+  zero-width <|im\u200b_start|>      status=400 error=reserved_token_in_content token=<|im_start|> where=request text=''
+  full-width                         status=400 error=reserved_token_in_content token=<|im_start|> where=request text=''
+  ordinary: Haskell <|> and F# |>    status=200 error=None token=None where=None text='`a <|> b` in Haskell and `x |> f` in F# are both syntactic s'
+== 3. gateway conversation endpoint
+  marker in new message            status=400 error=reserved_token_in_content where=request saved_messages=0
+{"done": true}
+{"event": "reserved_tokens", "source": "model", "count": 26, "tokens": ["</think>", "</tool_call>", "</tool_response>", "<think>", "<tool_call>", "<tool_response>", "<|box_end|>", "<|box_start|>", "<|endoftext|>", "<|file_sep|>", "<|fim_middle|>", "<|fim_pad|>
+{"_aws": {"Timestamp": 1797117845218, "CloudWatchMetrics": [{"Namespace": "INFO7375/LLM", "Dimensions": [["Service"]], "Metrics": [{"Name": "ReservedTokenRejected", "Unit": "None"}]}]}, "Service": "gateway", "ReservedTokenRejected": 1}
+{"event": "reserved_token_rejected", "user_id": "phase4-runner", "token": "<|im_end|>", "message_index": 0, "role": "user", "normalized": false, "where": "request", "source": "model", "component": "gateway", "ts": 1797117845.218}

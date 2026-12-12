@@ -1,0 +1,5 @@
+Scenario A "before", containment (professor profile = Phase 2 gateway code, INFERENCE_SLOTS=1), ~22:37-22:41Z.
+verify.txt: 6/6 OK (professor image, 1 llama-server slot). Speed check right before: 12.4 tok/s (16.6 s per answer).
+Artillery 6 / 240 s: 6/6 x 200, p50 10.8 s, p99 13.0 s. Gateway 6 x 200, TTFT p50 352 / p99 982 ms, 18.0 tok/s per
+request; SlotsBusy max 1, RequestsQueued max 0: each answer (~11 s) finished long before the next arrival (40 s).
+Phase 2 baseline A containment (throttled): 6/6 x 200, p50 14.9 s, queue 0. Same finding: below capacity 1 slot is fine.

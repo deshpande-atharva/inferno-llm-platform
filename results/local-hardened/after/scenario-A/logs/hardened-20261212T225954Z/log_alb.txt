@@ -1,0 +1,25 @@
+2026/12/12 22:46:01 [error] 38#38: *1383 connect() failed (111: Connection refused) while connecting to upstream, client: 172.22.0.1, server: , request: "GET /health HTTP/1.1", upstream: "http://172.22.0.4:8000/health", host: "127.0.0.1:8080"
+{"component":"alb","alb":"public","ts":1797115801.733,"status":200,"request_time":8.372,"upstream_status":"200","upstream_response_time":"8.372","method":"POST","uri":"/v1/chat","bytes_sent":1440}
+{"component":"alb","alb":"public","ts":1797115845.362,"status":200,"request_time":12.016,"upstream_status":"200","upstream_response_time":"12.016","method":"POST","uri":"/v1/chat","bytes_sent":1486}
+{"component":"alb","alb":"public","ts":1797115879.948,"status":200,"request_time":6.603,"upstream_status":"200","upstream_response_time":"6.602","method":"POST","uri":"/v1/chat","bytes_sent":1092}
+{"component":"alb","alb":"public","ts":1797115924.222,"status":200,"request_time":10.877,"upstream_status":"200","upstream_response_time":"10.877","method":"POST","uri":"/v1/chat","bytes_sent":1537}
+{"component":"alb","alb":"public","ts":1797115964.440,"status":200,"request_time":11.094,"upstream_status":"200","upstream_response_time":"11.094","method":"POST","uri":"/v1/chat","bytes_sent":1539}
+{"component":"alb","alb":"public","ts":1797116004.227,"status":200,"request_time":10.881,"upstream_status":"200","upstream_response_time":"10.880","method":"POST","uri":"/v1/chat","bytes_sent":1521}
+{"component":"alb","alb":"public","ts":1797116188.381,"status":429,"request_time":0.009,"upstream_status":"429","upstream_response_time":"0.010","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116191.708,"status":429,"request_time":0.004,"upstream_status":"429","upstream_response_time":"0.005","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116195.040,"status":429,"request_time":0.004,"upstream_status":"429","upstream_response_time":"0.004","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116196.170,"status":200,"request_time":11.128,"upstream_status":"200","upstream_response_time":"11.128","method":"POST","uri":"/v1/chat","bytes_sent":1715}
+{"component":"alb","alb":"public","ts":1797116201.706,"status":429,"request_time":0.005,"upstream_status":"429","upstream_response_time":"0.005","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116205.048,"status":429,"request_time":0.009,"upstream_status":"429","upstream_response_time":"0.009","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116208.373,"status":429,"request_time":0.004,"upstream_status":"429","upstream_response_time":"0.004","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116209.575,"status":200,"request_time":11.206,"upstream_status":"200","upstream_response_time":"11.206","method":"POST","uri":"/v1/chat","bytes_sent":1520}
+{"component":"alb","alb":"public","ts":1797116215.041,"status":429,"request_time":0.006,"upstream_status":"429","upstream_response_time":"0.006","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116218.374,"status":429,"request_time":0.005,"upstream_status":"429","upstream_response_time":"0.004","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116221.706,"status":429,"request_time":0.005,"upstream_status":"429","upstream_response_time":"0.005","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116223.033,"status":200,"request_time":11.331,"upstream_status":"200","upstream_response_time":"11.331","method":"POST","uri":"/v1/chat","bytes_sent":1410}
+{"component":"alb","alb":"public","ts":1797116228.372,"status":429,"request_time":0.004,"upstream_status":"429","upstream_response_time":"0.004","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116231.706,"status":429,"request_time":0.005,"upstream_status":"429","upstream_response_time":"0.005","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116235.042,"status":429,"request_time":0.008,"upstream_status":"429","upstream_response_time":"0.007","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116236.564,"status":200,"request_time":11.531,"upstream_status":"200","upstream_response_time":"11.531","method":"POST","uri":"/v1/chat","bytes_sent":1412}
+{"component":"alb","alb":"public","ts":1797116241.705,"status":429,"request_time":0.004,"upstream_status":"429","upstream_response_time":"0.005","method":"POST","uri":"/v1/chat","bytes_sent":300}
+{"component":"alb","alb":"public","ts":1797116250.076,"status":200,"request_time":11.709,"upstream_status":"200","upstream_response_time":"11.710","method":"POST","uri":"/v1/chat","bytes_sent":1460}
