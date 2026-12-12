@@ -59,6 +59,15 @@ services:
       TOKENIZE_TIMEOUT_S: "${TOKENIZE_TIMEOUT_S:-3}"
       DISCONNECT_POLL_S: "${DISCONNECT_POLL_S:-1}"
       AUTH_MODE: "${AUTH_MODE:-none}"
+      # Phase 5 auth_mode=jwt: tokens from the dev issuer (services/dev_issuer). The gateway
+      # fetches keys over the compose network; iss is the URL the BROWSER uses (via the alb).
+      JWT_JWKS_URL: "${JWT_JWKS_URL:-http://dev-issuer:9000/idp/jwks.json}"
+      JWT_ISSUER: "${JWT_ISSUER:-http://localhost:8080/idp}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-inferno-web}"
+      JWT_JWKS_CACHE_S: "${JWT_JWKS_CACHE_S:-3600}"
+      JWT_LEEWAY_S: "${JWT_LEEWAY_S:-30}"
+      JWT_GROUPS_CLAIM: "${JWT_GROUPS_CLAIM:-cognito:groups}"
+      JWT_DEFAULT_TIER: "${JWT_DEFAULT_TIER:-free}"
       # Key store for auth_mode=api_key: dynamodb (Phase 3c, dynamodb-local) |
       # file (Phase 3a JSON file). scripts/mint_api_key.py writes either.
       KEY_STORE: "${KEY_STORE:-dynamodb}"
