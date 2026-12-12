@@ -57,6 +57,20 @@ DEFAULTS = {
     "inference_read_timeout_s": "60", # SPEC: max silence between upstream chunks
     "safety_mode": "off",             # SPEC: off | input | input_output
     "enable_thinking": "false",       # SPEC: Qwen3.5 thinking mode (Break bonus)
+    "expose_debug": "false",          # SPEC: /debug/* on the public ALB; true = admin key required
+    # Gateway admission and request limits (Phase 3a)
+    "max_output_tokens": "512",       # SPEC: per-request output budget
+    "max_tokens_policy": "reject",    # SPEC: reject (400) | clamp
+    "max_input_tokens": "1024",       # SPEC: input-length cap in REAL tokens (Scenario B)
+    "token_count_mode": "hybrid",     # SPEC: estimate | tokenize | hybrid
+    "tokenize_threshold_ratio": "0.4",      # SPEC: hybrid asks /tokenize when estimate >= ratio x cap
+    "tokenize_fallback_multiplier": "2.5",  # SPEC: /tokenize failed -> estimate x this
+    "tokenize_timeout_s": "3",        # SPEC: /tokenize call timeout
+    "admission_queue_buffer": "2",    # SPEC: in-flight limit = slots x inference_count + this
+    "admission_retry_after_s": "20",  # SPEC: Retry-After on 429 overloaded
+    "disconnect_poll_s": "1",         # SPEC: non-stream client-disconnect check interval
+    # Auth (Phase 3a; jwt in Phase 5, DynamoDB key store in Phase 3c)
+    "auth_mode": "none",              # SPEC: none | api_key
     # Network / lifecycle
     "alb_idle_timeout_s": "60",       # SPEC: applies to BOTH ALBs
     "health_grace_s": "240",          # SPEC: seconds before ECS trusts health checks
@@ -232,7 +246,23 @@ class LlmServingStack(Stack):
                 "SAFETY_MODE": ctx("safety_mode"),
                 "ENABLE_THINKING": ctx("enable_thinking"),
                 "METRIC_NAMESPACE": METRIC_NAMESPACE,
-                "EXPOSE_DEBUG": "true",
+                "EXPOSE_DEBUG": ctx("expose_debug"),
+                # Admission control sizes itself from the inference tier.
+                "INFERENCE_SLOTS": ctx("inference_slots"),
+                "INFERENCE_COUNT": ctx("inference_count"),
+                "ADMISSION_QUEUE_BUFFER": ctx("admission_queue_buffer"),
+                "ADMISSION_RETRY_AFTER_S": ctx("admission_retry_after_s"),
+                "MAX_OUTPUT_TOKENS": ctx("max_output_tokens"),
+                "MAX_TOKENS_POLICY": ctx("max_tokens_policy"),
+                "MAX_INPUT_TOKENS": ctx("max_input_tokens"),
+                "TOKEN_COUNT_MODE": ctx("token_count_mode"),
+                "TOKENIZE_THRESHOLD_RATIO": ctx("tokenize_threshold_ratio"),
+                "TOKENIZE_FALLBACK_MULTIPLIER": ctx("tokenize_fallback_multiplier"),
+                "TOKENIZE_TIMEOUT_S": ctx("tokenize_timeout_s"),
+                "DISCONNECT_POLL_S": ctx("disconnect_poll_s"),
+                # api_key mode: the in-memory KeyStore has no file on Fargate, so
+                # every request gets 401 until the DynamoDB KeyStore (Phase 3c).
+                "AUTH_MODE": ctx("auth_mode"),
             },
             port_mappings=[ecs.PortMapping(container_port=8000)],
             logging=ecs.LogDrivers.aws_logs(stream_prefix="gateway", log_group=log_group("Gateway")),
@@ -323,12 +353,34 @@ class LlmServingStack(Stack):
                 width=12,
             ),
             cw.GraphWidget(
-                title="Rejections and errors",
+                title="Errors (5xx at the edge vs the gateway)",
                 left=[
                     llm_metric("SafetyBlocks", "Sum", "safety blocks"),
                     llm_metric("UpstreamErrors", "Sum", "upstream errors"),
                     alb_metric(public_alb, "HTTPCode_ELB_504_Count", "Sum", "public ALB 504"),
                     alb_metric(public_alb, "HTTPCode_ELB_502_Count", "Sum", "public ALB 502"),
+                ],
+                width=12,
+            ),
+        )
+        # Phase 3a: what the gateway refused, and why. Fast 429s here should
+        # replace the slow ALB 504s above when the system is over capacity.
+        dashboard.add_widgets(
+            cw.GraphWidget(
+                title="Gateway rejections (429 / 400 / 401)",
+                left=[
+                    llm_metric("AdmissionRejected", "Sum", "429 overloaded (admission)"),
+                    llm_metric("MaxTokensRejected", "Sum", "400 max_tokens too large"),
+                    llm_metric("InputTooLong", "Sum", "400 input too long"),
+                    llm_metric("AuthFailures", "Sum", "401/403 auth failures"),
+                ],
+                width=12,
+            ),
+            cw.GraphWidget(
+                title="Abandoned work and token counting",
+                left=[
+                    llm_metric("ClientDisconnects", "Sum", "client disconnects (upstream cancelled)"),
+                    llm_metric("TokenizeFallbacks", "Sum", "/tokenize failed (estimate x 2.5 used)"),
                 ],
                 width=12,
             ),

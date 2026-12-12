@@ -21,6 +21,7 @@
 # Run (LOCAL): make load-containment
 #   or: artillery run --target http://127.0.0.1:8080 load-test/load-test-containment.yml
 # Run (AWS):   artillery run --target http://$ALB_DNS load-test/load-test-containment.yml
+# Auth: sends Authorization: Bearer $API_KEY (see the post step below).
 config:
   target: "http://localhost:8000"
   http:
@@ -40,6 +41,11 @@ scenarios:
     flow:
       - post:
           url: "/v1/chat"
+          # auth_mode=api_key: export API_KEY=<key from scripts/mint_api_key.py>.
+          # With API_KEY unset Artillery sends "Bearer undefined": ignored when
+          # auth_mode=none (the CDK default), 401 when auth_mode=api_key.
+          headers:
+            Authorization: "Bearer {{ $processEnvironment.API_KEY }}"
           json:
             messages:
               - role: "user"

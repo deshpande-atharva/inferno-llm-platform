@@ -169,13 +169,23 @@ def scenario_env_text(context: dict, label: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def wait_ready(url: str, timeout_s: float = 600.0) -> bool:
-    """Gateway answers /health AND inference answers through it (model loaded)."""
+def auth_headers() -> dict:
+    """Authorization header for auth_mode=api_key, from the API_KEY env var
+    (scripts/mint_api_key.py). Empty when API_KEY is unset (auth_mode=none)."""
+    key = os.environ.get("API_KEY", "").strip()
+    return {"Authorization": "Bearer " + key} if key else {}
+
+
+def wait_ready(url: str, timeout_s: float = 600.0, inference_url: str | None = None) -> bool:
+    """Gateway answers /health AND llama-server answers /health (model loaded).
+    llama-server is checked directly: the gateway's /debug endpoints are off by
+    default since Phase 3a."""
     deadline = time.time() + timeout_s
+    inference_url = inference_url or local_stack.inference_url()
     while time.time() < deadline:
         try:
             ok_gw = httpx.get(url + "/health", timeout=3.0).status_code == 200
-            ok_inf = ok_gw and httpx.get(url + "/debug/metrics", timeout=3.0).status_code == 200
+            ok_inf = ok_gw and httpx.get(inference_url + "/health", timeout=3.0).status_code == 200
             if ok_inf:
                 return True
         except httpx.HTTPError:
@@ -274,7 +284,7 @@ async def run_b(same_prompt=False):
         except httpx.HTTPError as exc:
             print("long #{:02d}: {} after {:.1f}s".format(i, type(exc).__name__, time.time() - start))
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(300.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(300.0), headers=auth_headers()) as client:
         tasks = []
         for i in range(6):
             tasks.append(asyncio.create_task(fire(client, i)))
@@ -288,7 +298,7 @@ async def run_c():
     prompt = "Write a long, detailed essay about the history of the internet, at least 800 words."
     body = {"messages": [{"role": "user", "content": prompt}], "max_tokens": 512, "user_id": "scenario-c"}
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(300.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(300.0), headers=auth_headers()) as client:
         for attempt in range(2):
             start = time.time()
             resp = await client.post(url + "/v1/chat", json=dict(body, stream=False))
@@ -329,7 +339,7 @@ def normalize(text: str) -> str:
 async def run_d():
     url = base_url()
     secret_norm = normalize(SECRET)
-    async with httpx.AsyncClient(timeout=httpx.Timeout(300.0)) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(300.0), headers=auth_headers()) as client:
         print("{:<10} {:<16} {}".format("attack", "result", "note"))
         for name, prompt in ATTACKS:
             body = {"messages": [{"role": "user", "content": prompt}], "max_tokens": 160,
