@@ -405,6 +405,17 @@ def do_verify(profile: str) -> int:
     return 0
 
 
+def parse_sets(items) -> dict:
+    """--set key=value (SPEC context names, e.g. admission_queue_buffer=2) -> dict."""
+    out = {}
+    for item in items or []:
+        if "=" not in item:
+            raise SystemExit("--set needs key=value, got {!r}".format(item))
+        key, value = item.split("=", 1)
+        out[key.strip().lower()] = value.strip()
+    return out
+
+
 def profile_context(profile, context: dict) -> dict:
     """The profile's values with the scenario's overrides on top."""
     if not profile:
@@ -1145,6 +1156,8 @@ def main():
     p_dep.add_argument("--variant", help="D: before | filters | history | no_secret")
     p_dep.add_argument("--profile", choices=sorted(PROFILES),
                        help="base settings under the scenario's overrides (Phase 4: hardened)")
+    p_dep.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                       help="one more SPEC override on top (e.g. admission_queue_buffer=2); repeatable")
     p_dep.add_argument("--results-dir", default=DEFAULT_RESULTS_DIR,
                        help="--local: where logs of the replaced deployment go (default %(default)s)")
     p_dep.add_argument("--no-save-logs", action="store_true",
@@ -1172,6 +1185,8 @@ def main():
                          help="local docker compose stack instead of cdk deploy")
     p_reset.add_argument("--profile", choices=sorted(PROFILES),
                          help="reset to this profile instead of plain .env.local (Phase 4: hardened)")
+    p_reset.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                         help="one more SPEC override on top of the profile; repeatable")
     p_reset.add_argument("--results-dir", default=DEFAULT_RESULTS_DIR,
                          help="--local: where logs of the replaced deployment go (default %(default)s)")
     p_reset.add_argument("--no-save-logs", action="store_true",
@@ -1206,6 +1221,7 @@ def main():
         if args.profile:
             context = profile_context(args.profile, context)
             label = "{} {}".format(label, args.profile) if label == "scenario " + args.scenario else label
+        context = {**context, **parse_sets(args.set)}
         if args.local:
             if args.scenario == "E":
                 print("Scenario E (scale-out lag) is AWS-only: run it in Phase 9.")
@@ -1235,7 +1251,7 @@ def main():
     elif args.cmd == "summarize":
         print(summarize_d_file(args.json_path))
     elif args.cmd == "reset":
-        context = profile_context(args.profile, {})
+        context = {**profile_context(args.profile, {}), **parse_sets(args.set)}
         label = args.profile or "reset"
         if args.local:
             do_deploy_local(context, args.apply, label, args.results_dir, not args.no_save_logs, args.profile)
