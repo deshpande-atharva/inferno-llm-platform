@@ -410,13 +410,18 @@ class OutputMeter:
         self.pending = 0
         self.exhausted = False
         self.balance = math.inf
+        self.calls = 0
+        self.seconds = 0.0  # time spent charging (the Redis round trips)
 
     async def add(self, tokens: int = 1) -> bool:
         self.pending += tokens
         if self.pending < self.every_n:
             return True
         batch, self.pending = self.pending, 0
+        start = time.perf_counter()
         self.balance = await self.limiter.charge_output(self.user_id, self.limits, batch)
+        self.seconds += time.perf_counter() - start
+        self.calls += 1
         self.charged += batch
         if self.balance <= 0:
             self.exhausted = True
