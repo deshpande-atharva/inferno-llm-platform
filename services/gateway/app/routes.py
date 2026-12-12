@@ -292,6 +292,22 @@ def create_app(settings: Settings | None = None, redis_client=None,
                            "detail": RATE_LIMIT_DETAILS.get(decision.limit or "", ""),
                            "tier": identity.tier, "retry_after_s": decision.retry_after_s}, headers)
 
+    def log_redis_timing(identity: Identity, timing: dict[str, float], meter: OutputMeter | None) -> None:
+        """What the shared state costs one request (Redis round trips when the
+        backends are redis). before_first_token = check + admission: added to
+        TTFT. stream: charges inline with the tokens. settle + release run
+        after the answer (non-stream: before the response is sent)."""
+        ms = {k: round(v * 1000, 3) for k, v in timing.items()}
+        stream_ms = round(meter.seconds * 1000, 3) if meter is not None else 0.0
+        log(event="redis_timing", user_id=identity.user_id,
+            backend=settings.rate_limit_backend if rate_limiter.enabled else "off",
+            admission_counter=settings.admission_counter,
+            check_ms=ms.get("check"), admission_ms=ms.get("admission"),
+            stream_ms=stream_ms, stream_calls=meter.calls if meter is not None else 0,
+            settle_ms=ms.get("settle"), release_ms=ms.get("release"),
+            before_first_token_ms=round(ms.get("check", 0) + ms.get("admission", 0), 3),
+            total_ms=round(sum(ms.values()) + stream_ms, 3))
+
     async def settle_usage(identity: Identity, decision: Decision, meter: OutputMeter | None,
                            input_charge: int, stats: dict) -> None:
         """Reconcile the up-front estimate and the streamed charges with
@@ -434,14 +450,19 @@ def create_app(settings: Settings | None = None, redis_client=None,
         #    client's messages plus our system prompt; settled at the end.
         limits = limits_for(identity)
         input_charge = count.tokens + await system_prompt_tokens() if rate_limiter.enabled else 0
+        timing: dict[str, float] = {}
+        t0 = time.perf_counter()
         decision = await rate_limiter.check(identity.user_id, limits, input_charge)
+        timing["check"] = time.perf_counter() - t0
         if not decision.allowed:
             return rate_limited(identity, decision)
         if rate_limiter.enabled and not decision.degraded:
             metrics.emit_dims({"Direction": "input"}, TokensCharged=input_charge)
 
         # 6. Global admission.
+        t0 = time.perf_counter()
         lease = await admission.try_acquire()
+        timing["admission"] = time.perf_counter() - t0
         if lease is None:
             # Not the user's fault: refund the input charge, free the user's lease.
             with anyio.CancelScope(shield=True):
@@ -469,10 +490,14 @@ def create_app(settings: Settings | None = None, redis_client=None,
 
         async def finish_request() -> None:
             """Every exit path, exactly once, shielded by the callers."""
+            t0 = time.perf_counter()
             try:
                 await settle_usage(identity, decision, meter, input_charge, stats)
             finally:
+                t1 = time.perf_counter()
                 await admission.release(lease)
+                timing["settle"], timing["release"] = t1 - t0, time.perf_counter() - t1
+                log_redis_timing(identity, timing, meter)
 
         if req.stream:
             return ManagedStreamingResponse(

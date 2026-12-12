@@ -291,3 +291,20 @@ async def test_redis_app_fail_modes(upstream, tokenize, mode, status):
         assert resp.json()["limit"] == "unavailable"
     else:
         assert not any(k.startswith("x-ratelimit") for k in resp.headers)
+
+
+async def test_redis_timing_logged_per_request(upstream, tokenize, capsys):
+    """Phase 3b overhead measurement: every admitted request logs its Redis time."""
+    redis = fakeredis.FakeAsyncRedis(decode_responses=True)
+    pieces = ["t{} ".format(i) for i in range(20)]
+    upstream.post(CHAT_URL).mock(return_value=text_stream(*pieces, usage_tokens=20))
+    async with running(redis_app(redis)) as client:
+        await client.post("/v1/chat", json=dict(BODY, stream=True))
+    t = log_events(capsys.readouterr().out, "redis_timing")
+    assert len(t) == 1
+    t = t[0]
+    assert t["backend"] == "redis" and t["admission_counter"] == "redis_lease"
+    assert t["stream_calls"] == 1  # 20 tokens, charged every 16
+    for k in ("check_ms", "admission_ms", "settle_ms", "release_ms", "before_first_token_ms", "total_ms"):
+        assert t[k] >= 0
+    assert t["total_ms"] >= t["before_first_token_ms"]
