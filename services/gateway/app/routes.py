@@ -100,7 +100,9 @@ def create_app(settings: Settings | None = None, redis_client=None,
     DYNAMODB_ENDPOINT_URL when key_store=dynamodb."""
     settings = settings or Settings.from_env()
     metrics = Metrics(settings.metric_namespace, settings.emit_metrics)
-    safety = make_safety_filter(settings.safety_mode, settings.safety_secret)
+    safety = make_safety_filter(settings.safety_mode, settings.safety_secret, settings.safety_holdback_chars,
+                                settings.safety_min_partial_chars, settings.classifier_mode,
+                                settings.classifier_threshold)
     owns_redis = settings.needs_redis and redis_client is None
     redis = make_redis(settings.redis_url, settings.redis_timeout_ms) if owns_redis else redis_client
     redis_health = RedisHealth(settings.redis_retry_s, metrics)
@@ -140,6 +142,9 @@ def create_app(settings: Settings | None = None, redis_client=None,
             inference_url=settings.inference_url,
             read_timeout_s=settings.inference_read_timeout_s,
             safety_mode=settings.safety_mode,
+            system_prompt_mode=settings.system_prompt_mode,
+            safety_holdback_chars=safety.holdback_chars,
+            classifier_mode=settings.classifier_mode,
             enable_thinking=settings.enable_thinking,
             auth_mode=settings.auth_mode,
             key_store=settings.key_store,
@@ -289,6 +294,10 @@ def create_app(settings: Settings | None = None, redis_client=None,
         return {
             "inference_read_timeout_s": settings.inference_read_timeout_s,
             "safety_mode": settings.safety_mode,
+            "system_prompt_mode": settings.system_prompt_mode,
+            "safety_holdback_chars": safety.holdback_chars,
+            "safety_min_partial_chars": settings.safety_min_partial_chars,
+            "classifier_mode": settings.classifier_mode,
             "enable_thinking": settings.enable_thinking,
             "auth_mode": settings.auth_mode,
             "key_store": settings.key_store,
