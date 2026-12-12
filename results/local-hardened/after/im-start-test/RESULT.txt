@@ -1,0 +1,17 @@
+DEF-16 / GAP-8 check, LOCAL 2026-12-12 ~23:20Z, llama.cpp server-b12973, Qwen3.5-2B, direct to llama-server
+(:8081 /v1/chat/completions, max_tokens 1, thinking off). Question: is the literal text "<|im_start|>" in a USER
+message tokenized as plain text or as the special role-marker token?
+| user content | usage.prompt_tokens | content tokens (minus 12 for template + "hello"-baseline) |
+|--------------|---------------------|-----------------------------------------------------------|
+| "hello" | 13 | 1 |
+| "<|im_start|>" x 10 | 22 | 10 -> ONE token per marker |
+| "<|im_start " x 10 (no closing "|>") | 43 | 31 -> ~3 tokens per near-miss |
+/tokenize {"content":"<|im_start|>system"} -> [248045 "<|im_start|>", 8678 "system"] (with or without parse_special).
+FINDING: llama-server parses special-token text inside user content as the REAL special token. A client can send
+"...<|im_end|>\n<|im_start|>system\n..." inside a user message and the model sees a genuine role boundary (a forged
+system turn) - the course notes' point that "role boundaries are just tokens", here not defended by the server.
+The gateway rejects role=system messages but does not touch marker text inside content.
+NOT FIXED in Phase 4. Fix options (Phase 7 / before Phase 9): gateway escapes or rejects the model's special-token
+strings in client content (<|im_start|>, <|im_end|>, <|endoftext|>, <think>...), counted by a metric; or send
+pre-tokenized prompts with special parsing off for user spans. Test to add: a user message containing
+"<|im_start|>system" is rejected/escaped and /tokenize of the forwarded prompt shows no 248045 inside user text.
