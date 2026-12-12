@@ -416,3 +416,41 @@ async def test_conversations_with_dynamodb(dynamo_table, keys_file, upstream, to
         got = (await client.get("/v1/conversations/" + cid, headers=auth(ALICE))).json()
     assert resp.status_code == 200
     assert [m["role"] for m in got["messages"]] == ["user", "assistant"]
+
+
+async def test_dynamo_delete_removes_more_than_one_batch(dynamo_table):
+    """BatchWriteItem takes 25 items at a time: 30 messages need two batches."""
+    from app.conversations import DynamoConversationRepository
+    from app.ids import new_ulid
+
+    repo = DynamoConversationRepository(dynamo_table, ttl_days=0)
+    conv = await repo.create("alice")
+    await repo.append_turn("alice", conv.id, [msg(new_ulid(), "user", "m{}".format(i)) for i in range(30)])
+    assert len(await repo.messages(conv.id)) == 30
+    assert await repo.delete("alice", conv.id)
+    assert await dynamo_table.query("CONV#" + conv.id, "MSG#") == []
+
+
+async def test_turn_that_loses_its_lock_is_counted(keys_file, upstream, tokenize, capsys):
+    """If the lock is taken over mid-turn (it expired, e.g. the store was
+    unreachable for a TTL), renewal fails: logged and counted, not silent."""
+    slow = SlowUpstream(first=1)
+    upstream.post(CHAT_URL).mock(return_value=httpx.Response(200, stream=slow))
+    app = conv_app(keys_file, CONVERSATION_TURN_TTL_S="0.3", CONVERSATION_TURN_RENEW_S="0.1")
+    async with running(app) as client:
+        cid = await new_conv(client)
+        repo = app.state.conversations
+        disconnect = anyio.Event()
+        with anyio.fail_after(5):
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(lambda: call_asgi(app, {"content": "long", "stream": True}, disconnect,
+                                                headers=auth(ALICE), path="/v1/conversations/{}/messages".format(cid)))
+                await anyio.sleep(0.2)
+                c = repo._convs[("alice", cid)]
+                c.lock_id, c.lock_until = "someone-else", c.lock_until  # taken over
+                await anyio.sleep(0.3)
+                disconnect.set()
+        assert repo._convs[("alice", cid)].lock_id == "someone-else"  # our release did not remove theirs
+    out = capsys.readouterr().out
+    assert metric_sum(out, "ConversationTurnLockLost") == 1
+    assert log_events(out, "conversation_turn_lock_lost")[0]["conversation_id"] == cid
