@@ -122,3 +122,50 @@ def log_events(output: str, event: str) -> list[dict]:
 
 def metric_sum(output: str, name: str) -> float:
     return sum(float(d[name]) for d in emf_lines(output) if name in d)
+
+
+async def call_asgi(app, body: dict, disconnect: anyio.Event, headers: dict | None = None, on_send=None) -> list[dict]:
+    """POST /v1/chat straight into the ASGI app, the way uvicorn does (ASGI spec
+    2.3), with a client that disconnects when `disconnect` is set. httpx's
+    ASGITransport cannot simulate a client going away mid-response.
+    Returns the ASGI messages the app sent."""
+    raw = json.dumps(body).encode()
+    hdrs = [(b"content-type", b"application/json")]
+    for k, v in (headers or {}).items():
+        hdrs.append((k.lower().encode(), v.encode()))
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/v1/chat",
+        "raw_path": b"/v1/chat",
+        "query_string": b"",
+        "root_path": "",
+        "headers": hdrs,
+        "client": ("127.0.0.1", 50000),
+        "server": ("gateway.test", 80),
+        "state": {},
+    }
+    body_sent = False
+    sent: list[dict] = []
+
+    async def receive():
+        nonlocal body_sent
+        if not body_sent:
+            body_sent = True
+            return {"type": "http.request", "body": raw, "more_body": False}
+        # Like uvicorn: once the client is gone, answer without awaiting (Starlette's
+        # is_disconnected() polls receive() inside an already-cancelled scope).
+        if not disconnect.is_set():
+            await disconnect.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+        if on_send is not None:
+            on_send(message)
+
+    await app(scope, receive, send)
+    return sent
