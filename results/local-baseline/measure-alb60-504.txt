@@ -1,0 +1,11 @@
+Target: http://127.0.0.1:8080  slots: 4  max_tokens: 200
+
+Warming up (first request may include model page-in)...
+Phase 1 - one request at a time:
+  requests ok / failed      : 3 / 0
+  output tokens (median)    : 200
+  TTFT ms (median)          : 336
+  tokens/s per request (med): 7.1
+  seconds per request (med) : 28.3
+
+Phase 2 - 4 requests at once (all slots busy): all 4 requests failed: [504, 504, 504, 504]

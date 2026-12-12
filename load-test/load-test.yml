@@ -1,15 +1,31 @@
 # COLLAPSE test. Arrival rate chosen to EXCEED inference capacity.
 #
-# Measured on Fargate (4 vCPU, 4 slots, Qwen3.5-2B Q4_K_M, 200-token answers):
-#   max sustainable rate = 4 slots / 25.8 s = 0.155 requests/s
+# Rates are calibrated LOCAL (Phase 2): Windows/WSL2 laptop, i7-1165G7,
+# inference container 4 CPUs, 4 slots, Qwen3.5-2B Q4_K_M, 200-token answers
+# (results/local-baseline/measure.txt, a throttled, conservative run):
+#   LOCAL full load: 74.9 s per request, aggregate 10.7 tokens/s
+#   LOCAL max sustainable rate = 4 slots / 74.9 s = 0.053 requests/s
 #
-# 30 arrivals over 60 s = 0.5 requests/s, about 3x capacity.
-# Little's Law: 0.5/s x 25.8 s = about 13 slots needed, only 4 exist.
-# In 60 s the server completes about 9 requests; about 21 are left queued
-# when Artillery stops sending, and the backlog takes about 2-3 minutes to
-# drain. Wait until /debug/slots shows all slots idle before the next run.
+# 10 arrivals over 60 s = 0.167 requests/s, about 3.1x LOCAL capacity.
+# Little's Law: 0.167/s x 74.9 s = about 12.5 slots needed, only 4 exist.
+# In 60 s the server completes about 3 requests (4 x 60 / 74.9); about 7 are
+# left queued when Artillery stops sending, and the whole batch takes about
+# 10 x 74.9 / 4 = 190 s of slot time, so the backlog drains about 2-3 minutes
+# after the test ends. Wait until /debug/slots shows all slots idle (or
+# make dash shows SlotsBusy 0) before the next run.
 #
-# Run: artillery run --target http://$ALB_DNS load-test/load-test.yml
+# Through the local ALB (60 s idle timeout) expect mostly 504s: even a request
+# that gets a slot at once takes about 75 s at full load, and non-streaming
+# responses send no bytes until they finish. The model still generates every
+# answer (Scenario C behavior), which is what makes the drain long.
+#
+# AWS reference (lecture 2, Fargate 4 vCPU): max sustainable 0.10-0.155
+# requests/s; 30 arrivals over 60 s (0.5/s) was about 3x there. Recalibrate on
+# AWS in Phase 9 with scripts/measure_throughput.py and tell the TAs the rates.
+#
+# Run (LOCAL): make load-collapse
+#   or: artillery run --target http://127.0.0.1:8080 load-test/load-test.yml
+# Run (AWS):   artillery run --target http://$ALB_DNS load-test/load-test.yml
 config:
   target: "http://localhost:8000"
   http:
@@ -17,7 +33,7 @@ config:
   phases:
     - name: "collapse"
       duration: 60
-      arrivalCount: 30
+      arrivalCount: 10
   payload:
     path: "prompts.csv"
     fields:

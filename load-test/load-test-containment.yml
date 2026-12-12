@@ -1,15 +1,26 @@
 # CONTAINMENT test. Arrival rate chosen to stay BELOW inference capacity,
 # so the queue stays near zero and individual failures are visible cleanly.
 #
-# Measured on Fargate (4 vCPU, 4 slots, Qwen3.5-2B Q4_K_M, 200-token answers):
-#   aggregate 31 tokens/s, 25.8 s per request at full load
-#   max sustainable rate = 4 slots / 25.8 s = 0.155 requests/s
+# Rates are calibrated LOCAL (Phase 2): Windows/WSL2 laptop, i7-1165G7,
+# inference container 4 CPUs, 4 slots, Qwen3.5-2B Q4_K_M, 200-token answers
+# (results/local-baseline/measure.txt, a throttled, conservative run):
+#   LOCAL single request 6.8 tokens/s, 29.9 s
+#   LOCAL full load      2.7 tokens/s per request, 74.9 s per request,
+#                        aggregate 10.7 tokens/s
+#   LOCAL max sustainable rate = 4 slots / 74.9 s = 0.053 requests/s
 #
-# 10 arrivals over 120 s = 0.083 requests/s, about half of capacity.
-# Little's Law: 0.083/s x 16-26 s = about 1.3-2.2 slots busy out of 4.
-# Recalibrate with scripts/measure_throughput.py if the deployment changes.
+# 6 arrivals over 240 s = 0.025 requests/s, about 0.47x of LOCAL capacity.
+# Little's Law: 0.025/s x 30-75 s = about 0.8-1.9 slots busy out of 4.
+# Through the local ALB (60 s idle timeout) a request only risks a 504 when
+# 3-4 requests overlap and each slows toward the 75 s full-load time.
 #
-# Run: artillery run --target http://$ALB_DNS load-test/load-test-containment.yml
+# AWS reference (lecture 2, Fargate 4 vCPU): 0.10-0.155 requests/s max
+# sustainable; recalibrate on AWS in Phase 9 with scripts/measure_throughput.py
+# and tell the TAs the rates.
+#
+# Run (LOCAL): make load-containment
+#   or: artillery run --target http://127.0.0.1:8080 load-test/load-test-containment.yml
+# Run (AWS):   artillery run --target http://$ALB_DNS load-test/load-test-containment.yml
 config:
   target: "http://localhost:8000"
   http:
@@ -17,7 +28,7 @@ config:
   phases:
     - name: "containment"
       duration: 240
-      arrivalCount: 12
+      arrivalCount: 6
   payload:
     path: "prompts.csv"
     fields:

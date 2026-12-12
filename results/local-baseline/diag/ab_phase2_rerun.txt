@@ -1,0 +1,12 @@
+== B2: Phase 2 stack again (make up)  (http://127.0.0.1:8081)  00:06:03
+cpu microbench before (s, 20M-iteration python loop, lower=faster clock): 1.53
+req 1: predicted_n=200 predicted_per_second=7.65 prompt_per_second=50.2
+   inference CPU% samples: 396.21% 399.73% 394.69% 407.87% 398.64% 398.26% 395.72% 404.34% 399.64% 401.92% 
+   MHz samples: 2803.211 
+req 2: predicted_n=200 predicted_per_second=7.72 prompt_per_second=34.1
+   inference CPU% samples: 397.98% 398.76% 391.79% 396.75% 396.95% 400.90% 397.50% 402.00% 398.37% 408.73% 
+   MHz samples: 2803.211 
+req 3: predicted_n=200 predicted_per_second=7.92 prompt_per_second=27.7
+   inference CPU% samples: 396.97% 397.22% 398.50% 400.65% 395.28% 398.85% 400.65% 396.86% 398.52% 392.59% 
+   MHz samples: 2803.211 
+cpu microbench after: 2.21

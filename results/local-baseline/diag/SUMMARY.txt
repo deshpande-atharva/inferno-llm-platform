@@ -1,0 +1,43 @@
+Diagnosis: "2x slowdown" between Phase 1 and Phase 2 (LOCAL, i7-1165G7, WSL2). 2026-12-12.
+
+Verdict: not a Phase 2 config change. Two causes:
+  1. Apples to oranges. The Phase 1 "12-15 tok/s" figures were 15-33 token answers.
+     The one 200-token answer in Phase 1 ran at 9.98 tok/s (slots_metrics_during_request.txt).
+     Decode slows as the answer grows (attention over a longer context), and short runs
+     finish before the CPU heats up.
+  2. Host CPU throttling under sustained load (thermal / power). A fixed single-thread
+     microbenchmark (20M-iteration Python loop) took 1.53-3.09 s on the same machine within
+     minutes, and tok/s follows it. measure.txt (6.8 tok/s) was taken in a throttled phase.
+     /proc/cpuinfo MHz is static in WSL2 (always 2803.211, no cpufreq), so it cannot show
+     this; Windows Task Manager "Speed" can.
+
+1. Config, Phase 2 vs Phase 1 (docker inspect + startup log + env)
+   Phase 2: NanoCpus=4000000000 Memory=8589934592 Cpuset=""  LLAMA_THREADS=4 PARALLEL=4 CTX=8192
+   Phase 1: NanoCpus=4000000000 Memory=0          Cpuset=""  LLAMA_THREADS=4 PARALLEL=4 CTX=8192
+   Startup log both: n_threads = 4, n_slots = 4, n_ctx_slot = 2048.
+   Only difference: mem_limit 8 GiB (above the 7.6 GiB WSL2 total, never reached;
+   inference uses ~1.2 GiB). Extra idle containers (2 nginx, redis, dynamodb-local) < 1% CPU.
+
+2. docker stats during a single request: inference at ~395-405% CPU in BOTH setups
+   (its full 4-CPU quota). Not CPU-starved.
+
+3. CPU frequency: /proc/cpuinfo MHz = 2803.211 in every sample (static in WSL2). nproc = 8.
+   Microbenchmark used as the clock proxy instead (lower = faster).
+
+4. A/B, 3 x 200-token requests direct to llama-server, timings.predicted_per_second
+   run                         microbench before/after   tok/s
+   B  Phase 2 (make up)        3.05 / 3.09 s             7.42  7.43  7.21
+   A  Phase 1 (cb91f12 files)  1.54 / 1.99 s             7.94  9.69  9.44
+   B2 Phase 2 again            1.53 / 2.21 s             7.65  7.72  7.92
+   Same setup, same prompt, max_tokens 32: 12.63 then 8.30 tok/s as the microbench went
+   1.65 -> 2.35 s (length_phase1.txt).
+   Phase 1 vs Phase 2 at a similar clock: 9.0 vs 7.8 tok/s median, inside the spread of a
+   single run (7.9-9.7). No config effect shown beyond noise.
+
+Fix (measurement hygiene, no code change):
+  - Windows: plugged in, power mode "Best performance", laptop on a hard surface or stand,
+    heavy apps closed. Watch Task Manager > Performance > CPU > Speed during a run.
+  - Let the CPU cool 2-3 min between runs; run measure 3 times, report the median and range.
+  - Record the microbenchmark next to every LOCAL measurement.
+  - Report LOCAL 200-token speed as a range (about 7-10 tok/s single, 2.6-? at 4 slots),
+    and calibrate load tests from the median of repeated runs, conservatively.
