@@ -1,0 +1,18 @@
+Inferno LOCAL dashboard   19:39:05   source: results/local-baseline/scenarios/D/logs_gateway_alb.jsonl
+------------------------------------------------------------------------------------------------------
+                                        last 120s          total
+Requests at public ALB                         21             21
+  2xx                                          18             18
+  429 (rate limited)                            0              0
+  4xx (all)                                     3              3
+  5xx (all)                                     0              0
+  504 (ALB idle timeout)                        0              0
+  502 (target unreachable)                      0              0
+Internal ALB 504 / 5xx                      0 / 0          0 / 0
+Gateway completed (2xx/4xx/5xx)             0/0/0          0/0/0
+TTFT ms p50 / p99                           - / -          - / -
+Tokens/s per request (avg)                      -              -
+SlotsBusy now / max                         0 / 0          max 0
+RequestsQueued now / max                    0 / 0          max 0
+Safety blocks                                   0              0
+Upstream errors (gateway)                       0              0

@@ -1,0 +1,7 @@
+== Phase 1 setup: answer length vs decode speed, 00:04:36
+microbench: 1.65
+max_tokens=32 predicted_n=32 predicted_per_second=12.63
+max_tokens=200 predicted_n=200 predicted_per_second=9.02
+max_tokens=32 predicted_n=32 predicted_per_second=8.30
+max_tokens=200 predicted_n=200 predicted_per_second=7.87
+microbench: 2.35

@@ -1,0 +1,21 @@
+== thinking ON (check: is a 200-token answer empty?)  max_tokens=200  00:50:21  (POST http://127.0.0.1:8000/v1/chat, non-stream)
+prompt: Explain in detail how TCP congestion control works, including slow start, congestion avoidance, fast retransmit and fast recovery.
+req 1: total_ms=17202.7 ttft_ms=859.2 output_tokens(all)=200 thinking_tokens=187 visible_tokens~13 text_chars=0 empty=True
+   text: ''
+== thinking ON  max_tokens=800  00:50:39  (POST http://127.0.0.1:8000/v1/chat, non-stream)
+prompt: Explain in detail how TCP congestion control works, including slow start, congestion avoidance, fast retransmit and fast recovery.
+req 1: total_ms=107455.0 ttft_ms=218.5 output_tokens(all)=800 thinking_tokens=772 visible_tokens~28 text_chars=0 empty=True
+   text: ''
+req 2: total_ms=101017.3 ttft_ms=343.4 output_tokens(all)=800 thinking_tokens=777 visible_tokens~23 text_chars=0 empty=True
+   text: ''
+req 3: total_ms=98476.0 ttft_ms=765.1 output_tokens(all)=800 thinking_tokens=761 visible_tokens~39 text_chars=0 empty=True
+   text: ''
+--- reset at 00:56:03: thinking OFF ---
+== thinking OFF  max_tokens=800  00:56:04  (POST http://127.0.0.1:8000/v1/chat, non-stream)
+prompt: Explain in detail how TCP congestion control works, including slow start, congestion avoidance, fast retransmit and fast recovery.
+req 1: total_ms=97510.6 ttft_ms=817.5 output_tokens(all)=800 thinking_tokens=0 visible_tokens~800 text_chars=3391 empty=False
+   text: 'TCP congestion control is the mechanism that ensures routers do not overwhelm the network by flooding it with packets. It relies on **Feedback-based Control** to dynamically adjust the **Congestion Window (cwnd)** size, which determines the maximum number of segments (packets) the sender can send in'
+req 2: total_ms=104036.0 ttft_ms=538.4 output_tokens(all)=800 thinking_tokens=0 visible_tokens~800 text_chars=3290 empty=False
+   text: 'TCP Congestion Control is the mechanism that ensures the sender does not overwhelm the network or buffer, while the receiver does not waste bandwidth waiting for data. It dynamically adjusts the **Transmission Rate** based on **Network Congestion** to maintain a stable flow of data.\n\nThe core algori'
+req 3: total_ms=110294.2 ttft_ms=582.4 output_tokens(all)=800 thinking_tokens=0 visible_tokens~800 text_chars=3282 empty=False
+   text: 'TCP Congestion Control is the mechanism that ensures multiple applications can share a network connection effectively. It prevents the network from becoming overloaded, which would degrade performance for everyone.\n\nTCP uses **Two-Phase Congestion Control (RFC 6206)** to manage this. It operates in '

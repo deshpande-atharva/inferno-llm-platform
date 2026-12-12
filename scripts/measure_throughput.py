@@ -11,6 +11,7 @@ Then it applies Little's Law to your own numbers:
 
 Usage:
   python3 scripts/measure_throughput.py --url http://$ALB_DNS --slots 4
+  python3 scripts/measure_throughput.py --url http://127.0.0.1:8080 --slots 4   # LOCAL platform
 """
 import argparse
 import asyncio
@@ -24,6 +25,14 @@ PROMPT = (
     "Explain in detail how TCP congestion control works, including slow start, "
     "congestion avoidance, fast retransmit and fast recovery."
 )
+
+
+def default_url(env) -> str:
+    """ALB_DNS is a bare host name on AWS; locally it may be host:port or a full URL."""
+    dns = (env.get("ALB_DNS") or "").strip().rstrip("/")
+    if not dns:
+        return "http://localhost:8000"
+    return dns if dns.startswith(("http://", "https://")) else "http://" + dns
 
 
 async def one_request(client, url, max_tokens):
@@ -66,12 +75,14 @@ def summarize(label, results):
 
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    default_url = "http://" + os.environ["ALB_DNS"] if os.environ.get("ALB_DNS") else "http://localhost:8000"
-    parser.add_argument("--url", default=default_url)
+    parser.add_argument("--url", default=default_url(os.environ),
+                        help="base URL (default: http:// + ALB_DNS, else http://localhost:8000). "
+                             "Local platform: http://127.0.0.1:8080 (the alb container)")
     parser.add_argument("--slots", type=int, required=True, help="the inference_slots value you deployed")
     parser.add_argument("--max-tokens", type=int, default=200)
     parser.add_argument("--repeats", type=int, default=3)
     args = parser.parse_args()
+    args.url = args.url.rstrip("/")
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(300.0)) as client:
         print("Target: {}  slots: {}  max_tokens: {}\n".format(args.url, args.slots, args.max_tokens))

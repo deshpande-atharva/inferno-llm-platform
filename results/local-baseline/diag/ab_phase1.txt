@@ -1,0 +1,12 @@
+== A: Phase 1 setup (cb91f12 compose files)  (http://127.0.0.1:8080)  00:03:09
+cpu microbench before (s, 20M-iteration python loop, lower=faster clock): 1.54
+req 1: predicted_n=200 predicted_per_second=7.94 prompt_per_second=49.3
+   inference CPU% samples: 394.64% 400.69% 397.99% 400.19% 397.53% 400.68% 396.70% 401.79% 398.06% 398.38% 
+   MHz samples: 2803.211 
+req 2: predicted_n=200 predicted_per_second=9.69 prompt_per_second=41.8
+   inference CPU% samples: 393.71% 399.19% 397.26% 398.70% 398.26% 399.96% 398.85% 399.10% 
+   MHz samples: 2803.211 
+req 3: predicted_n=200 predicted_per_second=9.44 prompt_per_second=34.9
+   inference CPU% samples: 405.16% 400.65% 400.24% 399.52% 400.02% 397.32% 399.10% 400.05% 
+   MHz samples: 2803.211 
+cpu microbench after: 1.99
