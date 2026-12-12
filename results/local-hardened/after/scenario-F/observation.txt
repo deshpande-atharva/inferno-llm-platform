@@ -1,0 +1,20 @@
+Scenario F "after" (hardened profile + ENABLE_THINKING=true), 2026-12-12 23:09:42-23:12:17Z, run with f_run.py.
+verify.txt: 22/22 OK (enable_thinking True). Speed check before (thinking off, direct): 17.9 tok/s.
+Same prompt and format as the baseline (TCP congestion control), 3 sequential non-stream requests per max_tokens,
+direct to the gateway :8000, grader key. Full answers: variant_max_tokens.txt.
+| max_tokens | status | thinking tokens | visible chars | total s | before (Phase 2, throttled) |
+|------------|--------|-----------------|---------------|---------|-----------------------------|
+| 200 | 3 x 200 | 102 / 126 / 192 | 459 / 365 / 0 | 11.8 / 11.7 / 12.3 | 1 request: 187 thinking, 0 chars (containment 6/6 empty, 187-196 thinking) |
+| 512 (the cap) | 3 x 200 | 487 / 490 / 493 | 0 / 0 / 0 | 31.5 / 51.6 / 36.2 | (not run) |
+| 800 | 3 x 400 max_tokens_too_large in 11-27 ms | - | - | - | 3 x 200: 761-777 thinking, 0 chars, 98-107 s |
+OTPM charges thinking: every rate_limit_settled event charged output_tokens 200 or 512 (thinking included).
+Findings:
+- The cap bounds the cost: an 800-token thinking request (98-107 s of a slot in the baseline, past the 60 s ALB
+  idle timeout for a non-stream client) is refused in ~12 ms; the worst admitted case is 512 tokens (31-52 s here).
+- The cap does NOT fix the quality problem: at 512, 3/3 answers were still EMPTY (487-493 thinking tokens), and
+  at 200 one in three was empty. A 200 status still hides a useless answer. The fix for that is the setting
+  itself: enable_thinking stays false for the 2B model (the hardened default); a thinking model needs a separate
+  thinking budget (e.g. llama.cpp reasoning budget) or a larger max_output_tokens in its own pool (Phase 6).
+- 200 at thinking ON gave visible text in 2/3 here vs 0 in the baseline's single check: the thinking length varies
+  (102-192 tokens) run to run; n=3, treat as "sometimes empty", not as an improvement.
+- Metric gap: nothing in the gateway flags "200 with empty text". Candidate: an EmptyAnswers counter (Phase 5/8).

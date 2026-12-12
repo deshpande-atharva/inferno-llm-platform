@@ -1,0 +1,21 @@
+== thinking ON  max_tokens=200  23:09:42  (POST http://127.0.0.1:8000/v1/chat, non-stream)
+prompt: Explain in detail how TCP congestion control works, including slow start, congestion avoidance, fast retransmit and fast recovery.
+req 1: status=200 total_ms=11832.9 ttft_ms=516.1 output_tokens(all)=200 thinking_tokens=102 visible_tokens~98 text_chars=459 empty=False
+   text: '# TCP Congestion Control: A Detailed Breakdown\n\nTCP congestion control is designed to prevent network overload by adjusting data transmission rates in response to congestion. It uses a sliding window mechanism to dynamically adjust the congestion window (cwnd) based on feedback. The four key phases '
+req 2: status=200 total_ms=11670.4 ttft_ms=143.2 output_tokens(all)=200 thinking_tokens=126 visible_tokens~74 text_chars=365 empty=False
+   text: '# TCP Congestion Control: A Detailed Overview\n\n## Introduction\n\nTCP congestion control is a mechanism that manages network capacity by preventing network congestion. It ensures that data is transmitted at a rate that matches the available network bandwidth, avoiding the network from becoming overloa'
+req 3: status=200 total_ms=12321.5 ttft_ms=143.3 output_tokens(all)=200 thinking_tokens=192 visible_tokens~8 text_chars=0 empty=True
+   text: ''
+== thinking ON  max_tokens=512  23:10:18  (POST http://127.0.0.1:8000/v1/chat, non-stream)
+prompt: Explain in detail how TCP congestion control works, including slow start, congestion avoidance, fast retransmit and fast recovery.
+req 1: status=200 total_ms=31526.8 ttft_ms=150.6 output_tokens(all)=512 thinking_tokens=487 visible_tokens~25 text_chars=0 empty=True
+   text: ''
+req 2: status=200 total_ms=51594.0 ttft_ms=170.7 output_tokens(all)=512 thinking_tokens=490 visible_tokens~22 text_chars=0 empty=True
+   text: ''
+req 3: status=200 total_ms=36249.1 ttft_ms=151.9 output_tokens(all)=512 thinking_tokens=493 visible_tokens~19 text_chars=0 empty=True
+   text: ''
+== thinking ON  max_tokens=800  23:12:17  (POST http://127.0.0.1:8000/v1/chat, non-stream)
+prompt: Explain in detail how TCP congestion control works, including slow start, congestion avoidance, fast retransmit and fast recovery.
+req 1: status=400 wall_ms=26.9 body={"error":"max_tokens_too_large","detail":"max_tokens must be <= 512","limit":512,"requested":800}
+req 2: status=400 wall_ms=11.3 body={"error":"max_tokens_too_large","detail":"max_tokens must be <= 512","limit":512,"requested":800}
+req 3: status=400 wall_ms=12.3 body={"error":"max_tokens_too_large","detail":"max_tokens must be <= 512","limit":512,"requested":800}
