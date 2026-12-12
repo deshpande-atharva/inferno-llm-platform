@@ -69,3 +69,11 @@ reference column only. One run per cell.
    after (hardened, 18.5 tok/s): non-stream 2 x 504 at 15.0 s, gateway 2 x 499 cancelled at 15.0 s (247 / 235 tokens),
      0 s of work after the client left; stream 2 x 200 at 30.3 s / 32.3 s (no interference); holdback +0.3-0.5 s TTFT.
    Fix: 3a cancel on disconnect + streaming; the idle timeout still cuts non-stream (by design: stream long answers).
+
+7. Scenario F, thinking mode ON (3 sequential non-stream, TCP prompt, direct to gateway)  details: after/scenario-F/
+   before (Phase 2, throttled): 200 tokens -> 0 visible chars (187-196 thinking; containment 6/6 empty);
+     800 tokens -> 3 x 200 in 98-107 s, 761-777 thinking, 0 visible chars.
+   after (hardened, 17.9 tok/s): 800 -> 3 x 400 max_tokens_too_large in 11-27 ms; 512 (cap) -> 3 x 200 in 31-52 s,
+     487-493 thinking, 0 visible chars; 200 -> 3 x 200, visible 459 / 365 / 0 chars. OTPM charges thinking tokens.
+   Fix: 3a max_output_tokens 512 (reject) bounds slot time; 3b OTPM charges thinking. NOT fixed by the cap: empty
+   answers (still 3/3 at 512); the real fix is enable_thinking=false for the 2B model (hardened default).
