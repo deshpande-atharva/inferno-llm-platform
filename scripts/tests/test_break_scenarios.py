@@ -308,3 +308,56 @@ def test_professor_profile_extracts_pinned_gateway_once(tmp_path):
 def test_professor_profile_turns_phase3_off():
     pp = bs.PROFILES["professor"]
     assert pp["auth_mode"] == "none" and pp["rate_limit_enabled"] == "false"
+
+
+def _hardened_facts(**over):
+    startup = {k: v for k, v in bs.PROFILES["hardened"].items() if k not in bs.STARTUP_UNLOGGED}
+    startup.update({"event": "startup", "admission_limit": 4, "enable_thinking": False,
+                    "rate_limit_enabled": True, "expose_debug": False})
+    facts = {"label": "hardened", "env": {"INFERENCE_SLOTS": "4", "ADMISSION_QUEUE_BUFFER": "0"},
+             "image": "final-project-gateway", "started": 100.0, "deployed": 99.0, "startup": startup,
+             "llama_slots": 4, "alb_idle": "60"}
+    facts.update(over)
+    return facts
+
+
+def _failed(checks):
+    return [msg for ok, msg in checks if not ok]
+
+
+def test_verify_hardened_passes_on_hardened_stack():
+    assert _failed(bs.check_deployment("hardened", _hardened_facts())) == []
+
+
+def test_verify_hardened_fails_on_professor_gateway():
+    # The Phase 4 incident: an "after" run served by the professor core.
+    facts = _hardened_facts(label="professor", image=bs.PROFESSOR_IMAGE,
+                            startup={"event": "startup", "safety_mode": "off"})
+    failed = _failed(bs.check_deployment("hardened", facts))
+    assert any("label" in m for m in failed) and any("image" in m for m in failed)
+    assert any("admission_limit" in m for m in failed)
+
+
+def test_verify_catches_stale_container_and_wrong_slots():
+    failed = _failed(bs.check_deployment("hardened", _hardened_facts(started=50.0)))
+    assert any("started after" in m for m in failed)
+    # scenario A hardened: env says 1 slot -> admission_limit 1 and llama-server 1 slot
+    facts = _hardened_facts(label="scenario A hardened", env={"INFERENCE_SLOTS": "1", "ADMISSION_QUEUE_BUFFER": "0"})
+    failed = _failed(bs.check_deployment("hardened", facts))
+    assert any("admission_limit" in m for m in failed) and any("llama-server slots" in m for m in failed)
+
+
+def test_verify_professor():
+    facts = _hardened_facts(label="scenario A professor", image=bs.PROFESSOR_IMAGE,
+                            startup={"event": "startup", "safety_mode": "off"},
+                            env={"INFERENCE_SLOTS": "1"}, llama_slots=1)
+    assert _failed(bs.check_deployment("professor", facts)) == []
+    assert _failed(bs.check_deployment("professor", _hardened_facts()))  # hardened stack is not professor
+
+
+def test_parse_env_text():
+    assert bs.parse_env_text("# c\nA=1\n\nB = x=y\n") == {"A": "1", "B": "x=y"}
+
+
+def test_iso_epoch_reads_docker_started_at():
+    assert bs._iso_epoch("1970-01-01T00:01:40.030970006Z") == 100.0
