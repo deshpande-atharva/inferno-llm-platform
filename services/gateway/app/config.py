@@ -28,6 +28,7 @@ RATE_LIMIT_BACKENDS = ("redis", "memory")
 OTPM_POLICIES = ("finish", "cut")
 FAIL_MODES = ("open", "closed")
 KEY_STORES = ("file", "dynamodb")
+CONVERSATION_STORES = ("memory", "dynamodb")
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,13 @@ class Settings:
     aws_region: str = "us-east-1"
     dynamodb_timeout_ms: int = 2000  # connect + read timeout per DynamoDB call
 
+    # Phase 3c: server-side conversation store
+    conversation_store: str = "memory"  # memory (one task, tests) | dynamodb
+    conversation_ttl_days: float = 30.0  # DynamoDB TTL; 0 = keep forever
+    conversation_turn_ttl_s: float = 30.0  # turn lock lease; a dead gateway frees it after this
+    conversation_turn_renew_s: float = 10.0  # live turns renew their lock this often
+    inference_ctx: int = 8192  # llama-server --ctx-size (total): history budget = ctx / slots
+
     # Phase 3a: cancel upstream generation when the client goes away
     disconnect_poll_s: float = 1.0
 
@@ -99,10 +107,17 @@ class Settings:
             raise ValueError("OTPM_CHARGE_EVERY_N must be >= 1")
         if self.lease_renew_s >= self.lease_ttl_s:
             raise ValueError("LEASE_RENEW_S must be < LEASE_TTL_S (a live lease would expire)")
+        if self.conversation_turn_renew_s >= self.conversation_turn_ttl_s:
+            raise ValueError("CONVERSATION_TURN_RENEW_S must be < CONVERSATION_TURN_TTL_S")
 
     @property
     def needs_dynamodb(self) -> bool:
-        return self.key_store == "dynamodb"
+        return self.key_store == "dynamodb" or self.conversation_store == "dynamodb"
+
+    @property
+    def ctx_per_slot(self) -> int:
+        """llama-server splits --ctx-size evenly across its slots."""
+        return self.inference_ctx // max(1, self.inference_slots)
 
     @property
     def needs_redis(self) -> bool:
@@ -156,6 +171,13 @@ class Settings:
             dynamodb_endpoint_url=env.get("DYNAMODB_ENDPOINT_URL", ""),
             aws_region=env.get("AWS_REGION", env.get("AWS_DEFAULT_REGION", cls.aws_region)),
             dynamodb_timeout_ms=int(env.get("DYNAMODB_TIMEOUT_MS", "2000")),
+            conversation_store=_choice(
+                "CONVERSATION_STORE", env.get("CONVERSATION_STORE", "memory"), CONVERSATION_STORES
+            ),
+            conversation_ttl_days=float(env.get("CONVERSATION_TTL_DAYS", "30")),
+            conversation_turn_ttl_s=float(env.get("CONVERSATION_TURN_TTL_S", "30")),
+            conversation_turn_renew_s=float(env.get("CONVERSATION_TURN_RENEW_S", "10")),
+            inference_ctx=int(env.get("INFERENCE_CTX", "8192")),
             disconnect_poll_s=float(env.get("DISCONNECT_POLL_S", "1")),
             redis_url=env.get("REDIS_URL", cls.redis_url),
             redis_timeout_ms=int(env.get("REDIS_TIMEOUT_MS", "100")),

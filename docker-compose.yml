@@ -39,6 +39,8 @@ services:
       # Phase 3a (same names and defaults as cdk/stack.py DEFAULTS)
       INFERENCE_SLOTS: "${INFERENCE_SLOTS:-4}"
       INFERENCE_COUNT: "${INFERENCE_COUNT:-1}"
+      # Phase 3c: conversation history is trimmed to INFERENCE_CTX / INFERENCE_SLOTS
+      INFERENCE_CTX: "${INFERENCE_CTX:-8192}"
       ADMISSION_QUEUE_BUFFER: "${ADMISSION_QUEUE_BUFFER:-2}"
       ADMISSION_RETRY_AFTER_S: "${ADMISSION_RETRY_AFTER_S:-20}"
       MAX_OUTPUT_TOKENS: "${MAX_OUTPUT_TOKENS:-512}"
@@ -76,6 +78,10 @@ services:
       DYNAMODB_ENDPOINT_URL: "http://dynamodb-local:8000"
       TABLE_NAME: "inferno"
       DYNAMODB_TIMEOUT_MS: "${DYNAMODB_TIMEOUT_MS:-2000}"
+      CONVERSATION_STORE: "${CONVERSATION_STORE:-dynamodb}"
+      CONVERSATION_TTL_DAYS: "${CONVERSATION_TTL_DAYS:-30}"
+      CONVERSATION_TURN_TTL_S: "${CONVERSATION_TURN_TTL_S:-30}"
+      CONVERSATION_TURN_RENEW_S: "${CONVERSATION_TURN_RENEW_S:-10}"
       AWS_REGION: "us-east-1"
       # dynamodb-local accepts any credentials; boto3 needs some.
       AWS_ACCESS_KEY_ID: "local"
