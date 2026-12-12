@@ -1,0 +1,4 @@
+{"component":"alb","alb":"internal","ts":1797038629.353,"status":200,"request_time":87.847,"upstream_status":"200","upstream_response_time":"87.847","method":"POST","uri":"/v1/chat/completions","bytes_sent":140847}
+{"component":"alb","alb":"internal","ts":1797038662.271,"status":200,"request_time":105.759,"upstream_status":"200","upstream_response_time":"105.759","method":"POST","uri":"/v1/chat/completions","bytes_sent":140916}
+{"component":"alb","alb":"internal","ts":1797038673.330,"status":200,"request_time":101.802,"upstream_status":"200","upstream_response_time":"101.801","method":"POST","uri":"/v1/chat/completions","bytes_sent":141011}
+{"component":"alb","alb":"internal","ts":1797038725.963,"status":200,"request_time":52.606,"upstream_status":"200","upstream_response_time":"52.607","method":"POST","uri":"/v1/chat/completions","bytes_sent":140753}
