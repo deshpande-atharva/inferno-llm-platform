@@ -361,3 +361,15 @@ def test_parse_env_text():
 
 def test_iso_epoch_reads_docker_started_at():
     assert bs._iso_epoch("1970-01-01T00:01:40.030970006Z") == 100.0
+
+
+def test_parse_sets_and_verify_uses_the_override():
+    assert bs.parse_sets(["admission_queue_buffer=2", "X = y"]) == {"admission_queue_buffer": "2", "x": "y"}
+    with pytest.raises(SystemExit):
+        bs.parse_sets(["novalue"])
+    # hardened + buffer 2: verify expects admission_limit 4 + 2 = 6
+    facts = _hardened_facts(env={"INFERENCE_SLOTS": "4", "ADMISSION_QUEUE_BUFFER": "2"})
+    failed = _failed(bs.check_deployment("hardened", facts))
+    assert failed == ["startup admission_limit = 4 (want 6)"]
+    facts["startup"]["admission_limit"] = 6
+    assert _failed(bs.check_deployment("hardened", facts)) == []
