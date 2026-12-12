@@ -31,3 +31,25 @@ def test_bad_enum_fails_at_startup(name, value):
 
 def test_enum_case_insensitive():
     assert Settings.from_env({"AUTH_MODE": "API_KEY"}).auth_mode == "api_key"
+
+
+def test_phase_3c_defaults_match_cdk_or_need_no_infrastructure():
+    s = Settings.from_env({})
+    assert s.safety_mode == "off" and s.system_prompt_mode == "legacy"  # CDK: professor's behavior
+    assert s.client_history_policy == "allow"
+    assert "BLUEFALCON42" in s.system_prompt
+    assert s.conversation_turn_ttl_s == 30.0 and s.conversation_turn_renew_s == 10.0
+    assert s.key_cache_ttl_s == 60.0 and s.conversation_ttl_days == 30.0
+    # Code defaults need no AWS (tests, gateway alone); CDK and compose set dynamodb.
+    assert s.key_store == "file" and s.conversation_store == "memory" and not s.needs_dynamodb
+    assert s.ctx_per_slot == 8192 // 4
+
+
+def test_no_secret_prompt_and_explicit_prompt_wins():
+    assert "BLUEFALCON42" not in Settings.from_env({"SYSTEM_PROMPT_MODE": "no_secret"}).system_prompt
+    assert Settings.from_env({"SYSTEM_PROMPT_MODE": "no_secret", "SYSTEM_PROMPT": "demo"}).system_prompt == "demo"
+
+
+def test_turn_lock_must_renew_before_it_expires():
+    with pytest.raises(ValueError, match="CONVERSATION_TURN_RENEW_S"):
+        Settings.from_env({"CONVERSATION_TURN_TTL_S": "10", "CONVERSATION_TURN_RENEW_S": "10"})
