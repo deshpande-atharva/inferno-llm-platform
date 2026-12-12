@@ -39,3 +39,6 @@ Thumbs.db
 # Local-only working notes (never committed). Only README.md is published.
 CLAUDE.md
 docs/
+
+# Local API key store (hashes only, but per-machine): scripts/mint_api_key.py
+local/keys/
