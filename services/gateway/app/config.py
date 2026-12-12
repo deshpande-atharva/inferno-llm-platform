@@ -29,6 +29,7 @@ OTPM_POLICIES = ("finish", "cut")
 FAIL_MODES = ("open", "closed")
 KEY_STORES = ("file", "dynamodb")
 CONVERSATION_STORES = ("memory", "dynamodb")
+CLIENT_HISTORY_POLICIES = ("allow", "reject_assistant_turns")
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,8 @@ class Settings:
     conversation_turn_ttl_s: float = 30.0  # turn lock lease; a dead gateway frees it after this
     conversation_turn_renew_s: float = 10.0  # live turns renew their lock this often
     inference_ctx: int = 8192  # llama-server --ctx-size (total): history budget = ctx / slots
+    # /v1/chat: allow (professor's contract) | reject_assistant_turns (400: no fake history)
+    client_history_policy: str = "allow"
 
     # Phase 3a: cancel upstream generation when the client goes away
     disconnect_poll_s: float = 1.0
@@ -178,6 +181,9 @@ class Settings:
             conversation_turn_ttl_s=float(env.get("CONVERSATION_TURN_TTL_S", "30")),
             conversation_turn_renew_s=float(env.get("CONVERSATION_TURN_RENEW_S", "10")),
             inference_ctx=int(env.get("INFERENCE_CTX", "8192")),
+            client_history_policy=_choice(
+                "CLIENT_HISTORY_POLICY", env.get("CLIENT_HISTORY_POLICY", "allow"), CLIENT_HISTORY_POLICIES
+            ),
             disconnect_poll_s=float(env.get("DISCONNECT_POLL_S", "1")),
             redis_url=env.get("REDIS_URL", cls.redis_url),
             redis_timeout_ms=int(env.get("REDIS_TIMEOUT_MS", "100")),

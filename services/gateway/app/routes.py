@@ -144,6 +144,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
             auth_mode=settings.auth_mode,
             key_store=settings.key_store,
             conversation_store=settings.conversation_store,
+            client_history_policy=settings.client_history_policy,
             ctx_per_slot=settings.ctx_per_slot,
             key_cache_ttl_s=settings.key_cache_ttl_s,
             table_name=settings.table_name if settings.needs_dynamodb else None,
@@ -234,6 +235,19 @@ def create_app(settings: Settings | None = None, redis_client=None,
             log(event="user_id_ignored", user_id=identity.user_id, user_id_claimed=req.user_id)
         req.user_id = identity.user_id
 
+        # Client-held history (Scenario D extension): an assistant turn the
+        # client sends is text the model trusts as its own, and nothing proves
+        # it ever said it. reject_assistant_turns closes that channel; the
+        # conversation endpoints keep multi-turn chat with server-held history.
+        assistant_turns = sum(1 for m in req.messages if m.role == "assistant")
+        if assistant_turns and settings.client_history_policy == "reject_assistant_turns":
+            metrics.emit(ClientHistoryRejected=1)
+            log(event="client_history_rejected", user_id=identity.user_id, assistant_turns=assistant_turns)
+            return error(400, {
+                "error": "client_history_rejected",
+                "detail": "assistant turns are not accepted from clients; use /v1/conversations "
+                          "for multi-turn chat (the server keeps the history)",
+            })
         messages = [m.model_dump() for m in req.messages]
         return await pipeline.run(identity, messages, req.max_tokens, req.stream, request)
 
@@ -279,6 +293,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
             "auth_mode": settings.auth_mode,
             "key_store": settings.key_store,
             "conversation_store": settings.conversation_store,
+            "client_history_policy": settings.client_history_policy,
             "ctx_per_slot": settings.ctx_per_slot,
             "admission_limit": settings.admission_limit,
             "admission_counter": settings.admission_counter,
