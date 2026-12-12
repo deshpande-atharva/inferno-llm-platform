@@ -37,3 +37,23 @@ def test_hash_matches_gateway():
 def test_bad_role(tmp_path):
     with pytest.raises(ValueError):
         mint_api_key.mint(tmp_path / "k.json", "u", "root", "free")
+
+
+def test_limits_override(tmp_path, capsys):
+    path = tmp_path / "k.json"
+    assert mint_api_key.main(["--user", "bob", "--limit", "otpm=800", "--limit", "rpm=20",
+                              "--file", str(path)]) == 0
+    raw = capsys.readouterr().out.strip()
+    rec = json.loads(path.read_text())["keys"][mint_api_key.hash_key(raw)]
+    assert rec["limits"] == {"otpm": 800, "rpm": 20}
+
+
+@pytest.mark.parametrize("bad", ["otpm", "tpm=5", "otpm=0", "otpm=x"])
+def test_bad_limit(tmp_path, bad):
+    with pytest.raises(SystemExit):
+        mint_api_key.main(["--user", "u", "--limit", bad, "--file", str(tmp_path / "k.json")])
+
+
+def test_bad_tier(tmp_path):
+    with pytest.raises(ValueError):
+        mint_api_key.mint(tmp_path / "k.json", "u", "user", "platinum")
