@@ -53,6 +53,7 @@ def new_stats(user_id: str, stream: bool) -> dict:
         # e.g. when the client disconnects first).
         "prompt_tokens": None,
         "cached_tokens": None,
+        "finish_reason": None,  # stop | length (hit max_tokens)
     }
 
 
@@ -140,6 +141,8 @@ class InferenceClient:
                 if not choices:
                     continue
                 delta = choices[0].get("delta") or {}
+                if choices[0].get("finish_reason"):
+                    stats["finish_reason"] = choices[0]["finish_reason"]  # stop | length
 
                 thinking = delta.get("reasoning_content")
                 if thinking:
