@@ -34,7 +34,7 @@ from app.conversations import (
 )
 from app.dynamo import DynamoTable, make_client
 from app.inference_client import InferenceClient
-from app.jwt_auth import JwksCache, JwtVerifier
+from app.jwt_auth import JwksCache, JwtVerifier, looks_like_jwt
 from app.metrics import Metrics, log
 from app.pipeline import ChatPipeline, error
 from app.ratelimit import (
@@ -276,6 +276,36 @@ def create_app(settings: Settings | None = None, redis_client=None,
 
     add_conversation_routes(app, settings=settings, authenticator=authenticator, pipeline=pipeline,
                             repo=conversations, metrics=metrics, auth_failure=auth_failure)
+
+    @app.get("/v1/me")
+    async def me(authorization: str | None = Header(default=None)):
+        """Phase 5: who the caller is and what they may do, for the UI (role
+        for the admin link, tier and limits for the usage meter, caps for the
+        max_tokens setting). `remaining` is a read-only peek: nothing charged.
+        A credential is required in every auth_mode."""
+        try:
+            identity = await authenticator.require_key(authorization)
+        except AuthError as exc:
+            return auth_failure(exc, "/v1/me")
+        metrics.emit(MeRequests=1)
+        limits = pipeline.limits_for(identity)
+        remaining = await rate_limiter.peek(identity.user_id, limits) if rate_limiter.enabled else None
+        token = authorization.split(None, 1)[1].strip() if authorization and " " in authorization else ""
+        return {
+            "user_id": identity.user_id,
+            "role": identity.role,
+            "tier": identity.tier,
+            "auth": "jwt" if settings.auth_mode == "jwt" and looks_like_jwt(token) else "api_key",
+            "rate_limits_enabled": rate_limiter.enabled,
+            "limits": {"requests": limits.rpm, "input_tokens": limits.itpm, "output_tokens": limits.otpm,
+                       "concurrency": limits.concurrency},
+            "remaining": remaining,
+            "caps": {"max_output_tokens": settings.max_output_tokens,
+                     "max_tokens_policy": settings.max_tokens_policy,
+                     "max_input_tokens": settings.max_input_tokens},
+            # Phase 6 adds the smart pool and the request field that picks it.
+            "models": [{"id": "fast", "available": True}, {"id": "smart", "available": False}],
+        }
 
     # ------------------------------------------------------------ debug routes
     async def debug_guard(authorization: str | None, path: str) -> JSONResponse | None:

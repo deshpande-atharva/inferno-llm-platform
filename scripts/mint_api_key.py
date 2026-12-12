@@ -38,7 +38,7 @@ DEFAULT_ENDPOINT = "http://127.0.0.1:8002"  # dynamodb-local's host port (docker
 DEFAULT_TABLE = "inferno"
 ROLES = ("user", "admin", "grader")
 # Must match services/gateway/app/ratelimit.py TIERS and LIMIT_NAMES.
-TIERS = ("free", "pro", "admin", "grader")
+TIERS = ("free", "pro", "admin", "grader", "trial")
 LIMIT_NAMES = ("rpm", "itpm", "otpm", "concurrency")
 KEY_PREFIX = "inf_"
 
