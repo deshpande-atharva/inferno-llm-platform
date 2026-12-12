@@ -1,0 +1,9 @@
+Collapse "before @ old rate" (professor profile = Phase 2 gateway code a05a646, 2026-12-12 ~22:00-22:02Z):
+load-test.yml as committed, 10 arrivals / 60 s, non-stream, max_tokens 200, through the public ALB (60 s idle).
+Artillery: 10/10 x 200, 0 x 504, p50 31.3 s, p99 36.0 s. Gateway 10 x 200; TTFT min/median/max 360 / 1,260 / 8,336 ms;
+RequestsQueued max 1; longest request 37.1 s (all inside the 60 s idle timeout).
+Laptop speed: no dedicated speed check before this run (the check was added after it). Nearest reading: an 8-token
+smoke request on the same stack right before it at 20.2 tok/s; the next check (22:04:49Z) read 17.1 tok/s.
+Finding: at today's (fast) laptop state 10 / 60 s is only ~1.6x capacity (measure/: 0.10 req/s), and the professor
+core survives it: the old rate no longer collapses this machine. Kept as the "old rate" row of the 2x2 table.
+Logs: this folder (snapshot) and logs/professor-20261212T221545Z/ (whole professor deployment).

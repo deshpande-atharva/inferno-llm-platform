@@ -1,0 +1,16 @@
+INVALID as a hardened "after" run. Do not cite it as "after".
+Run window (collapse.json aggregate): first metric 22:10:09Z, last 22:12:05Z, 18 arrivals / 60 s (3x override).
+The gateway that served it was the PROFESSOR gateway, not the hardened one:
+- docker inspect final-project-gateway-1: image=inferno-gateway-professor, started 2026-12-12T21:59:08Z (before the run,
+  never replaced), compose config_files include docker-compose.professor.yml.
+- .env.scenario header: "(professor)", AUTH_MODE=none, written 21:59:03Z. No hardened deploy happened between the
+  rate18 "before" run (22:05:42-22:07:39Z) and this one.
+- Gateway startup line (21:59:09Z): {"event": "startup", "safety_mode": "off"} with no admission_limit / auth_mode
+  fields (Phase 2 code). The hardened gateway's startup line has admission_limit 4, auth_mode api_key,
+  safety_mode layered (logs/hardened-20261212T215902Z/log_gateway.txt).
+- Gateway log 22:10:00-22:14:30Z: 18 request_complete (16 x 200, 2 x 504), 0 AdmissionRejected, 0 x 429, 0 x 401,
+  0 disconnect/cancel lines, while the ALB returned 10 x 504: answers kept generating after the client was gone,
+  the professor core's signature.
+Cause: the run was started before the hardened profile was deployed.
+What it is: a second professor run at rate 18 (replicate of rate18/before: 10 x 200 / 8 x 504 there,
+8 x 200 / 10 x 504 here). It may be quoted only as that, labeled as a replicate.

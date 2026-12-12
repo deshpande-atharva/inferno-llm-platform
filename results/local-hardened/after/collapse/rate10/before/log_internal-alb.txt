@@ -1,0 +1,10 @@
+{"component":"alb","alb":"internal","ts":1797112848.233,"status":200,"request_time":10.950,"upstream_status":"200","upstream_response_time":"10.951","method":"POST","uri":"/v1/chat/completions","bytes_sent":44849}
+{"component":"alb","alb":"internal","ts":1797112866.774,"status":200,"request_time":23.500,"upstream_status":"200","upstream_response_time":"23.500","method":"POST","uri":"/v1/chat/completions","bytes_sent":55544}
+{"component":"alb","alb":"internal","ts":1797112876.955,"status":200,"request_time":27.682,"upstream_status":"200","upstream_response_time":"27.682","method":"POST","uri":"/v1/chat/completions","bytes_sent":55467}
+{"component":"alb","alb":"internal","ts":1797112886.393,"status":200,"request_time":31.118,"upstream_status":"200","upstream_response_time":"31.118","method":"POST","uri":"/v1/chat/completions","bytes_sent":55446}
+{"component":"alb","alb":"internal","ts":1797112892.591,"status":200,"request_time":31.319,"upstream_status":"200","upstream_response_time":"31.319","method":"POST","uri":"/v1/chat/completions","bytes_sent":55535}
+{"component":"alb","alb":"internal","ts":1797112898.382,"status":200,"request_time":31.107,"upstream_status":"200","upstream_response_time":"31.106","method":"POST","uri":"/v1/chat/completions","bytes_sent":55553}
+{"component":"alb","alb":"internal","ts":1797112908.308,"status":200,"request_time":35.036,"upstream_status":"200","upstream_response_time":"35.036","method":"POST","uri":"/v1/chat/completions","bytes_sent":55500}
+{"component":"alb","alb":"internal","ts":1797112916.397,"status":200,"request_time":37.123,"upstream_status":"200","upstream_response_time":"37.123","method":"POST","uri":"/v1/chat/completions","bytes_sent":55498}
+{"component":"alb","alb":"internal","ts":1797112920.967,"status":200,"request_time":35.689,"upstream_status":"200","upstream_response_time":"35.688","method":"POST","uri":"/v1/chat/completions","bytes_sent":55471}
+{"component":"alb","alb":"internal","ts":1797112924.016,"status":200,"request_time":32.741,"upstream_status":"200","upstream_response_time":"32.742","method":"POST","uri":"/v1/chat/completions","bytes_sent":55454}
