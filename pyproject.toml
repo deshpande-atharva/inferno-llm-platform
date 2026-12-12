@@ -14,7 +14,7 @@ extend-exclude = ["cdk/cdk.out", "frontend", "node_modules", "models"]
 select = ["E", "F", "W", "I", "B"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["stack", "main"]
+known-first-party = ["stack", "main", "app", "_gw"]
 combine-as-imports = true
 
 [tool.pytest.ini_options]
