@@ -32,7 +32,7 @@ def tokenize_returns(n: int) -> httpx.Response:
 
 
 async def test_digit_heavy_prompt_undercounted_by_estimate_is_rejected(gateway, upstream, capsys):
-    """~2,900 chars of log lines: the estimate (~730) is UNDER the 1,024 cap,
+    """~2,750 chars of log lines: the estimate (691) is UNDER the 1,024 cap,
     the real count (~1,560, Qwen splits digits) is over it. Only tokenize catches it."""
     prompt = log_prompt(75)
     estimate = -(-len(prompt) // 4) + 4
