@@ -1,0 +1,26 @@
+Inferno LOCAL dashboard   21:27:11   source: /tmp/claude-1000/s/573065930749/scratchpad/collapse_all.log
+--------------------------------------------------------------------------------------------------------
+                                        last 600s          total
+Requests at public ALB                         10             10
+  2xx                                           4              4
+  429 (rate limited)                            3              3
+  4xx (all)                                     3              3
+  5xx (all)                                     3              3
+  504 (ALB idle timeout)                        3              3
+  502 (target unreachable)                      0              0
+Internal ALB 504 / 5xx                      0 / 0          0 / 0
+Gateway completed (2xx/4xx/5xx)             4/3/0          4/3/0
+TTFT ms p50 / p99                    2457 / 29873   2457 / 29873
+Tokens/s per request (avg)                    4.5            4.5
+SlotsBusy now / max                         0 / 4          max 4
+RequestsQueued now / max                    0 / 2          max 2
+Safety blocks                                   0              0
+Upstream errors (gateway)                       0              0
+Gateway: 429 overloaded (admission)              3              3
+Gateway: 400 max_tokens too large               0              0
+Gateway: 400 input too long                     0              0
+Gateway: 401/403 auth failures                  0              0
+Gateway: Client disconnects (cancelled)              3              3
+Gateway: /tokenize fallbacks                    0              0
+
+! 3 5xx at the ALB vs 0 in the gateway: the edge saw failures the app did not.
