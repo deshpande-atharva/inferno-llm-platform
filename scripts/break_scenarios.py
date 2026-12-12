@@ -19,6 +19,11 @@ LOCAL (docker compose stack instead of AWS, see scripts/local_stack.py):
   python3 scripts/break_scenarios.py run B --url http://127.0.0.1:8080
   python3 scripts/break_scenarios.py reset --local --apply     # back to .env.local values
   python3 scripts/break_scenarios.py deploy G --local --after --apply   # the fix for G
+deploy --local --apply and reset --local --apply first SAVE every service's logs
+since the previous deploy (docker keeps logs only for the current container, and
+up -d recreates the ones whose settings change) into the results folder of the
+deployment being replaced, e.g. results/local-hardened/scenario-G/logs/before-<UTC>/.
+--results-dir changes the root, --no-save-logs skips it.
 Each SPEC context key maps to the env var of the same name in upper case
 (inference_slots -> INFERENCE_SLOTS), the names used in .env.local.example.
 """
@@ -238,7 +243,70 @@ def wait_ready(url: str, timeout_s: float = 600.0, inference_url: str | None = N
     return False
 
 
-def do_deploy_local(context: dict, apply: bool, label: str):
+# ----------------------------------------------------------------------------
+# Logs of the deployment being replaced (saved before containers are recreated)
+# ----------------------------------------------------------------------------
+DEFAULT_RESULTS_DIR = os.path.join("results", "local-hardened")
+LABEL_RE = re.compile(r"^# Written by scripts/break_scenarios\.py \((?P<label>[^)]*)\)")
+SCENARIO_LABEL_RE = re.compile(r"^scenario (?P<name>[A-Z])(?P<after> after)?$")
+
+
+def previous_deployment(root) -> tuple:
+    """(label, since_epoch) of the current local deployment, from .env.scenario:
+    its header names the label, its mtime is when it was deployed.
+    (None, None) when there is none (plain make up: baseline)."""
+    path = os.path.join(str(root), local_stack.ENV_SCENARIO)
+    if not os.path.exists(path):
+        return None, None
+    with open(path) as fh:
+        m = LABEL_RE.match(fh.readline())
+    return (m.group("label") if m else None), os.path.getmtime(path)
+
+
+def logs_dir_for(label, results_dir: str, stamp: str) -> str:
+    """scenario X -> <results>/scenario-X/logs/before-<stamp>;
+    scenario X after -> .../after-<stamp>; anything else (reset, baseline) ->
+    <results>/logs/<label>-<stamp>."""
+    m = SCENARIO_LABEL_RE.match(label or "")
+    if m:
+        kind = "after" if m.group("after") else "before"
+        return os.path.join(results_dir, "scenario-" + m.group("name"), "logs", "{}-{}".format(kind, stamp))
+    slug = re.sub(r"[^a-z0-9]+", "-", (label or "baseline").lower()).strip("-") or "baseline"
+    return os.path.join(results_dir, "logs", "{}-{}".format(slug, stamp))
+
+
+def save_service_logs(machine: str, dest: str, since=None, run=subprocess.run) -> list:
+    """Every running compose service's logs (since the previous deploy) -> dest/log_<service>.txt.
+    Returns the services saved."""
+    root = str(local_stack.REPO_ROOT)
+    base = local_stack.compose_cmd(machine)
+    services = run(base + ["ps", "--services"], cwd=root, capture_output=True, text=True,
+                   check=True).stdout.split()
+    if not services:
+        return []
+    os.makedirs(dest, exist_ok=True)
+    since_args = ["--since", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since))] if since else []
+    for service in services:
+        out = run(base + ["logs", "--no-color", "--no-log-prefix", *since_args, service], cwd=root,
+                  capture_output=True, text=True, check=False)
+        with open(os.path.join(dest, "log_{}.txt".format(service)), "w") as fh:
+            fh.write(out.stdout + out.stderr)
+    return services
+
+
+def save_previous_logs(machine: str, results_dir: str, run=subprocess.run):
+    label, since = previous_deployment(local_stack.REPO_ROOT)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    dest = os.path.join(str(local_stack.REPO_ROOT), logs_dir_for(label, results_dir, stamp))
+    saved = save_service_logs(machine, dest, since, run)
+    if saved:
+        print("Saved logs of '{}' ({}) -> {}".format(label or "baseline", ", ".join(saved),
+                                                     os.path.relpath(dest, str(local_stack.REPO_ROOT))))
+    return dest if saved else None
+
+
+def do_deploy_local(context: dict, apply: bool, label: str, results_dir: str = DEFAULT_RESULTS_DIR,
+                    save_logs: bool = True):
     machine = local_stack.detect_machine()
     env_path = os.path.join(str(local_stack.REPO_ROOT), local_stack.ENV_SCENARIO)
     env = local_env(context)
@@ -257,6 +325,10 @@ def do_deploy_local(context: dict, apply: bool, label: str):
         print("then: " + " ".join(cmd))
         print("(add --apply to write the file and run it)")
         return
+    if save_logs:
+        # BEFORE .env.scenario is rewritten (it names the deployment being
+        # replaced) and before up -d recreates containers (their logs go with them).
+        save_previous_logs(machine, results_dir)
     with open(env_path, "w") as fh:
         fh.write(scenario_env_text(context, label))
     cmd = local_stack.compose_cmd(machine) + ["up", "-d"]
@@ -603,6 +675,10 @@ def main():
                        help="local docker compose stack instead of cdk deploy")
     p_dep.add_argument("--after", action="store_true",
                        help="G and H: deploy the fix (the scenario's 'after' settings)")
+    p_dep.add_argument("--results-dir", default=DEFAULT_RESULTS_DIR,
+                       help="--local: where logs of the replaced deployment go (default %(default)s)")
+    p_dep.add_argument("--no-save-logs", action="store_true",
+                       help="--local: do not save the replaced deployment's logs")
     p_run = sub.add_parser("run")
     p_run.add_argument("scenario", choices=sorted(RUNNERS))
     p_run.add_argument("--url", help="base URL, e.g. http://127.0.0.1:8080 (default: http:// + ALB_DNS)")
@@ -615,6 +691,10 @@ def main():
     p_reset.add_argument("--apply", action="store_true")
     p_reset.add_argument("--local", action="store_true",
                          help="local docker compose stack instead of cdk deploy")
+    p_reset.add_argument("--results-dir", default=DEFAULT_RESULTS_DIR,
+                         help="--local: where logs of the replaced deployment go (default %(default)s)")
+    p_reset.add_argument("--no-save-logs", action="store_true",
+                         help="--local: do not save the replaced deployment's logs")
     args = parser.parse_args()
 
     if args.cmd == "list":
@@ -643,7 +723,7 @@ def main():
             if args.scenario == "E":
                 print("Scenario E (scale-out lag) is AWS-only: run it in Phase 9.")
                 return
-            do_deploy_local(context, args.apply, label)
+            do_deploy_local(context, args.apply, label, args.results_dir, not args.no_save_logs)
         else:
             do_deploy(context, args.apply)
     elif args.cmd == "run":
@@ -663,7 +743,7 @@ def main():
             asyncio.run(RUNNERS[args.scenario]())
     elif args.cmd == "reset":
         if args.local:
-            do_deploy_local({}, args.apply, "reset")
+            do_deploy_local({}, args.apply, "reset", args.results_dir, not args.no_save_logs)
         else:
             do_deploy({}, args.apply)
 

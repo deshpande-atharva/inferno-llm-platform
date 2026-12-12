@@ -329,7 +329,7 @@ class RedisRateLimiter(RateLimiter):
         )
         failed = None if status == "ok" else str(status)
         if failed is None:
-            self.renewer.add(keys[1], member)
+            self.renewer.add(keys[1], member, key_ttl=True)
         return make_decision(failed, (float(rpm), float(itpm), float(otpm)), int(held), limits,
                              input_tokens, self.concurrency_retry_s, member if failed is None else None)
 
