@@ -1,13 +1,15 @@
 # Override for an Intel/AMD machine (Windows 11 + WSL2, or Linux) that runs
 # EVERYTHING in Docker on CPU, as close as we can get to a 4 vCPU Fargate task.
 #
-#   docker compose -f docker-compose.yml -f docker-compose.windows.yml --profile full up --build
-#   (or: make up PROFILE=full COMPOSE_FILES="-f docker-compose.yml -f docker-compose.windows.yml")
+#   make up                        (picks this file automatically, see scripts/local_stack.py)
+#   docker compose -f docker-compose.yml -f docker-compose.windows.yml --profile full \
+#     --env-file .env.local up --build -d
 #
-# What it changes from docker-compose.yml:
-#   - inference uses the real model file name and the AWS slot layout
-#     (4 slots x 2048 tokens = 8192 total context), 4 threads, 4 CPUs.
-#   - the gateway talks to inference over the compose network, not through the host.
+# What it adds to docker-compose.yml:
+#   - the gateway talks to inference through the internal ALB (internal-alb),
+#     like on AWS, instead of through the host.
+#   - inference uses the real model file and the AWS slot layout, with CPU and
+#     memory limits like the Fargate task (values from .env.local).
 #   - inference has a healthcheck on llama-server /health, and the gateway waits
 #     for it, so the first chats do not get 503 while the model loads.
 #
@@ -16,24 +18,28 @@
 services:
   inference:
     environment:
-      MODEL_PATH: "/models/Qwen3.5-2B-Q4_K_M.gguf"
-      LLAMA_PARALLEL: "4"
-      LLAMA_CTX: "8192"
-      LLAMA_THREADS: "4"
-    volumes:
-      - ./models:/models:ro
-    cpus: 4
+      MODEL_PATH: "/models/${MODEL_FILE:-Qwen3.5-2B-Q4_K_M.gguf}"
+    # Fargate stand-in: inference_cpu=4096 -> 4 CPUs, inference_memory in MiB.
+    cpus: "${LOCAL_INFERENCE_CPUS:-4}"
+    mem_limit: "${INFERENCE_MEMORY:-8192}m"
     healthcheck:
       # llama-server returns 503 "Loading model" until the weights are mapped.
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 5s
       timeout: 3s
       retries: 60
-      start_period: 60s
+      # SPEC health_grace_s: failures during this window do not count, but the
+      # container turns healthy as soon as /health returns 200.
+      start_period: "${HEALTH_GRACE_S:-240}s"
 
   gateway:
     environment:
-      INFERENCE_URL: "http://inference:8080"
+      INFERENCE_URL: "http://internal-alb:8080"
+    # Fargate stand-in: gateway_cpu=512 -> 0.5 CPU, gateway_memory in MiB.
+    cpus: "${LOCAL_GATEWAY_CPUS:-0.5}"
+    mem_limit: "${GATEWAY_MEMORY:-1024}m"
     depends_on:
       inference:
+        condition: service_healthy
+      internal-alb:
         condition: service_healthy

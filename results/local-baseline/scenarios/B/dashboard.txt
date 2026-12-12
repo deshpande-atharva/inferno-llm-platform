@@ -1,0 +1,20 @@
+Inferno LOCAL dashboard   20:43:36   source: results/local-baseline/scenarios/B/.combined
+-----------------------------------------------------------------------------------------
+                                     last 100000s          total
+Requests at public ALB                         12             12
+  2xx                                           2              2
+  429 (rate limited)                            0              0
+  4xx (all)                                     1              1
+  5xx (all)                                     9              9
+  504 (ALB idle timeout)                        9              9
+  502 (target unreachable)                      0              0
+Internal ALB 504 / 5xx                      0 / 0          0 / 0
+Gateway completed (2xx/4xx/5xx)             6/0/6          6/0/6
+TTFT ms p50 / p99                  74438 / 168632 74438 / 168632
+Tokens/s per request (avg)                    4.7            4.7
+SlotsBusy now / max                         0 / 4          max 4
+RequestsQueued now / max                    0 / 3          max 3
+Safety blocks                                   0              0
+Upstream errors (gateway)                       6              6
+
+! 9 5xx at the ALB vs 6 in the gateway: the edge saw failures the app did not.
