@@ -34,6 +34,8 @@ RESULTS ?= local-baseline
 SLOTS ?= 4
 # make logs SERVICE=gateway (empty = all)
 SERVICE ?=
+# Artillery --overrides JSON file for load tests, e.g. load-test/overrides/collapse-3x-local-fast.json
+OVERRIDES ?=
 # Extra args for make dash, e.g. DASH_ARGS="--window 120"
 DASH_ARGS ?=
 # Seconds make up waits for the gateway and the model
@@ -111,11 +113,11 @@ measure:
 load-containment:
 	@mkdir -p $(RESULTS_DIR)
 	set -o pipefail; cd load-test && artillery run --output ../$(RESULTS_DIR)/containment.json \
-	  --target $(URL) load-test-containment.yml | tee ../$(RESULTS_DIR)/containment.txt
+	  --target $(URL) $(if $(OVERRIDES),--overrides "$$(cat ../$(OVERRIDES))") load-test-containment.yml | tee ../$(RESULTS_DIR)/containment.txt
 	$(PYTHON) scripts/summarize_artillery.py $(RESULTS_DIR)/containment.json --name containment
 
 load-collapse:
 	@mkdir -p $(RESULTS_DIR)
 	set -o pipefail; cd load-test && artillery run --output ../$(RESULTS_DIR)/collapse.json \
-	  --target $(URL) load-test.yml | tee ../$(RESULTS_DIR)/collapse.txt
+	  --target $(URL) $(if $(OVERRIDES),--overrides "$$(cat ../$(OVERRIDES))") load-test.yml | tee ../$(RESULTS_DIR)/collapse.txt
 	$(PYTHON) scripts/summarize_artillery.py $(RESULTS_DIR)/collapse.json --name collapse
