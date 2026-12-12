@@ -51,8 +51,24 @@ services:
       AUTH_MODE: "${AUTH_MODE:-none}"
       # Key store for auth_mode=api_key (scripts/mint_api_key.py writes it).
       API_KEYS_FILE: "/keys/api_keys.json"
-      # Not read by the gateway yet (Phase 3): rate limiter and conversation store.
-      REDIS_URL: "redis://redis:6379/0"
+      # Phase 3b: rate limits and leases in Redis (the redis container; ElastiCache on AWS).
+      # RATE_LIMIT_TIERS has no compose default (JSON braces would end ${...});
+      # empty = the gateway's built-in default, the same JSON as cdk/stack.py.
+      REDIS_URL: "${REDIS_URL:-redis://redis:6379/0}"
+      REDIS_TIMEOUT_MS: "${REDIS_TIMEOUT_MS:-100}"
+      REDIS_RETRY_S: "${REDIS_RETRY_S:-5}"
+      GATEWAY_COUNT: "${GATEWAY_COUNT:-1}"
+      ADMISSION_COUNTER: "${ADMISSION_COUNTER:-redis_lease}"
+      LEASE_TTL_S: "${LEASE_TTL_S:-30}"
+      LEASE_RENEW_S: "${LEASE_RENEW_S:-10}"
+      RATE_LIMIT_ENABLED: "${RATE_LIMIT_ENABLED:-true}"
+      RATE_LIMIT_BACKEND: "${RATE_LIMIT_BACKEND:-redis}"
+      RATE_LIMIT_TIERS: "${RATE_LIMIT_TIERS:-}"
+      ANONYMOUS_TIER: "${ANONYMOUS_TIER:-grader}"
+      OTPM_CHARGE_EVERY_N: "${OTPM_CHARGE_EVERY_N:-16}"
+      OTPM_EXHAUSTION_POLICY: "${OTPM_EXHAUSTION_POLICY:-finish}"
+      RATELIMIT_FAIL_MODE: "${RATELIMIT_FAIL_MODE:-open}"
+      # Not read by the gateway yet (Phase 3c): conversation store.
       DYNAMODB_ENDPOINT_URL: "http://dynamodb-local:8000"
     volumes:
       # A directory, not the file: binding a missing file would create a directory.

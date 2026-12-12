@@ -52,7 +52,9 @@ def test_base_urls():
 # stack runs api_key (Phase 3a decision).
 # admission_queue_buffer: 0 locally, 2 in CDK until the Fargate measurement in
 # Phase 9 (results/local-hardened/SUMMARY.txt).
-LOCAL_OVERRIDES = {"auth_mode": "api_key", "admission_queue_buffer": "0"}
+# anonymous_tier: free locally (Scenario G "before" needs real per-user limits);
+# grader in CDK until AWS switches to api_key with a grader key (Phase 3b decision).
+LOCAL_OVERRIDES = {"auth_mode": "api_key", "admission_queue_buffer": "0", "anonymous_tier": "free"}
 
 
 def test_example_env_mirrors_cdk_defaults():
