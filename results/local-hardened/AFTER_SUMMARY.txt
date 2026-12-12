@@ -54,3 +54,11 @@ reference column only. One run per cell.
    they are not slower. Fix responsible: 3a admission control sized from inference_slots (limit = 1 x 1 + 0)
    and 3a cancel on disconnect. Cost: one fewer 200 (5 vs 6) and the slot idles ~2 s between answers (no queue).
    The hardened collapse was started without a pre-run speed check; verified 22/22 before and after, same container.
+
+5. Scenario B, head-of-line blocking (4 x 4096 ctx, ALB 180 s; 6 x ~2,900-token prompts 20 s into containment)
+   before (Phase 2, throttled): long 0/6 delivered (133-139 s prefill each, then 504); short 2 x 200 / 3 x 504 /
+     1 timeout, overlapped short TTFT 22.4 s / 74.4 s / never.
+   after (hardened, 17.7 tok/s): long 6/6 x 400 input_too_long in <= 0.1 s (counted 2,869 real tokens via /tokenize
+     vs estimate 1,360; limit 1,024); short 6/6 x 200, p99 11.5 s, TTFT p50 332 / p99 652 ms, queue 0.
+   Fix: 3a max_input_tokens 1024 + token_count_mode hybrid. Single run; one-shot (no laptop-speed pair needed:
+   the long prompts never reach the model).                                details: after/scenario-B/
