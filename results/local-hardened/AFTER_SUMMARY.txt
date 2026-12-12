@@ -62,3 +62,10 @@ reference column only. One run per cell.
      vs estimate 1,360; limit 1,024); short 6/6 x 200, p99 11.5 s, TTFT p50 332 / p99 652 ms, queue 0.
    Fix: 3a max_input_tokens 1024 + token_count_mode hybrid. Single run; one-shot (no laptop-speed pair needed:
    the long prompts never reach the model).                                details: after/scenario-B/
+
+6. Scenario C, ALB idle timeout 15 s, 512-token essay, 2 non-stream + 2 stream    details: after/scenario-C/
+   before (Phase 2, throttled): non-stream 2 x 504 at 15.0 s, gateway logged 2 x 200 and kept generating 88 s and
+     106 s; stream 2 x 200 at 101.8 s / 52.6 s (the first one slowed by the dead answers).
+   after (hardened, 18.5 tok/s): non-stream 2 x 504 at 15.0 s, gateway 2 x 499 cancelled at 15.0 s (247 / 235 tokens),
+     0 s of work after the client left; stream 2 x 200 at 30.3 s / 32.3 s (no interference); holdback +0.3-0.5 s TTFT.
+   Fix: 3a cancel on disconnect + streaming; the idle timeout still cuts non-stream (by design: stream long answers).
