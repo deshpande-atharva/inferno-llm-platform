@@ -165,6 +165,25 @@ services:
       timeout: 3s
       retries: 12
 
+  # Phase 5: dev OIDC issuer (LOCAL ONLY; Cognito Hosted UI on AWS). Serves /idp/*:
+  # login page + code/PKCE + refresh for the UI, JWKS for the gateway (auth_mode=jwt).
+  # The browser reaches it through the alb (/idp/ -> here); the gateway over the network.
+  dev-issuer:
+    profiles: ["full", "deps"]
+    build: ./services/dev_issuer
+    ports:
+      - "127.0.0.1:9000:9000"
+    environment:
+      ISSUER: "${JWT_ISSUER:-http://localhost:8080/idp}"
+      CLIENT_ID: "${JWT_AUDIENCE:-inferno-web}"
+      REDIRECT_URIS: "${DEV_ISSUER_REDIRECT_URIS:-http://localhost:8080/callback,http://localhost:8080/login,http://localhost:3000/callback,http://localhost:3000/login}"
+      ACCESS_TOKEN_TTL_S: "${DEV_ISSUER_ACCESS_TOKEN_TTL_S:-900}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   redis:
     profiles: ["full", "deps"]
     image: redis:7.4-alpine

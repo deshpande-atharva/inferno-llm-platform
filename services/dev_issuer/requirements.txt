@@ -1,0 +1,4 @@
+# Dev OIDC issuer (LOCAL ONLY, never deployed). Same JWT library as the gateway.
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pyjwt[crypto]>=2.8

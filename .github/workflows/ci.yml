@@ -25,6 +25,7 @@ jobs:
           cache-dependency-path: |
             requirements-dev.txt
             services/gateway/requirements.txt
+            services/dev_issuer/requirements.txt
             scripts/requirements.txt
 
       - name: Install dependencies
@@ -32,6 +33,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt \
             -r services/gateway/requirements.txt \
+            -r services/dev_issuer/requirements.txt \
             -r scripts/requirements.txt
 
       - name: ASCII check (tracked files)
