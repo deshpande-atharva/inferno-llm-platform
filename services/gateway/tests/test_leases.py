@@ -215,3 +215,47 @@ async def test_app_redis_down_still_serves(monkeypatch, server, redis, upstream,
                                                    "max_tokens": 4})
     assert resp.status_code == 200
     assert any("RateLimiterDegraded" in d for d in emf_lines(capsys.readouterr().out))
+
+
+async def test_global_set_has_no_key_ttl_so_dead_leases_are_counted(redis, capsys):
+    """Scenario H rerun regression: the renewer used to put a 31 s key TTL on
+    the global set; with the only gateway dead, Redis dropped the whole key
+    and AdmissionLeasesExpired stayed 0. Now the set never expires as a key,
+    and the next acquire removes, counts and logs all 4 dead leases."""
+    clock = Clock()
+    dead, renewer = lease_counter(redis, clock, limit=4, ttl=30)
+    for _ in range(4):
+        assert await dead.try_acquire()
+    clock.advance(10)
+    assert await renewer.renew_once() == 4
+    assert await redis.ttl(ADMISSION_LEASES_KEY) == -1  # no key TTL
+    # the task dies; the next gateway starts and probes until the leases expire
+    fresh, _ = lease_counter(redis, clock, limit=4, ttl=30)
+    clock.advance(29)
+    assert await fresh.try_acquire() is None
+    clock.advance(2)
+    assert await fresh.try_acquire() is not None
+    out = capsys.readouterr().out
+    assert metric_sum(out, "AdmissionLeasesExpired") == 4
+    assert log_events(out, "admission_leases_expired")[0]["expired"] == 4
+
+
+async def test_acquire_clears_a_ttl_left_by_an_older_gateway(redis):
+    clock = Clock()
+    c, _ = lease_counter(redis, clock, limit=4)
+    await c.try_acquire()
+    await redis.expire(ADMISSION_LEASES_KEY, 31)  # what the old renewer did
+    await c.try_acquire()
+    assert await redis.ttl(ADMISSION_LEASES_KEY) == -1
+
+
+async def test_renewer_refreshes_key_ttl_only_for_user_sets(redis):
+    clock = Clock()
+    renewer = LeaseRenewer(redis, 30, clock)
+    await redis.zadd("inferno:user:{u}:leases", {"m1": clock() + 30})
+    await redis.zadd(ADMISSION_LEASES_KEY, {"m2": clock() + 30})
+    renewer.add("inferno:user:{u}:leases", "m1", key_ttl=True)
+    renewer.add(ADMISSION_LEASES_KEY, "m2")
+    await renewer.renew_once()
+    assert 0 < await redis.ttl("inferno:user:{u}:leases") <= 31
+    assert await redis.ttl(ADMISSION_LEASES_KEY) == -1

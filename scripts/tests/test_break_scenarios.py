@@ -89,3 +89,89 @@ def test_outcome_names_the_limit():
     assert bs.outcome(429, {"error": "overloaded"}) == "429:overloaded"  # 3a gateways
     assert bs.outcome(200, {}) == "200"
     assert bs.tally([{"outcome": "200"}, {"outcome": "200"}, {"outcome": "429:otpm"}]) == {"200": 2, "429:otpm": 1}
+
+
+# ---- deploy/reset --local save the replaced deployment's logs first --------
+class FakeRun:
+    """Stands in for subprocess.run: records commands, answers ps / logs."""
+
+    def __init__(self, services=("gateway", "alb", "redis")):
+        self.calls = []
+        self.services = services
+
+    def __call__(self, cmd, **kwargs):
+        import subprocess
+
+        self.calls.append(cmd)
+        out = ""
+        if "ps" in cmd:
+            out = "\n".join(self.services) + "\n"
+        elif "logs" in cmd:
+            out = "log of {}\n".format(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
+
+def test_logs_dir_for_labels():
+    assert bs.logs_dir_for("scenario H", "res", "T") == "res/scenario-H/logs/before-T"
+    assert bs.logs_dir_for("scenario H after", "res", "T") == "res/scenario-H/logs/after-T"
+    assert bs.logs_dir_for("reset", "res", "T") == "res/logs/reset-T"
+    assert bs.logs_dir_for(None, "res", "T") == "res/logs/baseline-T"
+
+
+def test_previous_deployment_reads_label_and_time(tmp_path, monkeypatch):
+    monkeypatch.setattr(bs.local_stack, "REPO_ROOT", tmp_path)
+    assert bs.previous_deployment(tmp_path) == (None, None)
+    (tmp_path / ".env.scenario").write_text(bs.scenario_env_text({"admission_counter": "redis_lease"},
+                                                                 "scenario H after"))
+    label, since = bs.previous_deployment(tmp_path)
+    assert label == "scenario H after" and since > 0
+
+
+def test_save_service_logs_every_service_since(tmp_path, monkeypatch):
+    monkeypatch.setattr(bs.local_stack, "REPO_ROOT", tmp_path)
+    run = FakeRun()
+    saved = bs.save_service_logs("windows", str(tmp_path / "out"), since=0.0 + 1797046000, run=run)
+    assert saved == ["gateway", "alb", "redis"]
+    assert (tmp_path / "out" / "log_gateway.txt").read_text() == "log of gateway\n"
+    logs_cmd = [c for c in run.calls if "logs" in c][0]
+    assert logs_cmd[logs_cmd.index("--since") + 1] == "2026-12-12T03:26:40Z"
+
+
+def test_deploy_apply_saves_logs_before_recreating(tmp_path, monkeypatch):
+    """Order matters: logs of the OLD deployment, named by the OLD .env.scenario,
+    are saved before .env.scenario is rewritten and before compose up -d."""
+    monkeypatch.setattr(bs.local_stack, "REPO_ROOT", tmp_path)
+    monkeypatch.setenv("MACHINE", "windows")
+    (tmp_path / ".env.scenario").write_text(bs.scenario_env_text({"admission_counter": "redis_incr"},
+                                                                 "scenario H"))
+    run = FakeRun()
+    events = []
+    real_save = bs.save_service_logs
+
+    def save(machine, dest, since, *_):
+        events.append(("save", (tmp_path / ".env.scenario").read_text()))
+        return real_save(machine, dest, since, run=run)
+
+    def up(cmd, **kwargs):
+        events.append(("up", cmd[-2:]))
+
+    monkeypatch.setattr(bs, "save_service_logs", save)
+    monkeypatch.setattr(bs.subprocess, "run", up)
+    monkeypatch.setattr(bs, "wait_ready", lambda url: True)
+    bs.do_deploy_local({"admission_counter": "redis_lease"}, apply=True, label="scenario H after",
+                       results_dir="res")
+    assert [e[0] for e in events] == ["save", "up"]
+    assert "(scenario H)" in events[0][1]  # the replaced deployment's file, not the new one
+    saved = list((tmp_path / "res" / "scenario-H" / "logs").iterdir())
+    assert len(saved) == 1 and saved[0].name.startswith("before-")
+    assert sorted(f.name for f in saved[0].iterdir()) == ["log_alb.txt", "log_gateway.txt", "log_redis.txt"]
+    assert "(scenario H after)" in (tmp_path / ".env.scenario").read_text()
+
+
+def test_no_save_logs(tmp_path, monkeypatch):
+    monkeypatch.setattr(bs.local_stack, "REPO_ROOT", tmp_path)
+    monkeypatch.setenv("MACHINE", "windows")
+    monkeypatch.setattr(bs, "save_previous_logs", lambda *a: (_ for _ in ()).throw(AssertionError("saved")))
+    monkeypatch.setattr(bs.subprocess, "run", lambda cmd, **kw: None)
+    monkeypatch.setattr(bs, "wait_ready", lambda url: True)
+    bs.do_deploy_local({}, apply=True, label="reset", save_logs=False)

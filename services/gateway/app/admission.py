@@ -52,6 +52,10 @@ if n >= tonumber(ARGV[2]) then
   return {0, n, expired}
 end
 redis.call('ZADD', KEYS[1], ARGV[3], ARGV[4])
+-- The global set never carries a key TTL: if it expired as a whole, the leases
+-- of a dead task would vanish uncounted (no AdmissionLeasesExpired; Scenario H
+-- rerun). PERSIST also clears a TTL left by an older gateway version.
+redis.call('PERSIST', KEYS[1])
 return {1, n + 1, expired}
 """
 
@@ -134,10 +138,16 @@ class LeaseRenewer:
         self.redis = redis
         self.ttl_s = ttl_s
         self.clock = clock
-        self._held: dict[tuple[str, str], None] = {}
+        # (key, member) -> whether the key carries a TTL that renewals refresh
+        self._held: dict[tuple[str, str], bool] = {}
 
-    def add(self, key: str, member: str) -> None:
-        self._held[(key, member)] = None
+    def add(self, key: str, member: str, key_ttl: bool = False) -> None:
+        """key_ttl: refresh the KEY's TTL on renewal too. Only per-user lease
+        sets use it (spoofed user_ids must not pile up in memory). The global
+        admission set must not: when its only holders die, the expired leases
+        have to be removed (and counted) by the next acquire, not dropped
+        silently with the whole key."""
+        self._held[(key, member)] = key_ttl
 
     def discard(self, key: str, member: str) -> None:
         self._held.pop((key, member), None)
@@ -156,13 +166,13 @@ class LeaseRenewer:
             return 0
         score = self.expiry()
         pipe = self.redis.pipeline(transaction=False)
-        keys = set()
-        for key, member in list(self._held):
+        ttl_keys = set()
+        for (key, member), key_ttl in list(self._held.items()):
             pipe.zadd(key, {member: score}, xx=True)
-            keys.add(key)
-        # Per-user lease sets carry a key TTL (spoofed IDs must not pile up in
-        # memory); keep it ahead of the leases it holds.
-        for key in keys:
+            if key_ttl:
+                ttl_keys.add(key)
+        # Per-user lease sets: keep the key TTL ahead of the leases it holds.
+        for key in ttl_keys:
             pipe.expire(key, self.key_ttl())
         await pipe.execute()
         return len(self._held)
