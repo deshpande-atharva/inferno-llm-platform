@@ -1,0 +1,6 @@
+LOCAL load-test summary (scripts/summarize_artillery.py). Times in seconds.
+timeouts/errors = client-side timeouts (/ all Artillery errors when different).
+
+| run      | requests | 200 | 429 | 5xx | 504 | timeouts/errors | p50 s | p95 s | p99 s | 2xx p50 s | 2xx p99 s |
+|----------|----------|-----|-----|-----|-----|-----------------|-------|-------|-------|-----------|-----------|
+| collapse | 10       | 5   | 5   | 0   | 0   | 0               | 0.0   | 53.7  | 53.7  | 51.6      | 53.7      |
