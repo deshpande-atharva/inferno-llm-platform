@@ -47,8 +47,15 @@ def test_base_urls():
     assert local_stack.base_url("mac") == "http://127.0.0.1:8000"
 
 
+# Deliberate LOCAL differences from cdk/stack.py DEFAULTS (key -> local value).
+# auth_mode: CDK keeps none so the TAs' Artillery works without a key; the local
+# stack runs api_key (Phase 3a decision).
+LOCAL_OVERRIDES = {"auth_mode": "api_key"}
+
+
 def test_example_env_mirrors_cdk_defaults():
-    """Every cdk/stack.py DEFAULTS key has an upper-case line in .env.local.example."""
+    """Every cdk/stack.py DEFAULTS key has an upper-case line in .env.local.example,
+    with the same value unless listed in LOCAL_OVERRIDES."""
     import ast
 
     root = local_stack.REPO_ROOT
@@ -64,4 +71,9 @@ def test_example_env_mirrors_cdk_defaults():
             name, _, value = line.partition("=")
             env[name] = value
     for key, value in keys.items():
-        assert env.get(key.upper()) == value, key
+        assert env.get(key.upper()) == LOCAL_OVERRIDES.get(key, value), key
+
+
+def test_inference_urls_bypass_the_gateway():
+    assert local_stack.inference_url("windows") == "http://127.0.0.1:8081"
+    assert local_stack.inference_url("mac") == "http://127.0.0.1:8080"

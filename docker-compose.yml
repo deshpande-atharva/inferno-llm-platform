@@ -33,11 +33,30 @@ services:
       SAFETY_MODE: "${SAFETY_MODE:-off}"
       ENABLE_THINKING: "${ENABLE_THINKING:-false}"
       EMIT_METRICS: "${EMIT_METRICS:-false}"
-      EXPOSE_DEBUG: "${EXPOSE_DEBUG:-true}"
+      EXPOSE_DEBUG: "${EXPOSE_DEBUG:-false}"
       METRICS_POLL_S: "${METRICS_POLL_S:-10}"
+      # Phase 3a (same names and defaults as cdk/stack.py DEFAULTS)
+      INFERENCE_SLOTS: "${INFERENCE_SLOTS:-4}"
+      INFERENCE_COUNT: "${INFERENCE_COUNT:-1}"
+      ADMISSION_QUEUE_BUFFER: "${ADMISSION_QUEUE_BUFFER:-2}"
+      ADMISSION_RETRY_AFTER_S: "${ADMISSION_RETRY_AFTER_S:-20}"
+      MAX_OUTPUT_TOKENS: "${MAX_OUTPUT_TOKENS:-512}"
+      MAX_TOKENS_POLICY: "${MAX_TOKENS_POLICY:-reject}"
+      MAX_INPUT_TOKENS: "${MAX_INPUT_TOKENS:-1024}"
+      TOKEN_COUNT_MODE: "${TOKEN_COUNT_MODE:-hybrid}"
+      TOKENIZE_THRESHOLD_RATIO: "${TOKENIZE_THRESHOLD_RATIO:-0.4}"
+      TOKENIZE_FALLBACK_MULTIPLIER: "${TOKENIZE_FALLBACK_MULTIPLIER:-2.5}"
+      TOKENIZE_TIMEOUT_S: "${TOKENIZE_TIMEOUT_S:-3}"
+      DISCONNECT_POLL_S: "${DISCONNECT_POLL_S:-1}"
+      AUTH_MODE: "${AUTH_MODE:-none}"
+      # Key store for auth_mode=api_key (scripts/mint_api_key.py writes it).
+      API_KEYS_FILE: "/keys/api_keys.json"
       # Not read by the gateway yet (Phase 3): rate limiter and conversation store.
       REDIS_URL: "redis://redis:6379/0"
       DYNAMODB_ENDPOINT_URL: "http://dynamodb-local:8000"
+    volumes:
+      # A directory, not the file: binding a missing file would create a directory.
+      - ./local/keys:/keys:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

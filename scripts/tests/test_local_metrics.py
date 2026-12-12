@@ -83,3 +83,15 @@ def test_replay_file(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr("sys.argv", ["local_metrics.py", "--file", str(log)])
     assert lm.main() == 0
     assert "TTFT ms p50 / p99" in capsys.readouterr().out
+
+
+def test_phase3a_counters_summed_and_rendered():
+    lines = [emf(1_000_000, AdmissionRejected=1), emf(1_001_000, AdmissionRejected=1),
+             emf(1_002_000, ClientDisconnects=1), emf(1_003_000, InputTooLong=1)]
+    events = [lm.parse_line(x) for x in lines]
+    tot = lm.summarize(events, None, None)
+    assert tot["counters"]["AdmissionRejected"] == 2
+    assert tot["counters"]["ClientDisconnects"] == 1
+    assert tot["counters"]["AuthFailures"] == 0
+    text = lm.render(tot, tot, 60, "test", 1003.0)
+    assert "429 overloaded (admission)" in text
