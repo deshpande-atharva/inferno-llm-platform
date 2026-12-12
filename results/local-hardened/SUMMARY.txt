@@ -1,0 +1,19 @@
+LOCAL "after" results (Phase 3a), 2026-12-12. Same laptop and model as results/local-baseline/SUMMARY.txt (i7-1165G7,
+WSL2, inference container 4 CPUs / 4 threads, Qwen3.5-2B Q4_K_M, 4 slots x 2,048 ctx, ALB idle 60 s), collapse test
+(10 arrivals / 60 s, non-stream, max_tokens 200), gateway with Phase 3a (admission control, cancel on disconnect,
+max_output_tokens 512, max_input_tokens 1024, AUTH_MODE=api_key). One run per row; the laptop throttles about 2x.
+Details: collapse/ and collapse-buffer0/ (summary.txt, observation.txt, dashboard.txt, logs).
+
+| Collapse run | In-flight limit | 200 | 429 | 504 | 2xx p50 / p99 s | TTFT p50 / p99 ms | Queued in llama-server (max) | Work after client left |
+|--------------|-----------------|-----|-----|-----|-----------------|-------------------|------------------------------|------------------------|
+| baseline (no Phase 3a) | none | 1 | 0 | 9 | 36.0 / 36.0 | - | - | every 504'd answer kept generating |
+| Phase 3a, buffer 2 | 4 + 2 = 6 | 4 | 3 (3-4 ms) | 3 (60.0 s) | 51.6 / 52.6 | 2,457 / 29,873 | 2 | none: 3 cancelled 50-65 ms after the 504 |
+| Phase 3a, buffer 0 | 4 + 0 = 4 | 6 | 4 (3-6 ms) | 0 | 47.6 / 50.5 | 484 / 1,629 | 0 | none (nothing to cancel) |
+
+Findings:
+- Admission control turns overload into fast, explicit 429s (Retry-After 20) instead of a silent queue ending in 504s.
+- Cancel on disconnect works under load: llama-server logged "stop: cancel task" for each 504'd request (buffer 2 run).
+- On this CPU the queue buffer is harmful for non-stream clients: a queued request waits ~50 s for a slot and then
+  needs ~50 s more, past the 60 s ALB idle timeout. buffer 0 delivered 6 answers vs 4, 0 vs 3 x 504, TTFT p99 1.6 s vs
+  29.9 s. Decision: admission_queue_buffer=0 locally (.env.local.example); the CDK default stays 2 until the Fargate
+  measurement in Phase 9 (faster CPUs give a queued request more room inside the timeout).

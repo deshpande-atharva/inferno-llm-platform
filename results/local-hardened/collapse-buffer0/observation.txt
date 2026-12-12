@@ -1,0 +1,12 @@
+Collapse LOCAL "after", admission_queue_buffer=0 (Phase 3a comparison; 10 arrivals / 60 s, 4 slots, admission limit 4 + 0 = 4,
+AUTH_MODE=api_key with the grader key, ALB idle 60 s, non-stream 200-token answers), run 2026-12-12T02:32:14Z,
+override in .env.scenario only.
+Artillery: 6x 200 (22.0 / 34.4 / 47.2 / 49.5 / 51.0 / 52.3 s), 4x 429 in 3-6 ms, 0x 504; buffer 2 was 4x 200, 3x 429, 3x 504.
+RequestsQueued stayed 0 (nothing waited inside llama-server), SlotsBusy max 4, TTFT p50 484 ms / p99 1,629 ms (buffer 2:
+2,457 / 29,873 ms). Every admitted request started at once and finished inside the 60 s ALB idle timeout, so there was
+nothing to cancel (ClientDisconnects 0) and no slot time was spent on answers nobody received.
+The buffer's 2 extra places only converted fast 429s into 504s: a queued request waits a whole answer (~50 s at full load)
+before its first token, and 200 tokens at full load take another ~50 s, so it cannot fit in 60 s on this laptop.
+Caveat: one run per setting on a laptop that throttles about 2x (results/local-baseline/diag); the first answer took 22.0 s
+here vs 33.2 s in the buffer-2 run, so part of the gap may be CPU speed. The 504s, TTFT and queue depth follow from
+admission, not speed.
