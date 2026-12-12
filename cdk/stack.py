@@ -114,7 +114,10 @@ DEFAULTS = {
     "safety_holdback_chars": "0",     # SPEC: layered streaming holdback; 0 = auto (longest secret + 8)
     "safety_min_partial_chars": "8",  # SPEC: layered: this many consecutive secret chars = a leak
     "classifier_mode": "off",         # SPEC: off | stub (Phase 7: ML injection classifier)
-    "classifier_threshold": "0.5",    # SPEC: classifier score that blocks
+    "classifier_threshold": "0.5",
+    # SPEC: special/control tokens rejected in client content (safety_mode != off):
+    # model (discovered from llama-server /props + /tokenize, fallback list until then) | fallback
+    "reserved_tokens_mode": "model",    # SPEC: classifier score that blocks
     # Network / lifecycle
     "alb_idle_timeout_s": "60",       # SPEC: applies to BOTH ALBs
     "health_grace_s": "240",          # SPEC: seconds before ECS trusts health checks
@@ -316,6 +319,7 @@ class LlmServingStack(Stack):
                 "SAFETY_MIN_PARTIAL_CHARS": ctx("safety_min_partial_chars"),
                 "CLASSIFIER_MODE": ctx("classifier_mode"),
                 "CLASSIFIER_THRESHOLD": ctx("classifier_threshold"),
+                "RESERVED_TOKENS_MODE": ctx("reserved_tokens_mode"),
                 "ENABLE_THINKING": ctx("enable_thinking"),
                 "METRIC_NAMESPACE": METRIC_NAMESPACE,
                 "EXPOSE_DEBUG": ctx("expose_debug"),
