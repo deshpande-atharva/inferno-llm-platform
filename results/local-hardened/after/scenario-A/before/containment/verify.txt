@@ -1,0 +1,7 @@
+  OK    .env.scenario label 'scenario A professor' names profile 'professor'
+  OK    gateway image inferno-gateway-professor == inferno-gateway-professor
+  OK    gateway started after the last deploy (22:35:38Z >= 22:35:10Z)
+  OK    startup line is the Phase 2 core (no admission_limit, no auth_mode)
+  OK    llama-server slots = 1 (want INFERENCE_SLOTS 1)
+  OK    alb ALB_IDLE_TIMEOUT_S = 60 (want 60)
+VERIFY OK: running stack = profile 'professor' (6 checks).
