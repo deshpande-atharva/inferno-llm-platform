@@ -4,6 +4,7 @@ refund on overloaded, tiers from the key record, and Scenario G (spoofable
 body user_id) before/after."""
 
 import json
+import time
 from functools import partial
 
 import anyio
@@ -252,19 +253,24 @@ async def test_limits_off_sends_no_headers(gateway, upstream):
 
 
 # ------------------------------------------------------- Redis-backed app
-def redis_app(redis, **env):
+def redis_app(redis, clock=None, **env):
     from app.routes import create_app
 
     full = {**BASE_ENV, "RATE_LIMIT_ENABLED": "true", "RATE_LIMIT_BACKEND": "redis",
             "ADMISSION_COUNTER": "redis_lease", "ANONYMOUS_TIER": "free", **env}
-    return create_app(Settings.from_env(full), redis_client=redis)
+    if clock is None:
+        return create_app(Settings.from_env(full), redis_client=redis)
+    return create_app(Settings.from_env(full), redis_client=redis, clock=clock)
 
 
 @pytest.mark.parametrize("stream", [False, True])
 async def test_redis_app_settles_and_releases(upstream, tokenize, stream):
     redis = fakeredis.FakeAsyncRedis(decode_responses=True)
     upstream.post(CHAT_URL).mock(return_value=text_stream("a", "b", usage_tokens=2, prompt_tokens=67))
-    app = redis_app(redis)
+    # Frozen clock: with the real one the buckets refill between requests and
+    # the exact-balance asserts below flake on a slow machine.
+    now = time.time()
+    app = redis_app(redis, clock=lambda: now)
     async with running(app) as client:
         for _ in range(3):
             resp = await client.post("/v1/chat", json=dict(BODY, stream=stream, user_id="r"))
