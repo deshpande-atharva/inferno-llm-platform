@@ -110,6 +110,10 @@ class ConversationRepository(ABC):
     async def delete(self, user_id: str, conv_id: str) -> bool: ...
 
     @abstractmethod
+    async def rename(self, user_id: str, conv_id: str, title: str) -> Conversation | None:
+        """Set the title (Phase 5, the UI's rename). None when it does not exist."""
+
+    @abstractmethod
     async def acquire_turn(self, user_id: str, conv_id: str, lock_id: str, ttl_s: float) -> bool:
         """Take the turn lock: True if free, expired, or already ours."""
 
@@ -167,6 +171,13 @@ class InMemoryConversationRepository(ConversationRepository):
 
     async def delete(self, user_id: str, conv_id: str) -> bool:
         return self._convs.pop((user_id, conv_id), None) is not None
+
+    async def rename(self, user_id: str, conv_id: str, title: str) -> Conversation | None:
+        c = self._convs.get((user_id, conv_id))
+        if c is None:
+            return None
+        c.conv = replace(c.conv, title=title)
+        return c.conv
 
     async def acquire_turn(self, user_id: str, conv_id: str, lock_id: str, ttl_s: float) -> bool:
         c = self._convs.get((user_id, conv_id))
@@ -286,6 +297,18 @@ class DynamoConversationRepository(ConversationRepository):
         items = await self.table.query(conv_pk(conv_id), "MSG#")
         await self.table.batch_delete([(i["PK"], i["SK"]) for i in items])
         return True
+
+    async def rename(self, user_id: str, conv_id: str, title: str) -> Conversation | None:
+        """Conditional on existence (a deleted conversation is not resurrected).
+        updated_at is NOT touched: renaming is not activity."""
+        try:
+            await self.table.update(user_pk(user_id), conv_sk(conv_id), "SET title = :title",
+                                    {":title": title}, condition="attribute_exists(PK)")
+        except Exception as exc:
+            if is_conditional_failure(exc):
+                return None
+            raise
+        return await self.get(user_id, conv_id)
 
     async def acquire_turn(self, user_id: str, conv_id: str, lock_id: str, ttl_s: float) -> bool:
         now = self.clock()

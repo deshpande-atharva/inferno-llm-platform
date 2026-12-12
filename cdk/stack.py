@@ -88,7 +88,8 @@ DEFAULTS = {
         '{"free":{"rpm":10,"itpm":2000,"otpm":400,"concurrency":2},'
         '"pro":{"rpm":30,"itpm":8000,"otpm":1600,"concurrency":4},'
         '"admin":{"rpm":60,"itpm":16000,"otpm":3200,"concurrency":4},'
-        '"grader":{"rpm":1200,"itpm":100000,"otpm":100000,"concurrency":256}}'
+        '"grader":{"rpm":1200,"itpm":100000,"otpm":100000,"concurrency":256},'
+        '"trial":{"rpm":3,"itpm":2000,"otpm":400,"concurrency":1}}'
     ),
     # SPEC: tier for auth_mode=none (body user_id). grader until Phase 3c puts the
     # key store on AWS and we switch to auth_mode=api_key with a grader key.
