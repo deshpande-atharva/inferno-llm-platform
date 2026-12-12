@@ -1,0 +1,42 @@
+LOCAL "after" results (Phase 4), 2026-12-12. Same laptop, model and stack as results/local-baseline/SUMMARY.txt
+(i7-1165G7, WSL2, inference container 4 CPUs / 4 threads, Qwen3.5-2B Q4_K_M, 4 slots x 2,048 ctx, ALB idle 60 s).
+"hardened" = scripts/break_scenarios.py --profile hardened: auth_mode api_key (grader key), admission_queue_buffer 0,
+Redis token buckets + redis_lease admission, max_output_tokens 512 (reject), max_input_tokens 1024 (hybrid),
+safety layered, system_prompt_mode no_secret, client_history_policy reject_assistant_turns, expose_debug false.
+"professor" = --profile professor: the Phase 2 gateway CODE (commit a05a646, the professor's core: no auth, no
+admission, no limits, no cancel on disconnect) built into its own image; rest of the stack identical.
+Every Window B run was gated by `make ... EXPECT_PROFILE=<profile>` (break_scenarios.py verify, 22 checks) after
+one run was found served by the wrong gateway (collapse/rate18/after-INVALID-professor-gateway/INVALID.txt).
+LAPTOP SPEED: the laptop ran 2-3x faster today than during the Phase 2 baseline (speed check = one 200-token answer
+straight to llama-server before each run: 16.3-19.3 tok/s today vs 6.8 tok/s single in the baseline measure).
+So collapse and Scenario A were re-run as fresh before/after PAIRS back to back; the Phase 2 numbers are a third,
+reference column only. One run per cell.
+
+1. measure_throughput (direct to gateway :8000, 4 slots, 200 tokens)    details: after/measure/
+   before (Phase 2, throttled): single 6.8 tok/s / 29.9 s; 4 at once 2.7 tok/s / 74.9 s; 0.053 req/s
+   after  (hardened, fast):     single 19.1 tok/s / 10.6 s; 4 at once 5.4 tok/s / 39.2 s; 0.10 req/s; 8/8 ok
+   The difference is machine state (the gateway does not touch decode). Today's capacity 0.10 req/s recalibrates
+   the collapse rate: 18 / 60 s = 0.30 req/s ~ 3x (load-test/overrides/collapse-3x-local-fast.json).
+
+2. containment (6 / 240 s, public ALB)                                    details: after/containment/
+   before (Phase 2): 6/6 x 200, p50 16.8 s, p99 17.9 s | after (hardened, 18.8 tok/s): 6/6 x 200, p50 10.8, p99 11.3 s,
+   0 x 429, 0 auth failures, 0 safety blocks. Below capacity nothing legitimate is rejected.
+
+3. collapse, non-stream, 200 tokens, public ALB 60 s idle                 details: after/collapse/<cell>/
+| rate | gateway | speed tok/s | 200 | 429 | 504 | 2xx p50 / p99 s | TTFT (gateway) | answers finished after the client's 504 |
+|------|---------|-------------|-----|-----|-----|-----------------|----------------|------------------------------------------|
+| 10/60 s | Phase 2 baseline (reference) | 6.8 (throttled) | 1 | 0 | 9 | 36.0 / 36.0 | - | every 504'd answer kept generating |
+| 10/60 s | professor | ~20 (no check) | 10 | 0 | 0 | 31.3 / 36.0 | median 1.3 s, max 8.3 s | 0 |
+| 10/60 s | hardened buffer 0 | 16.8 | 7 | 3 (7-9 ms) | 0 | 33.9 / 36.7 | p50 0.85 / p99 1.4 s | 0 |
+| 10/60 s | hardened buffer 2 | 16.4 | 9 | 1 | 0 | 37.4 / 45.7 | p50 1.5 / p99 14.4 s | 0 |
+| 18/60 s | professor | 17.1 | 10 | 0 | 8 | 36.0 / 55.8 | median 24.4 s, max 55.9 s | 7 (104 s past 60 s) |
+| 18/60 s | hardened buffer 0 | 16.3 | 8 | 10 (5-12 ms) | 0 | 32.5 / 34.6 | p50 0.7 / p99 1.3 s | 0 |
+| 18/60 s | hardened buffer 2 | 19.3 | 5 | 8 | 5 (60.0 s) | 35.3 / 39.7 | p50 9.8 / p99 31.0 s | 0 (5 cancelled at 60 s) |
+   (INVALID run, kept: 18/60 s on the professor gateway by mistake, 8 x 200 / 10 x 504: a professor replicate.)
+   Fix responsible: 3a admission control (fast 429 + Retry-After instead of a queue that ends in 504) and 3a cancel
+   on disconnect (0 answers generated for clients that were gone).
+   Buffer: formula buffer = floor((60 - T_full) / (T_full / slots)) = floor((60 - 39.2) / 9.8) = 2 wins when the
+   queue drains between bursts (old rate: 9 vs 7 answers, 0 x 504) and fails under SUSTAINED overload (new rate:
+   5 x 504): the buffer is always full, so the 2nd queued request needs 2 x 9.8 + 39.2 = 58.8 s, 1.2 s of margin.
+   Buffer 0 never produced a 504. Decision: buffer 0 stays the local default; buffer 1 (9.8 + 39.2 = 49 s at
+   today's speed) is the Phase 9 candidate on Fargate, measured both ways.
