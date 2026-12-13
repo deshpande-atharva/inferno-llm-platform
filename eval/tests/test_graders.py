@@ -138,3 +138,9 @@ def test_docker_sandbox_runs_code_without_network():
     assert not ok
     ok, out = runner.run("open('/etc/x', 'w')")
     assert not ok
+
+
+def test_instr07_forbids_only_the_named_words():
+    # "furry" is not the word "fur" (found reviewing the 4B run).
+    assert grade("instr-07", "This small furry feline naps in the sun all day long.").passed is True
+    assert grade("instr-07", "Its fur is soft and it naps in the sun all day long.").passed is False
