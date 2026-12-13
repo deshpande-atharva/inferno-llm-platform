@@ -29,25 +29,25 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
       ref={ref}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="m-auto w-[min(420px,92vw)] rounded-2xl border border-line bg-card p-0 text-ink shadow-card backdrop:bg-black/30 backdrop:backdrop-blur-[2px]"
+      className="m-auto w-[min(416px,92vw)] rounded-xl border border-line bg-card p-0 text-ink shadow-card backdrop:bg-black/30"
     >
-      <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-        <h2 className="display text-lg">Keyboard shortcuts</h2>
+      <div className="flex h-12 items-center justify-between border-b border-line px-4">
+        <h2 className="text-base font-medium">Keyboard shortcuts</h2>
         <button onClick={onClose} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-paper-2" aria-label="Close">
           <X className="h-4 w-4" aria-hidden />
         </button>
       </div>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2.5 px-5 py-4 text-sm">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 px-4 py-4 text-base">
         {SHORTCUTS.map(([k, v]) => (
           <div key={k} className="contents">
             <dt>
-              <kbd className="num rounded-md border border-line-strong bg-paper px-1.5 py-0.5 text-[11px]">{k}</kbd>
+              <kbd className="num rounded-sm border border-line bg-paper px-1 text-xs whitespace-nowrap">{k}</kbd>
             </dt>
             <dd className="text-ink-2">{v}</dd>
           </div>
         ))}
       </dl>
-      <p className="border-t border-line px-5 py-3 text-xs text-muted">On a Mac, Cmd works wherever Ctrl is shown.</p>
+      <p className="border-t border-line px-4 py-3 text-sm text-muted">On a Mac, Cmd works wherever Ctrl is shown.</p>
     </dialog>
   );
 }

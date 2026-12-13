@@ -22,15 +22,15 @@ export default function CallbackPage() {
   if (!error) return <BootScreen label="Signing you in" />;
   return (
     <main className="grid min-h-dvh place-items-center p-6">
-      <div className="w-full max-w-sm animate-rise">
+      <div className="w-full max-w-[360px]">
         <Wordmark />
-        <h1 className="display mt-8 text-2xl">Sign-in didn&rsquo;t finish</h1>
-        <p role="alert" className="mt-2 text-sm text-muted">
+        <h1 className="mt-8 text-xl font-medium">Sign-in didn&rsquo;t finish</h1>
+        <p role="alert" className="mt-2 text-base text-muted">
           {error}
         </p>
         <a
           href="/login/"
-          className="mt-6 inline-block rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-paper hover:opacity-90"
+          className="mt-6 inline-flex h-8 items-center rounded-md bg-accent px-3 text-base font-medium text-accent-fg hover:opacity-90"
         >
           Sign in again
         </a>

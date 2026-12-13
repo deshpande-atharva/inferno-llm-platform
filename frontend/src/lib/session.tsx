@@ -102,8 +102,8 @@ export function InfernoProvider({ children }: { children: React.ReactNode }) {
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center">
         <div>
-          <p className="display text-2xl">Inferno could not start</p>
-          <p className="mt-2 text-muted">The runtime configuration did not load ({configError}). Reload to try again.</p>
+          <p className="text-xl font-medium">Inferno could not start</p>
+          <p className="mt-2 text-base text-muted">The configuration didn&rsquo;t load ({configError}). Reload the page.</p>
         </div>
       </div>
     );
@@ -141,11 +141,9 @@ export function RequireAuth({ children, admin = false }: { children: React.React
 
 export function BootScreen({ label = "Warming up" }: { label?: string }) {
   return (
+    // No spinner: a quiet label that only fades in if loading takes > 400 ms.
     <div className="grid min-h-dvh place-items-center" role="status" aria-live="polite">
-      <div className="flex items-center gap-3 text-muted">
-        <span className="inline-block h-2.5 w-2.5 rounded-[3px] bg-ember animate-ember" aria-hidden />
-        <span className="text-sm tracking-wide">{label}&hellip;</span>
-      </div>
+      <span className="animate-fade text-sm text-muted [animation-delay:400ms]">{label}&hellip;</span>
     </div>
   );
 }
@@ -155,15 +153,15 @@ function BootError({ error, onRetry }: { error: GatewayError; onRetry: () => voi
   return (
     <div className="grid min-h-dvh place-items-center p-6">
       <div className="max-w-sm text-center">
-        <p className="display text-2xl">{offline ? "Can't reach Inferno" : "Inferno is having trouble"}</p>
-        <p className="mt-2 text-sm text-muted">
+        <p className="text-xl font-medium">{offline ? "Can't reach Inferno" : "Inferno is having trouble"}</p>
+        <p className="mt-2 text-base text-muted">
           {offline
             ? "Check your connection; nothing was lost."
             : `The service answered ${error.status || "nothing"}${error.code ? ` (${error.code})` : ""}.`}
         </p>
         <button
           onClick={onRetry}
-          className="mt-5 rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-paper hover:opacity-90"
+          className="mt-6 h-8 rounded-md bg-accent px-3 text-base font-medium text-accent-fg hover:opacity-90"
         >
           Try again
         </button>
@@ -176,10 +174,9 @@ function NotAdmin() {
   return (
     <div className="grid min-h-dvh place-items-center p-6 text-center">
       <div className="max-w-sm">
-        <p className="num text-xs tracking-[0.2em] text-muted">403</p>
-        <p className="display mt-2 text-3xl">This room is for operators</p>
-        <p className="mt-2 text-sm text-muted">The admin page needs an account in the admin group.</p>
-        <a href="/chat/" className="mt-5 inline-block text-sm font-semibold text-ember-ink underline underline-offset-4">
+        <p className="text-xl font-medium">This room is for operators</p>
+        <p className="mt-2 text-base text-muted">The admin page needs an account in the admin group.</p>
+        <a href="/chat/" className="mt-6 inline-flex h-8 items-center rounded-md bg-accent px-3 text-base font-medium text-accent-fg hover:opacity-90">
           Back to chat
         </a>
       </div>

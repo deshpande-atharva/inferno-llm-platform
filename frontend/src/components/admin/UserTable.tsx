@@ -40,10 +40,10 @@ export function UserTable({ rows, total }: { rows: AdminUserRow[]; total: number
         <tbody>
           {sorted.map((r) => (
             <tr key={r.user_id} className="border-b border-line last:border-0">
-              <td className="num max-w-56 truncate py-2.5 pr-3 text-[13px]" title={r.user_id}>{r.user_id}</td>
-              <td className="pr-3"><span className="rounded-full border border-line-strong px-2 py-0.5 text-[11px]">{r.tier ?? "?"}</span></td>
+              <td className="num max-w-56 truncate py-2 pr-3 text-sm" title={r.user_id}>{r.user_id}</td>
+              <td className="pr-3"><span className="text-sm text-ink-2">{r.tier ?? "?"}</span></td>
               {COLS.map((c) => (
-                <td key={c.key} className={`num pr-3 text-right text-[13px] ${c.key === "rejected" && r.rejected ? "font-semibold text-ember-ink" : ""}`}>
+                <td key={c.key} className={`num pr-3 text-right text-sm ${c.key === "rejected" && r.rejected ? "text-danger" : ""}`}>
                   {r[c.key].toLocaleString()}
                 </td>
               ))}
@@ -51,7 +51,7 @@ export function UserTable({ rows, total }: { rows: AdminUserRow[]; total: number
                 {r.remaining ? (
                   <span className="flex items-center gap-2">
                     <span className="w-20"><Bar m={{ limit: Math.max(r.remaining.requests, 1), remaining: r.remaining.requests }} thin /></span>
-                    <span className="num text-[11px] text-muted">{r.remaining.requests}</span>
+                    <span className="num text-xs text-muted">{r.remaining.requests}</span>
                   </span>
                 ) : (
                   <span className="text-xs text-muted">n/a</span>

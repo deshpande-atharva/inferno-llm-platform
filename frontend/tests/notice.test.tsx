@@ -54,7 +54,8 @@ test.each([
   show(err({ kind: "rate_limited", status: 429, limit, tier: "trial", retryAfterS: 17 }));
   expect(screen.getByText(title)).toBeInTheDocument();
   expect(screen.getByText(/trial tier/)).toBeInTheDocument();
-  expect(screen.getByText("17s")).toBeInTheDocument();
+  expect(screen.getByTestId("countdown")).toHaveTextContent("17");
+  expect(screen.getByTestId("notice-retry")).toHaveTextContent("Resend in 17s");
   expect(screen.getByText(new RegExp(`^429\\s+limit=${limit}$`))).toBeInTheDocument();
 });
 

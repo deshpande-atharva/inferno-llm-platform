@@ -39,9 +39,9 @@ function Settings() {
   ].filter((p, i, a) => p.v <= cap && a.findIndex((q) => q.v === p.v) === i);
 
   return (
-    <PageShell title="Settings" kicker="Preferences">
-      <p className="mt-3 max-w-xl text-[15px] text-ink-2">
-        Saved in this browser. Your conversations live on the server and follow you anywhere you sign in.
+    <PageShell title="Settings">
+      <p className="mt-2 max-w-xl text-base text-muted">
+        Saved in this browser. Conversations are kept on the server.
       </p>
 
       <div className="mt-8">
@@ -75,12 +75,12 @@ function Settings() {
             </>
           }
         >
-          <div className="rounded-xl border border-line bg-card p-5">
+          <div>
             <div className="flex items-baseline justify-between">
-              <label htmlFor="max-tokens" className="text-sm font-medium">
+              <label htmlFor="max-tokens" className="text-base">
                 Max tokens per answer
               </label>
-              <span className="num text-2xl font-semibold" data-testid="max-tokens-value">
+              <span className="num text-xl" data-testid="max-tokens-value">
                 {value}
               </span>
             </div>
@@ -92,10 +92,10 @@ function Settings() {
               step={16}
               value={value}
               onChange={(e) => update({ maxTokens: Number(e.target.value) })}
-              className="mt-4 w-full accent-[var(--ember)]"
+              className="mt-4 w-full accent-[var(--ink)]"
               aria-describedby="max-tokens-hint"
             />
-            <div className="num mt-1 flex justify-between text-[11px] text-muted">
+            <div className="num mt-1 flex justify-between text-xs text-muted">
               <span>16</span>
               <span>{cap}</span>
             </div>
@@ -104,35 +104,36 @@ function Settings() {
                 <button
                   key={p.label}
                   onClick={() => update({ maxTokens: p.v })}
-                  className={`rounded-full border px-3 py-1 text-xs transition ${
-                    value === p.v ? "border-ink bg-ink text-paper" : "border-line-strong hover:border-ink-2"
+                  aria-pressed={value === p.v}
+                  className={`h-7 rounded-md border px-2 text-sm transition-colors ${
+                    value === p.v ? "border-ink bg-ink text-paper" : "border-field hover:bg-paper-2"
                   }`}
                 >
-                  {p.label} <span className="num opacity-70">{p.v}</span>
+                  {p.label} <span className="num">{p.v}</span>
                 </button>
               ))}
             </div>
-            <p id="max-tokens-hint" className="mt-4 text-[13px] leading-relaxed text-muted">
+            <p id="max-tokens-hint" className="mt-4 text-sm text-muted">
               About <span className="num text-ink-2">{Math.round(value * 0.75)}</span> words, roughly{" "}
-              <span className="num text-ink-2">{Math.max(1, Math.round(value / TOKENS_PER_SECOND))} s</span> of
-              streaming when a slot is free. Answers that reach the limit are marked <em>Cut at max_tokens</em>.
+              <span className="num text-ink-2">{Math.max(1, Math.round(value / TOKENS_PER_SECOND))}</span> seconds
+              of streaming. Answers that reach it are marked &ldquo;Cut at max_tokens&rdquo;.
               {s.maxTokens > cap && " Your saved value is above this deployment's cap, so the cap is used."}
             </p>
           </div>
         </Section>
 
         <Section title="Display">
-          <div className="space-y-5">
+          <div className="space-y-6">
             <div>
-              <p className="mb-2 text-sm font-medium">Theme</p>
-              <div className="inline-flex rounded-lg border border-line bg-card p-1" role="radiogroup" aria-label="Theme">
+              <p className="mb-2 text-base">Theme</p>
+              <div className="inline-flex rounded-md border border-field p-0.5" role="radiogroup" aria-label="Theme">
                 {(["system", "light", "dark"] as const).map((t) => (
                   <button
                     key={t}
                     role="radio"
                     aria-checked={theme === t}
                     onClick={() => (setTheme(t), setThemeState(t))}
-                    className={`rounded-md px-3.5 py-1.5 text-sm capitalize transition ${
+                    className={`h-7 rounded-sm px-3 text-sm capitalize transition-colors ${
                       theme === t ? "bg-ink text-paper" : "text-ink-2 hover:bg-paper-2"
                     }`}
                   >
@@ -141,23 +142,23 @@ function Settings() {
                 ))}
               </div>
             </div>
-            <label className="flex cursor-pointer items-start gap-3">
+            <label className="flex cursor-pointer items-start gap-2">
               <input
                 type="checkbox"
                 checked={s.showStats}
                 onChange={(e) => update({ showStats: e.target.checked })}
-                className="mt-1 h-4 w-4 accent-[var(--ember)]"
+                className="mt-0.5 h-4 w-4 accent-[var(--ink)]"
               />
               <span>
-                <span className="block text-sm font-medium">Show answer stats</span>
-                <span className="block text-[13px] text-muted">Tokens, speed and time to first token under each answer.</span>
+                <span className="block text-base">Show answer stats</span>
+                <span className="block text-sm text-muted">Tokens, speed and time to first token under each answer.</span>
               </span>
             </label>
           </div>
         </Section>
 
         <Section title="Usage" hint="Per-minute limits for your tier. They refill continuously.">
-          <div className="rounded-xl border border-line bg-card p-5">
+          <div>
             {live ? (
               <UsageDetails usage={live} tier={me.tier} />
             ) : (
@@ -169,9 +170,9 @@ function Settings() {
         </Section>
 
         <Section title="Account">
-          <dl className="grid grid-cols-[120px_1fr] gap-y-2.5 text-sm">
+          <dl className="grid grid-cols-[128px_1fr] gap-y-2 text-base">
             <dt className="text-muted">Signed in as</dt>
-            <dd className="font-medium">{session?.kind === "oidc" ? session.name || session.username || me.user_id : me.user_id}</dd>
+            <dd>{session?.kind === "oidc" ? session.name || session.username || me.user_id : me.user_id}</dd>
             {session?.kind === "oidc" && session.email && (
               <>
                 <dt className="text-muted">Email</dt>
@@ -179,7 +180,7 @@ function Settings() {
               </>
             )}
             <dt className="text-muted">User id</dt>
-            <dd className="num text-[13px]">{me.user_id}</dd>
+            <dd className="num text-sm">{me.user_id}</dd>
             <dt className="text-muted">Tier / role</dt>
             <dd>
               {me.tier} / {me.role}
@@ -189,18 +190,18 @@ function Settings() {
           </dl>
           <button
             onClick={signOut}
-            className="mt-6 inline-flex items-center gap-2 rounded-lg border border-line-strong px-4 py-2 text-sm font-medium hover:border-ink-2"
+            className="mt-6 inline-flex h-8 items-center gap-2 rounded-md border border-field px-3 text-base hover:bg-paper-2"
           >
             <LogOut className="h-4 w-4" aria-hidden /> Sign out
           </button>
         </Section>
 
         <Section title="Keyboard">
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-base">
             {SHORTCUTS.map(([k, v]) => (
               <div key={k} className="contents">
                 <dt>
-                  <kbd className="num rounded-md border border-line-strong bg-card px-1.5 py-0.5 text-[11px]">{k}</kbd>
+                  <kbd className="num rounded-sm border border-line px-1 text-xs whitespace-nowrap">{k}</kbd>
                 </dt>
                 <dd className="text-ink-2">{v}</dd>
               </div>
@@ -237,18 +238,17 @@ function ModelCard({
       disabled={disabled}
       onClick={onSelect}
       data-testid={`model-${name.toLowerCase()}`}
-      className={`relative rounded-xl border p-4 text-left transition ${
-        selected && !disabled ? "border-ember bg-card shadow-card" : "border-line bg-card hover:border-line-strong"
-      } disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-line`}
+      className={`relative rounded-xl border p-4 text-left transition-colors ${
+        selected && !disabled ? "border-accent shadow-[inset_0_0_0_1px_var(--accent)]" : "border-line hover:border-field"
+      } disabled:cursor-not-allowed disabled:hover:border-line`}
     >
       <span className="flex items-center gap-2">
-        <Icon className={`h-4 w-4 ${selected && !disabled ? "text-ember-ink" : "text-muted"}`} aria-hidden />
-        <span className="font-semibold">{name}</span>
-        {selected && !disabled && <span className="ml-auto h-2 w-2 rounded-full bg-ember" aria-hidden />}
+        <Icon className="h-4 w-4 text-muted" aria-hidden />
+        <span className={`text-base font-medium ${disabled ? "text-muted" : ""}`}>{name}</span>
       </span>
-      <span className="mt-1.5 block text-[13px] leading-relaxed text-muted">{detail}</span>
+      <span className="mt-1 block text-sm text-muted">{detail}</span>
       {badge && (
-        <span className="num mt-3 inline-block rounded-full border border-line-strong px-2 py-0.5 text-[10px] tracking-wide text-muted uppercase">
+        <span className="mt-3 inline-block text-xs text-muted">
           {badge}
         </span>
       )}
