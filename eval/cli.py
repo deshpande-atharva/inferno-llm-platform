@@ -4,6 +4,7 @@
   python3 eval/cli.py validate                     check eval/questions.jsonl
   python3 eval/cli.py collect --model qwen35-2b    answers -> results/eval/answers/ (API_KEY env if auth is on)
   python3 eval/cli.py grade --model qwen35-2b      programmatic grades (+ judge verdicts) -> results/eval/grades/
+  python3 eval/cli.py judge --model qwen35-2b      LLM judge verdicts -> results/eval/judge/ (judge server up)
   (later steps add: grade, judge-validate, speed, cost, report)
 
 The Makefile wraps these as make eval-* targets.
@@ -107,6 +108,41 @@ def cmd_grade(args: argparse.Namespace) -> int:
     return 0
 
 
+def judge_serves(client, url: str, gguf: str) -> str | None:
+    """None if the server at url reports the judge's GGUF, else what it reports."""
+    try:
+        data = client.get(url + "/v1/models", timeout=10).json()
+    except Exception as exc:  # noqa: BLE001 - any failure means "not the judge"
+        return "unreachable ({})".format(exc)
+    ids = [str(m.get("id", "")) for m in data.get("data", [])]
+    return None if any(i.endswith(gguf) for i in ids) else ", ".join(ids) or "no model"
+
+
+def cmd_judge(args: argparse.Namespace) -> int:
+    import httpx
+
+    from inferno_eval import judge, targets
+
+    cfg = config.load()
+    keys = [args.model] if args.model else [k for k, m in cfg.models.items() if not m.quality_from]
+    url = cfg.judge.target.url()
+    qs = questions.load()
+    with httpx.Client(timeout=httpx.Timeout(connect=10.0, read=args.timeout_s, write=30.0, pool=10.0)) as client:
+        wrong = judge_serves(client, url, cfg.judge.gguf)
+        if wrong:
+            print("the judge at {} does not serve {}: {}. Start it: make eval-judge-server".format(
+                url, cfg.judge.gguf, wrong))
+            return 2
+        target = targets.OpenAITarget(client, url, sampling=judge.JUDGE_SAMPLING, seed=judge.JUDGE_SEED)
+        for key in keys:
+            cfg.model(key)
+            try:
+                judge.judge_model(key, qs, target, cfg.judge, validation_per_category=args.validation_per_category)
+            except FileNotFoundError as exc:
+                print("skip {}: {}".format(key, exc))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -124,6 +160,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("grade", help="grade saved answers (programmatic + saved judge verdicts)")
     p.add_argument("--model", default=None, help="one model (default: every model with answers)")
     p.set_defaults(func=cmd_grade)
+    p = sub.add_parser("judge", help="LLM judge verdicts (score + validation sample), resumable")
+    p.add_argument("--model", default=None, help="one model (default: every model with answers)")
+    p.add_argument("--validation-per-category", type=int, default=4,
+                   help="programmatic items per category judged blind to validate the judge (default 4)")
+    p.add_argument("--timeout-s", type=float, default=900.0)
+    p.set_defaults(func=cmd_judge)
     return parser
 
 
