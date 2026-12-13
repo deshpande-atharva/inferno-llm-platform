@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { LimitBars, MinuteChart } from "@/components/admin/MinuteChart";
+import { AXIS_FONT_PX, LimitBars, MinuteChart, labelIndexes } from "@/components/admin/MinuteChart";
 import { UserTable } from "@/components/admin/UserTable";
 import type { AdminMinute, AdminUserRow } from "@/lib/types";
 
@@ -25,6 +25,28 @@ describe("admin components", () => {
     fireEvent.click(screen.getByRole("button", { name: /show as table/i }));
     const table = screen.getByRole("table");
     expect(within(table).getAllByRole("row").length).toBe(minutes.length + 1);
+  });
+
+  it("time labels thin out on narrow charts instead of shrinking", () => {
+    expect(AXIS_FONT_PX).toBeGreaterThanOrEqual(11);
+    for (const width of [260, 340, 440, 608, 900]) {
+      for (const n of [1, 2, 7, 15, 16]) {
+        const idx = labelIndexes(n, width);
+        expect(idx.at(-1)).toBe(n - 1); // the latest minute is always labelled
+        // Labels are at least 96 px apart: no overlap at 11 px.
+        for (let k = 1; k < idx.length; k++) expect(((idx[k]! - idx[k - 1]!) * width) / n).toBeGreaterThanOrEqual(96);
+      }
+    }
+    expect(labelIndexes(15, 900)).toEqual([4, 9, 14]); // wide: every 5 minutes
+    expect(labelIndexes(15, 300)).toEqual([4, 9, 14]);
+    expect(labelIndexes(15, 200)).toEqual([4, 14]);
+  });
+
+  it("the chart draws at 1 unit = 1 px, so 11 px text stays 11 px", () => {
+    const { container } = render(<MinuteChart minutes={minutes} />);
+    const svg = container.querySelector("svg")!;
+    expect(svg.getAttribute("viewBox")).toBe(`0 0 ${svg.getAttribute("width")} 180`);
+    container.querySelectorAll("text").forEach((t) => expect(Number(t.getAttribute("font-size"))).toBe(AXIS_FONT_PX));
   });
 
   it("UserTable sorts by the chosen column", () => {

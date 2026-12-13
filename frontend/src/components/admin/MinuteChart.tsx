@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AdminMinute } from "@/lib/types";
 
 export const LIMIT_ORDER = ["rpm", "itpm", "otpm", "concurrency", "overloaded"] as const;
@@ -22,6 +22,40 @@ function niceMax(v: number): number {
   return [1, 2, 2.5, 5, 10].map((k) => k * p).find((c) => c >= v) ?? v;
 }
 
+/** Axis text is drawn at 1 SVG unit = 1 CSS px, so this is its real size. */
+export const AXIS_FONT_PX = 11;
+/** Room per time label ("12:45 PM" at 11 px is about 56 px, plus a gap). */
+const LABEL_SLOT_PX = 96;
+
+/** Which minutes get a time label: the latest always, then every `step`
+ *  minutes back, with step from a fixed ladder so the spacing reads as
+ *  clock time and never needs more than width / LABEL_SLOT_PX labels. */
+export function labelIndexes(n: number, plotWidth: number): number[] {
+  if (n <= 0) return [];
+  const room = Math.max(1, Math.floor(plotWidth / LABEL_SLOT_PX));
+  const step = [1, 5, 10, 15, 30, 60].find((k) => Math.ceil(n / k) <= room) ?? n;
+  const out: number[] = [];
+  for (let i = n - 1; i >= 0; i -= step) out.unshift(i);
+  return out;
+}
+
+/** The element's content width, following resizes (640 until measured). */
+function useWidth<T extends HTMLElement>(fallback: number) {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(fallback);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => {
+      const w = Math.round(e?.contentRect.width ?? 0);
+      if (w > 0) setWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
 function clock(t: number): string {
   return new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
@@ -32,7 +66,8 @@ function clock(t: number): string {
 export function MinuteChart({ minutes }: { minutes: AdminMinute[] }) {
   const [hover, setHover] = useState<number | null>(null);
   const [asTable, setAsTable] = useState(false);
-  const W = 640;
+  // The viewBox is the measured width, so text is never scaled below 11 px.
+  const [box, W] = useWidth<HTMLDivElement>(640);
   const H = 180;
   const PAD = { l: 28, r: 4, t: 8, b: 22 };
   const totals = minutes.map((m) => m.admitted + rejectedOf(m));
@@ -43,6 +78,7 @@ export function MinuteChart({ minutes }: { minutes: AdminMinute[] }) {
   const y = (v: number) => PAD.t + (H - PAD.t - PAD.b) * (1 - v / max);
   const ticks = [0, max / 2, max];
   const hm = hover !== null ? minutes[hover] : undefined;
+  const labelled = new Set(labelIndexes(minutes.length, W - PAD.l - PAD.r));
 
   return (
     <div>
@@ -70,12 +106,12 @@ export function MinuteChart({ minutes }: { minutes: AdminMinute[] }) {
           </table>
         </div>
       ) : (
-        <div className="relative">
-          <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Requests per minute, last ${minutes.length} minutes: admitted and rejected`} onMouseLeave={() => setHover(null)}>
+        <div className="relative" ref={box}>
+          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block w-full" role="img" aria-label={`Requests per minute, last ${minutes.length} minutes: admitted and rejected`} onMouseLeave={() => setHover(null)}>
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeWidth="1" />
-                <text x={PAD.l - 6} y={y(t) + 3.5} textAnchor="end" className="num" fontSize="11" fill="var(--muted)">{Math.round(t)}</text>
+                <text x={PAD.l - 6} y={y(t) + 3.5} textAnchor="end" className="num" fontSize={AXIS_FONT_PX} fill="var(--muted)">{Math.round(t)}</text>
               </g>
             ))}
             {minutes.map((m, i) => {
@@ -91,8 +127,8 @@ export function MinuteChart({ minutes }: { minutes: AdminMinute[] }) {
                   <rect x={PAD.l + slot * i} y={PAD.t} width={slot} height={H - PAD.t - PAD.b} fill={hover === i ? "var(--paper-2)" : "transparent"} onMouseEnter={() => setHover(i)} />
                   {m.admitted > 0 && <Bar x={cx - bw / 2} y={yA} w={bw} h={y(0) - yA} fill="var(--series-admitted)" roundTop={rej === 0} />}
                   {rej > 0 && <Bar x={cx - bw / 2} y={yT} w={bw} h={yA - yT - gap} fill="var(--series-rejected)" roundTop />}
-                  {(i === 0 || i === minutes.length - 1 || i % 5 === 0) && (
-                    <text x={cx} y={H - 6} textAnchor="middle" className="num" fontSize="11" fill="var(--muted)">{clock(m.t)}</text>
+                  {labelled.has(i) && (
+                    <text x={i === minutes.length - 1 ? W - PAD.r : cx} y={H - 6} textAnchor={i === minutes.length - 1 ? "end" : "middle"} className="num" fontSize={AXIS_FONT_PX} fill="var(--muted)">{clock(m.t)}</text>
                   )}
                 </g>
               );
