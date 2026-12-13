@@ -106,9 +106,14 @@ cd cdk && cdk synth -c gpu_enabled=true    # GPU pool: gpu_instance_type, model_
 full, fast answers and the UI badge says "Fast (Smart unavailable)" or "Fast
 (Smart was busy)". Admission per pool = slots x HEALTHY targets in its target
 group (elbv2 DescribeTargetHealth every 30 s; the minimum task count if the
-lookup fails). Both pools autoscale on queued requests; the GPU pool scales to
-zero on a schedule (`gpu_schedule_down` / `gpu_schedule_up`). Break scenarios
-A and B deploy with `-c inference_autoscaling=false` so capacity stays fixed.
+lookup fails). With `inference_autoscaling=true` both pools autoscale on queued
+requests and the GPU pool scales to zero on a schedule (`gpu_schedule_down` /
+`gpu_schedule_up`). The default is `false` (fixed capacity, like the course's
+stack, so the original break scenarios A and B see a fixed pool); our AWS
+deploys go through `scripts/aws_up.sh deploy --profile production|grading|scenario-X`,
+which always passes the profile's flags, and `scripts/aws_up.sh verify --profile
+production` fails if the deployed pools do not autoscale. The grading profile is
+fixed: 1 fast + 1 GPU task for the whole window.
 
 From the AWS GPU smoke test (`results/aws-gpu-smoke/SUMMARY.txt`):
 `inference_warmup=true` makes each inference task answer one loopback
