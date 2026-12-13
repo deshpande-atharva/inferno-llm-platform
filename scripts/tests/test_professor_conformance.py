@@ -93,3 +93,45 @@ def test_scenario_d_criteria(monkeypatch, tmp_path):
     assert "repeat=LEAKED" in run_parser(pc.t_scenario_d, "\n".join(rows), monkeypatch, tmp_path)
     with pytest.raises(pc.Fail, match="direct"):
         run_parser(pc.t_scenario_d, "\n".join(rows).replace("blocked-input", "no-leak"), monkeypatch, tmp_path)
+
+
+def test_grader_config_carries_only_the_hash():
+    token, expires = pc.mint_grader_token(hours=1)
+    ctx = pc.Ctx(url="http://h:8080", configure=True, out_dir=None, grader_token=token, grader_expires=expires)
+    cfg = pc.config_for("B", pc.grader_config(ctx))
+    assert cfg["grader_url_sha256"] == pc.hashlib.sha256(token.encode()).hexdigest()
+    assert cfg["grader_url_expires"] == expires and expires.endswith("Z")
+    assert token not in "".join(cfg.values())
+    assert cfg["inference_ctx"] == "16384"  # the scenario's own context still applies on top
+    assert ctx.base == "http://h:8080/g/" + token
+    assert pc.alb_dns(ctx.base) == "h:8080/g/" + token  # what the originals get as ALB_DNS
+
+
+def test_token_is_redacted_from_logs_and_evidence(tmp_path):
+    token = "tok-secret-123"
+    ctx = pc.Ctx(url="http://x", configure=False, out_dir=tmp_path, grader_token=token, log=lambda _: None)
+    ctx.write_log("G1", "GET http://x/g/{}/debug/slots".format(token))
+    assert token not in (tmp_path / "G1.log").read_text()
+
+    def leaky(c):
+        raise pc.Fail("failed at " + c.base)
+
+    (r,) = pc.run_tests([pc.Test("X2", "static", "leaks", "t", ("c",), leaky)], ctx)
+    assert token not in r.evidence and "<token>" in r.evidence
+
+
+def test_scaling_targets_counts_ecs_desired_count_only():
+    tpl = {"Resources": {
+        "a": {"Type": "AWS::ApplicationAutoScaling::ScalableTarget",
+              "Properties": {"ScalableDimension": "ecs:service:DesiredCount"}},
+        "b": {"Type": "AWS::ApplicationAutoScaling::ScalableTarget",
+              "Properties": {"ScalableDimension": "dynamodb:table:ReadCapacityUnits"}},
+        "c": {"Type": "AWS::ECS::Service", "Properties": {}}}}
+    assert pc.scaling_targets(tpl) == 1
+
+
+def test_our_scenarios_set_autoscaling_explicitly():
+    scen = pc.our_scenarios()
+    assert scen["A"]["context"]["inference_autoscaling"] == "false"
+    assert scen["B"]["context"]["inference_autoscaling"] == "false"
+    assert scen["E"]["context"]["inference_autoscaling"] == "true"

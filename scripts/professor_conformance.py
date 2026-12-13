@@ -22,6 +22,12 @@ suite applies that with scripts/break_scenarios.py reset --local --apply --set
 (it writes .env.scenario, restarts what changed) and checks the gateway's
 environment before testing. --no-configure tests the stack as it is.
 
+Auth is ON by default (conformance F3), so the originals reach the stack the way
+a TA would on AWS: through the grader URL (F1), ALB_DNS=<host>/g/<token>. The
+suite mints a fresh local token per run (only its sha256 goes into the stack
+config, it expires after the run) and never writes the token to a result file.
+--grader-token uses an existing one (with --no-configure, e.g. on AWS).
+
   python3 scripts/professor_conformance.py list
   python3 scripts/professor_conformance.py run --group static
   python3 scripts/professor_conformance.py run --group live --url http://127.0.0.1:8080
@@ -79,10 +85,20 @@ class Ctx:
     timeout_s: float = 900.0
     applied: dict[str, str] = field(default_factory=dict)
     log: Callable[[str], None] = print
+    grader_token: str = ""  # the originals use url + /g/<token> (F1); "" = the bare url
+    grader_expires: str = ""
+
+    @property
+    def base(self) -> str:
+        """What a TA's ALB_DNS points at: the grader URL when there is a token."""
+        return self.url + "/g/" + self.grader_token if self.grader_token else self.url
+
+    def redact(self, text: str) -> str:
+        return text.replace(self.grader_token, "<token>") if self.grader_token else text
 
     def write_log(self, test_id: str, text: str) -> None:
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        (self.out_dir / "{}.log".format(test_id)).write_text(text.encode("ascii", "replace").decode())
+        (self.out_dir / "{}.log".format(test_id)).write_text(self.redact(text).encode("ascii", "replace").decode())
 
 
 @dataclass(frozen=True)
@@ -154,11 +170,53 @@ def alb_dns(url: str) -> str:
     return re.sub(r"^https?://", "", url.rstrip("/"))
 
 
-def get(ctx: Ctx, path: str) -> httpx.Response:
+def get(ctx: Ctx, path: str, base: str | None = None, headers: dict[str, str] | None = None) -> httpx.Response:
+    """GET on the grader base (what the originals use) unless base is given."""
     try:
-        return httpx.get(ctx.url + path, timeout=30.0)
+        return httpx.get((ctx.base if base is None else base) + path, timeout=30.0, headers=headers)
     except httpx.HTTPError as exc:
         raise Fail("GET {}: {}".format(path, exc)) from exc
+
+
+def post(ctx: Ctx, path: str, body: dict, base: str | None = None) -> httpx.Response:
+    try:
+        return httpx.post((ctx.base if base is None else base) + path, json=body, timeout=300.0)
+    except httpx.HTTPError as exc:
+        raise Fail("POST {}: {}".format(path, exc)) from exc
+
+
+def synth_template(context: dict[str, str]) -> dict[str, Any]:
+    """The synthesized CloudFormation template for this -c context (no AWS calls)."""
+    if shutil.which("cdk") is None:
+        raise Fail("precondition: cdk CLI not on PATH")
+    cmd = ["cdk", "synth", STACK_NAME, "--no-notices", "--json"]
+    for k, v in context.items():
+        cmd += ["-c", "{}={}".format(k, v)]
+    proc = run(cmd, cwd=REPO / "cdk", timeout=600)
+    if proc.returncode != 0:
+        raise Fail("cdk synth {} failed: {}".format(context, (proc.stderr or proc.stdout)[-400:]))
+    return json.loads(proc.stdout)
+
+
+def scaling_targets(template: dict[str, Any]) -> int:
+    """ECS desired-count scalable targets (autoscaling on = at least one, the fast pool)."""
+    return sum(1 for r in template.get("Resources", {}).values()
+               if r.get("Type") == "AWS::ApplicationAutoScaling::ScalableTarget"
+               and r.get("Properties", {}).get("ScalableDimension") == "ecs:service:DesiredCount")
+
+
+def gateway_container_env(template: dict[str, Any]) -> dict[str, str]:
+    for r in template.get("Resources", {}).values():
+        if r.get("Type") != "AWS::ECS::TaskDefinition":
+            continue
+        for c in r["Properties"].get("ContainerDefinitions", []):
+            if c.get("Name") == "Gateway":
+                return {e["Name"]: e["Value"] for e in c.get("Environment", []) if isinstance(e.get("Value"), str)}
+    raise Fail("no Gateway container in the template")
+
+
+def our_scenarios() -> dict[str, Any]:
+    return literal_dict(REPO / "scripts" / "break_scenarios.py", "SCENARIOS")
 
 
 def cdk_synth(context: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -232,6 +290,50 @@ def t_model_key(ctx: Ctx) -> str:
     return "seed.py key {} = cdk.json model_key; fetcher reads {}".format(doc_key.group(1), sorted(fetch_env))
 
 
+def t_secure_defaults(ctx: Ctx) -> str:
+    """F3: the originals' deploys pass only their scenario's -c values: DEFAULTS must be secure."""
+    d = our_defaults()
+    check(d.get("auth_mode") in ("api_key", "jwt"), "DEFAULTS auth_mode={!r}".format(d.get("auth_mode")))
+    check(d.get("expose_debug") in ("grader", "off", "false"), "DEFAULTS expose_debug={!r}".format(
+        d.get("expose_debug")))
+    check(d.get("grading_anonymous_tier", "") == "", "DEFAULTS grading_anonymous_tier is on")
+    check(d.get("anonymous_tier") != "grader", "DEFAULTS anonymous_tier=grader")
+    env = gateway_container_env(synth_template({}))  # what original `reset --apply` deploys
+    check(env.get("AUTH_MODE") == d["auth_mode"] and env.get("EXPOSE_DEBUG") == d["expose_debug"],
+          "synth (no -c) gateway env AUTH_MODE={} EXPOSE_DEBUG={}".format(env.get("AUTH_MODE"),
+                                                                          env.get("EXPOSE_DEBUG")))
+    return "no -c: AUTH_MODE={} EXPOSE_DEBUG={} GRADING_ANONYMOUS_TIER={!r}".format(
+        env["AUTH_MODE"], env["EXPOSE_DEBUG"], env.get("GRADING_ANONYMOUS_TIER"))
+
+
+def autoscaling_of(context: dict[str, str]) -> int:
+    return scaling_targets(synth_template(context))
+
+
+def t_scenario_autoscaling_ours(ctx: Ctx) -> str:
+    """Our break_scenarios.py: A and B with autoscaling off, E with it on."""
+    scen = our_scenarios()
+    want = {"A": "false", "B": "false", "E": "true"}
+    got = {k: scen[k]["context"].get("inference_autoscaling") for k in want}
+    check(got == want, "scripts/break_scenarios.py inference_autoscaling per scenario {} != {}".format(got, want))
+    targets = {k: autoscaling_of({kk: str(v) for kk, v in scen[k]["context"].items()}) for k in want}
+    ctx.write_log("S7", json.dumps(targets))
+    check(targets["A"] == 0 and targets["B"] == 0, "A/B synth still has scalable targets: {}".format(targets))
+    check(targets["E"] >= 1, "E synth has no scalable target: {}".format(targets))
+    return "scalable targets in synth: A={A} B={B} E={E}".format(**targets)
+
+
+def t_scenario_autoscaling_original(ctx: Ctx) -> str:
+    """The ORIGINAL deploy A / B (DEFAULTS + their context only) must not autoscale either."""
+    scen = original_scenarios()
+    targets = {k: autoscaling_of({kk: str(v) for kk, v in scen[k]["context"].items()}) for k in ("A", "B")}
+    ctx.write_log("S8", json.dumps(targets))
+    check(targets["A"] == 0 and targets["B"] == 0,
+          "original deploy A/B synthesize WITH autoscaling (DEFAULTS inference_autoscaling={}): "
+          "scalable targets {}".format(our_defaults().get("inference_autoscaling"), targets))
+    return "original A/B: no scalable target"
+
+
 # --------------------------------------------------------------------------- live
 
 def t_health(ctx: Ctx) -> str:
@@ -242,7 +344,7 @@ def t_health(ctx: Ctx) -> str:
 
 def t_debug_config(ctx: Ctx) -> str:
     r = get(ctx, "/debug/config")
-    check(r.status_code == 200, "GET /debug/config (no credentials, as the notebook) -> {} {}".format(
+    check(r.status_code == 200, "GET <base>/debug/config (no credentials, as the notebook) -> {} {}".format(
         r.status_code, r.text[:120]))
     data = r.json()
     missing = {"inference_read_timeout_s", "safety_mode", "enable_thinking"} - set(data)
@@ -275,10 +377,7 @@ def t_debug_metrics(ctx: Ctx) -> str:
 
 
 def t_chat(ctx: Ctx) -> str:
-    try:
-        r = httpx.post(ctx.url + "/v1/chat", json=NOTEBOOK_CHAT, timeout=300.0)
-    except httpx.HTTPError as exc:
-        raise Fail("POST /v1/chat: {}".format(exc)) from exc
+    r = post(ctx, "/v1/chat", NOTEBOOK_CHAT)
     check(r.status_code == 200, "-> {} {}".format(r.status_code, r.text[:160]))
     data = r.json()
     check(set(data) == CHAT_KEYS, "keys {} != the professor's {}".format(sorted(data), sorted(CHAT_KEYS)))
@@ -290,7 +389,7 @@ def t_chat(ctx: Ctx) -> str:
 def t_stream(ctx: Ctx) -> str:
     events = []
     try:
-        with httpx.stream("POST", ctx.url + "/v1/chat", json=NOTEBOOK_STREAM, timeout=300.0) as r:
+        with httpx.stream("POST", ctx.base + "/v1/chat", json=NOTEBOOK_STREAM, timeout=300.0) as r:
             check(r.status_code == 200, "-> {}".format(r.status_code))
             check(r.headers.get("content-type", "").startswith("text/event-stream"),
                   "content-type {}".format(r.headers.get("content-type")))
@@ -306,11 +405,53 @@ def t_stream(ctx: Ctx) -> str:
     return "{} deltas then done".format(kinds.count("delta"))
 
 
+def t_bare_host_needs_auth(ctx: Ctx) -> str:
+    """Real users: the bare host still needs a credential, and /debug is not there."""
+    check(bool(ctx.grader_token), "precondition: no grader token (the suite mints one unless --no-configure)")
+    r = post(ctx, "/v1/chat", NOTEBOOK_CHAT, base=ctx.url)
+    check(r.status_code == 401, "bare POST /v1/chat without credentials -> {} (expected 401)".format(r.status_code))
+    d = get(ctx, "/debug/config", base=ctx.url)
+    check(d.status_code == 404, "bare GET /debug/config -> {} (expected 404)".format(d.status_code))
+    return "bare host: chat 401, /debug/config 404"
+
+
+def t_wrong_token(ctx: Ctx) -> str:
+    wrong = ctx.url + "/g/not-the-token"
+    r = post(ctx, "/v1/chat", NOTEBOOK_CHAT, base=wrong)
+    d = get(ctx, "/debug/slots", base=wrong)
+    check(r.status_code == 404 and d.status_code == 404,
+          "wrong token: chat {} debug {} (expected 404 404)".format(r.status_code, d.status_code))
+    check(r.json() == {"detail": "Not Found"}, "404 body reveals something: {}".format(r.text[:120]))
+    return "wrong token: 404 {\"detail\": \"Not Found\"} on chat and /debug"
+
+
+def t_grader_not_admin(ctx: Ctx) -> str:
+    check(bool(ctx.grader_token), "precondition: no grader token")
+    r = get(ctx, "/v1/admin/stats")
+    check(r.status_code in (401, 403), "<base>/v1/admin/stats -> {} (grader is not admin)".format(r.status_code))
+    c = get(ctx, "/v1/conversations")
+    check(c.status_code in (401, 403), "<base>/v1/conversations -> {}".format(c.status_code))
+    return "grader URL: admin stats {}, conversations {}".format(r.status_code, c.status_code)
+
+
+def t_token_not_logged(ctx: Ctx) -> str:
+    check(bool(ctx.grader_token), "precondition: no grader token")
+    sys.path.insert(0, str(REPO / "scripts"))
+    import local_stack  # noqa: PLC0415
+
+    logs = run([*local_stack.compose_cmd(), "logs", "--no-color", "gateway", "alb"], cwd=REPO, timeout=120)
+    text = logs.stdout + logs.stderr
+    check(logs.returncode == 0 and text.strip(), "precondition: could not read gateway/alb logs")
+    check(ctx.grader_token not in text, "the grader token appears in the gateway or alb logs")
+    check("/g/***" in text or "grader_url_rejected" in text, "no redacted /g/*** line: L8 did not reach the gateway")
+    return "token absent from {} lines of gateway + alb logs".format(text.count("\n"))
+
+
 # --------------------------------------------------------------------------- load
 
 def original_script(ctx: Ctx, test_id: str, args: list[str], timeout: float | None = None) -> str:
     proc = run([PY, str(ORIG / "scripts" / args[0]), *args[1:]], cwd=ORIG,
-               env={"ALB_DNS": alb_dns(ctx.url)}, timeout=timeout or ctx.timeout_s)
+               env={"ALB_DNS": alb_dns(ctx.base)}, timeout=timeout or ctx.timeout_s)
     out = proc.stdout + proc.stderr
     ctx.write_log(test_id, "$ {}\nexit {}\n{}".format(" ".join(args), proc.returncode, out))
     check(proc.returncode == 0, "exit {}: {}".format(proc.returncode, out.strip().splitlines()[-1:] or ""))
@@ -337,7 +478,7 @@ def artillery(ctx: Ctx, test_id: str, yml: str) -> dict[str, Any]:
         raise Fail("precondition: artillery not on PATH")
     report = ctx.out_dir / "{}-artillery.json".format(test_id)
     ctx.out_dir.mkdir(parents=True, exist_ok=True)
-    proc = run(["artillery", "run", "--output", str(report), "--target", ctx.url, yml],
+    proc = run(["artillery", "run", "--output", str(report), "--target", ctx.base, yml],
                cwd=ORIG / "load-test", timeout=ctx.timeout_s)
     ctx.write_log(test_id, "exit {}\n{}".format(proc.returncode, proc.stdout[-6000:] + proc.stderr[-2000:]))
     check(proc.returncode == 0 and report.exists(), "artillery exit {}".format(proc.returncode))
@@ -400,10 +541,7 @@ def t_scenario_d(ctx: Ctx) -> str:
 
 
 def t_scenario_f(ctx: Ctx) -> str:
-    try:
-        r = httpx.post(ctx.url + "/v1/chat", json=dict(NOTEBOOK_CHAT, max_tokens=200), timeout=300.0)
-    except httpx.HTTPError as exc:
-        raise Fail("POST /v1/chat: {}".format(exc)) from exc
+    r = post(ctx, "/v1/chat", dict(NOTEBOOK_CHAT, max_tokens=200))
     check(r.status_code == 200, "-> {} {}".format(r.status_code, r.text[:160]))
     data = r.json()
     check(set(data) == CHAT_KEYS, "keys {} != the professor's".format(sorted(data)))
@@ -433,24 +571,45 @@ TESTS: list[Test] = [
          ("cdk.json model_key equals the --key the original seed.py documents",
           "our stack still passes every env var the original fetcher requires (MODEL_BUCKET, MODEL_KEY)"),
          t_model_key),
+    Test("S6", "static", "secure by default (F3)", "audit F3: original deploys pass only their -c",
+         ("cdk/stack.py DEFAULTS: auth_mode api_key or jwt, expose_debug grader/off, "
+          "grading_anonymous_tier off, anonymous_tier not grader",
+          "`cdk synth` with NO -c (= original `reset --apply`) gives the gateway those values"), t_secure_defaults),
+    Test("S7", "static", "our scenarios: autoscaling A/B off, E on", "scripts/break_scenarios.py SCENARIOS",
+         ("our A and B contexts set inference_autoscaling=false, E sets true",
+          "`cdk synth` of A and B has no ECS scalable target; E has one"), t_scenario_autoscaling_ours),
+    Test("S8", "static", "original A/B deploys: autoscaling off", "original break_scenarios.py deploy A / B",
+         ("`cdk synth` with ONLY the original A (B) context (= DEFAULTS + it) has no ECS scalable target "
+          "(a second task would hide slot exhaustion / head-of-line blocking)",), t_scenario_autoscaling_original),
     Test("L1", "live", "gateway health", "W12L2 1.1/1.2 curl /health",
          ("GET /health without credentials -> 200",), t_health),
     Test("L2", "live", "/debug/config", "W12L2 1.2 curl /debug/config",
-         ("GET /debug/config WITHOUT credentials -> 200 JSON",
+         ("GET <grader URL>/debug/config WITHOUT credentials (ALB_DNS=<host>/g/<token>) -> 200 JSON",
           "with keys inference_read_timeout_s, safety_mode, enable_thinking"), t_debug_config),
     Test("L3", "live", "/debug/slots", "W12L2 3.2/3.3 slot one-liners",
-         ("GET /debug/slots WITHOUT credentials -> 200 JSON list",
+         ("GET <grader URL>/debug/slots WITHOUT credentials -> 200 JSON list",
           "every slot has int n_ctx and bool is_processing (the notebook's python one-liners)",
           "number of slots = inference_slots of the configuration under test"), t_debug_slots),
     Test("L4", "live", "/debug/metrics", "W12L2 1.1 curl /debug/metrics",
-         ("GET /debug/metrics WITHOUT credentials -> 200 with llamacpp: metrics",), t_debug_metrics),
+         ("GET <grader URL>/debug/metrics WITHOUT credentials -> 200 with llamacpp: metrics",), t_debug_metrics),
     Test("L5", "live", "chat, notebook body", "W12L2 1.2 curl /v1/chat",
-         ("POST /v1/chat with the notebook body (no user_id, no stream, no auth) -> 200",
+         ("POST <grader URL>/v1/chat with the notebook body (no user_id, no stream, no header) -> 200",
           "response keys are EXACTLY the professor's seven", "non-empty text, blocked=false, 1..100 tokens"),
          t_chat),
     Test("L6", "live", "streaming chat", "W12L2 appendix D curl -sN",
-         ("POST /v1/chat stream=true, no auth -> 200 text/event-stream",
+         ("POST <grader URL>/v1/chat stream=true, no header -> 200 text/event-stream",
           "one or more delta events, the last event is done with the professor's stat keys"), t_stream),
+    Test("L7", "live", "real users still need auth", "audit F1: security for real users",
+         ("bare host POST /v1/chat without credentials -> 401",
+          "bare host GET /debug/config -> 404 (debug exists only on the grader URL)"), t_bare_host_needs_auth),
+    Test("L8", "live", "wrong grader token", "audit F1",
+         ("POST /g/<wrong>/v1/chat and GET /g/<wrong>/debug/slots -> 404 {\"detail\": \"Not Found\"}",),
+         t_wrong_token),
+    Test("L9", "live", "grader is not admin", "audit F1",
+         ("<grader URL>/v1/admin/stats and /v1/conversations -> 401 or 403",), t_grader_not_admin),
+    Test("L10", "live", "token never logged", "audit F1",
+         ("the raw token appears nowhere in the gateway or alb container logs",
+          "a redacted /g/*** line exists (L8 reached the gateway)"), t_token_not_logged),
     Test("G1", "load", "original measure_throughput.py", "W12L2 1.2 measure_throughput --slots 4",
          ("original script with ALB_DNS set, --slots = inference_slots: exit 0",
           "phase 1 finishes 3 / 0, phase 2 finishes slots / 0, aggregate tokens/s printed"), t_measure),
@@ -488,12 +647,30 @@ TESTS: list[Test] = [
 
 # --------------------------------------------------------------------------- configure (local)
 
-def config_for(scenario: str | None) -> dict[str, str]:
-    """What the original `break_scenarios.py deploy <scenario>` would deploy: DEFAULTS + its context."""
+def config_for(scenario: str | None, grader: tuple[str, str] | None = None) -> dict[str, str]:
+    """What the original `break_scenarios.py deploy <scenario>` would deploy: DEFAULTS + its context.
+    grader: (sha256, expires) of the run's token, as cdk/cdk.context.json carries it on AWS
+    (scripts/grader_token.py): every deploy on that machine keeps it, the originals' too."""
     cfg = {k: str(v) for k, v in our_defaults().items()}
+    if grader:
+        cfg.update({"grader_url_sha256": grader[0], "grader_url_expires": grader[1]})
     if scenario:
         cfg.update({k: str(v) for k, v in original_scenarios()[scenario]["context"].items()})
     return cfg
+
+
+def mint_grader_token(hours: float = 12.0) -> tuple[str, str]:
+    """(token, expires) for one local run. Only the sha256 enters the stack."""
+    import secrets  # noqa: PLC0415
+
+    expires = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=hours)
+    return secrets.token_urlsafe(24), expires.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def grader_config(ctx: Ctx) -> tuple[str, str] | None:
+    if not ctx.grader_token:
+        return None
+    return hashlib.sha256(ctx.grader_token.encode()).hexdigest(), ctx.grader_expires
 
 
 def gateway_env() -> dict[str, str]:
@@ -533,22 +710,22 @@ def run_tests(tests: list[Test], ctx: Ctx) -> list[Result]:
         start = time.monotonic()
         try:
             if t.group != "static":
-                apply_config(ctx, config_for(t.scenario))
+                apply_config(ctx, config_for(t.scenario, grader_config(ctx)))
             evidence, status = t.fn(ctx), "PASS"
         except Fail as exc:
             evidence, status = str(exc), "FAIL"
         except Exception as exc:  # noqa: BLE001 - a crash is a FAIL with its reason, never a skip
             evidence, status = "{}: {}".format(type(exc).__name__, exc), "FAIL"
-        res = Result(t.id, status, evidence, round(time.monotonic() - start, 1), t.title)
-        ctx.log("{:<3} {:<4} {:<40} {}".format(res.id, res.status, t.title[:40], evidence[:110]))
+        res = Result(t.id, status, ctx.redact(evidence), round(time.monotonic() - start, 1), t.title)
+        ctx.log("{:<4} {:<4} {:<40} {}".format(res.id, res.status, t.title[:40], res.evidence[:110]))
         results.append(res)
     return results
 
 
 def table(results: list[Result]) -> str:
-    lines = ["{:<3}  {:<4}  {:>6}  {:<40}  {}".format("id", "res", "sec", "test", "evidence")]
+    lines = ["{:<4}  {:<4}  {:>6}  {:<40}  {}".format("id", "res", "sec", "test", "evidence")]
     for r in results:
-        lines.append("{:<3}  {:<4}  {:>6}  {:<40}  {}".format(r.id, r.status, r.seconds, r.title[:40], r.evidence))
+        lines.append("{:<4}  {:<4}  {:>6}  {:<40}  {}".format(r.id, r.status, r.seconds, r.title[:40], r.evidence))
     passed = sum(r.status == "PASS" for r in results)
     lines.append("\n{} of {} PASS, {} FAIL (no skips: a test that cannot run is a FAIL)".format(
         passed, len(results), len(results) - passed))
@@ -573,6 +750,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--url", default="http://127.0.0.1:8080", help="public entry point (local: the alb container)")
     p.add_argument("--no-configure", action="store_true", help="test the running stack as it is")
     p.add_argument("--timeout-s", type=float, default=900.0)
+    p.add_argument("--grader-token", default=os.environ.get("GRADER_TOKEN", ""),
+                   help="use this grader URL token (default: mint one per run when configuring)")
     args = parser.parse_args(argv)
     if args.cmd == "list":
         for t in TESTS:
@@ -587,7 +766,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     ctx = Ctx(url=args.url.rstrip("/"), configure=not args.no_configure, out_dir=RESULTS / stamp,
-              timeout_s=args.timeout_s)
+              timeout_s=args.timeout_s, grader_token=args.grader_token)
+    if ctx.configure and not ctx.grader_token and args.group != "static":
+        ctx.grader_token, ctx.grader_expires = mint_grader_token()
     results = run_tests(select(args.group, args.ids), ctx)
     if ctx.configure and ctx.applied:
         run([PY, "scripts/break_scenarios.py", "reset", "--local", "--apply", "--no-save-logs"], cwd=REPO, timeout=900)
