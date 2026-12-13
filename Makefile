@@ -9,6 +9,7 @@
 #   make load-containment / load-collapse   Artillery -> results/$(RESULTS)/*.json + summary.txt
 #                 EXPECT_PROFILE=hardened|professor refuses to start on the wrong stack
 #   make eval-models / eval-validate  Phase 7a eval harness (eval/cli.py)
+#   make eval-collect MODEL=qwen35-2b [EVAL_URL=http://$$ALB_DNS]  answers -> results/eval/answers/
 #
 # The local stack depends on the machine (scripts/local_stack.py):
 #   MACHINE=windows (default off macOS): docker-compose.windows.yml + --profile full,
@@ -63,10 +64,10 @@ SYNTH_ARGS ?=
 LINT_PATHS := services scripts cdk eval
 RESULTS_DIR := results/$(RESULTS)
 
-.PHONY: eval-models eval-validate web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
+.PHONY: eval-models eval-validate eval-collect web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
 
 help:
-	@sed -n '2,15p' Makefile
+	@sed -n '2,16p' Makefile
 
 check: ascii lint test
 
@@ -191,9 +192,16 @@ load-collapse: verify-profile
 
 # ---- Phase 7a: evaluation harness (eval/cli.py) ----
 EVAL := $(PYTHON) eval/cli.py
+# make eval-collect MODEL=<key of eval/models.yaml> (REPEATS=3: variance subset runs)
+MODEL ?=
+REPEATS ?= 3
 
 eval-models:
 	$(EVAL) models
 
 eval-validate:
 	$(EVAL) validate
+
+eval-collect:
+	@test -n "$(MODEL)" || { echo 'usage: make eval-collect MODEL=<key>  (make eval-models lists them)'; exit 2; }
+	$(EVAL) collect --model $(MODEL) --repeats $(REPEATS)
