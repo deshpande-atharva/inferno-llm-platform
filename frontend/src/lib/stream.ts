@@ -16,7 +16,7 @@
 import type { ApiClient } from "./api";
 import { type GatewayError, errorFromStreamEvent, isAbort, networkError } from "./errors";
 import { SseParser } from "./sse";
-import type { DoneEvent, StreamEvent } from "./types";
+import type { DoneEvent, ModelId, StreamEvent } from "./types";
 
 export type StreamOutcome =
   | { kind: "done"; text: string; done: DoneEvent }
@@ -27,6 +27,8 @@ export type StreamOutcome =
 export interface SendOptions {
   content: string;
   maxTokens: number;
+  /** Phase 6 model pool; omitted = the gateway's default (fast). */
+  model?: ModelId;
   signal: AbortSignal;
   /** Called with the WHOLE text so far after every delta. */
   onText?: (text: string) => void;
@@ -36,7 +38,7 @@ export interface SendOptions {
 export async function streamMessage(api: ApiClient, conversationId: string, opts: SendOptions): Promise<StreamOutcome> {
   const resp = await api.call(`/v1/conversations/${encodeURIComponent(conversationId)}/messages`, {
     method: "POST",
-    body: JSON.stringify({ content: opts.content, max_tokens: opts.maxTokens, stream: true }),
+    body: JSON.stringify({ content: opts.content, max_tokens: opts.maxTokens, stream: true, model: opts.model }),
     signal: opts.signal,
     headers: { Accept: "text/event-stream" },
   });
