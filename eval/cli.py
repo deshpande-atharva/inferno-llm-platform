@@ -8,7 +8,7 @@
   python3 eval/cli.py judge-validate export|report  10 blind items for a human; agreement numbers
   python3 eval/cli.py speed --model qwen35-2b --slots 4   measure_throughput -> results/eval/speed/
   python3 eval/cli.py cost                         cost per 1,000 answers -> results/eval/cost.csv
-  (later steps add: grade, judge-validate, speed, cost, report)
+  python3 eval/cli.py report                       CSV + charts + SUMMARY.txt -> results/eval/
 
 The Makefile wraps these as make eval-* targets.
 """
@@ -216,6 +216,16 @@ def cmd_cost(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    from inferno_eval import report
+
+    out = report.build(config.load(), questions.load())
+    print(out["text"])
+    for p in out["charts"]:
+        print("chart: {}".format(p))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -252,6 +262,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true", help="measure even if models.yaml cites a speed_source")
     p.set_defaults(func=cmd_speed)
     sub.add_parser("cost", help="cost per 1,000 answers -> results/eval/cost.csv").set_defaults(func=cmd_cost)
+    sub.add_parser("report", help="CSV, charts, SUMMARY.txt from saved files").set_defaults(func=cmd_report)
     return parser
 
 
