@@ -113,7 +113,7 @@ export function ChatApp() {
   const pausedS = Math.max(0, Math.ceil((waitUntil - now) / 1000));
 
   if (!me) return null;
-  const title = chat.current?.title || (chat.currentId ? "Untitled" : "New chat");
+  const title = chat.current?.title || "New chat";
   const showEmpty = !chat.currentId && chat.messages.length === 0;
 
   return (

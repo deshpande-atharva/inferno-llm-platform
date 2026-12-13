@@ -42,7 +42,7 @@ export interface Me {
   rate_limits_enabled: boolean;
   limits: UsageNumbers;
   remaining: UsageNumbers | null;
-  caps: { max_output_tokens: number; max_tokens_policy: string; max_input_tokens: number };
+  caps: { max_output_tokens: number; max_tokens_policy: string; max_input_tokens: number; title_words?: number };
   models: { id: string; available: boolean }[];
 }
 

@@ -144,8 +144,8 @@ export const Sidebar = forwardRef<SidebarHandle, Props>(function Sidebar(props, 
                   c={c}
                   active={c.id === currentId}
                   onSelect={() => props.onSelect(c.id)}
-                  onRename={(t) => report(props.onRename(c.id, t), `Couldn't rename "${c.title || "Untitled"}". Try again.`)}
-                  onDelete={() => report(props.onDelete(c.id), `Couldn't delete "${c.title || "Untitled"}". Try again.`)}
+                  onRename={(t) => report(props.onRename(c.id, t), `Couldn't rename "${c.title || "New chat"}". Try again.`)}
+                  onDelete={() => report(props.onDelete(c.id), `Couldn't delete "${c.title || "New chat"}". Try again.`)}
                 />
               ))}
             </ul>
@@ -260,7 +260,7 @@ function Item({
     return (
       <li className={`${base} flex-col items-stretch gap-2 bg-card p-3`}>
         <p className="text-sm text-ink-2">
-          Delete <span className="font-medium text-ink">{c.title || "Untitled"}</span>? This can&rsquo;t be undone.
+          Delete <span className="font-medium text-ink">{c.title || "New chat"}</span>? This can&rsquo;t be undone.
         </p>
         <div className="flex gap-2">
           <button
@@ -284,22 +284,22 @@ function Item({
         onClick={onSelect}
         className="h-8 min-w-0 flex-1 truncate px-2 text-left"
         aria-current={active ? "page" : undefined}
-        title={c.title || "Untitled"}
+        title={c.title || "New chat"}
       >
-        {c.title || <span className="text-muted">Untitled</span>}
+        {c.title || <span className="text-muted">New chat</span>}
       </button>
       <span className="absolute right-1 hidden items-center gap-0.5 rounded-md bg-inherit group-focus-within/item:flex group-hover/item:flex">
         <button
           onClick={() => ((editing.current = true), setTitle(c.title), setMode("rename"))}
           className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-paper-2 hover:text-ink"
-          aria-label={`Rename ${c.title || "Untitled"}`}
+          aria-label={`Rename ${c.title || "New chat"}`}
         >
           <Pencil className="h-3.5 w-3.5" aria-hidden />
         </button>
         <button
           onClick={() => setMode("confirm")}
           className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-paper-2 hover:text-danger"
-          aria-label={`Delete ${c.title || "Untitled"}`}
+          aria-label={`Delete ${c.title || "New chat"}`}
         >
           {mode === "view" ? <Trash2 className="h-3.5 w-3.5" aria-hidden /> : <X className="h-3.5 w-3.5" aria-hidden />}
         </button>

@@ -17,6 +17,7 @@ import { GatewayError, isAbort } from "./errors";
 import { useInferno } from "./session";
 import { effectiveMaxTokens, useSettings } from "./settings";
 import { streamMessage } from "./stream";
+import { autoTitle } from "./title";
 import type { Conversation, DoneEvent, Message, TruncatedReason } from "./types";
 
 export interface TurnMeta {
@@ -254,6 +255,10 @@ export function useChat() {
           signal: ctrl.signal,
           onOpen: () => {
             setPhase("streaming");
+            // Admitted: title an untitled conversation at once, by the gateway's
+            // rule (it saves the same title now; a rename wins on both sides).
+            const title = autoTitle(text, me?.caps.title_words ?? 6);
+            if (title) setConversations((list) => list.map((c) => (c.id === convId && !c.title ? { ...c, title } : c)));
             setMessages((m) => [
               ...m,
               { id: answerId, role: "assistant", content: "", truncated: false, truncatedReason: null, blocked: false, local: true, streaming: true },

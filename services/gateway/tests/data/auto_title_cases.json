@@ -1,0 +1,71 @@
+{
+ "default_words": 6,
+ "cases": [
+  {
+   "in": "Write a short Python function that checks whether a string is a palindrome",
+   "out": "Write a short Python function that..."
+  },
+  {
+   "in": "what is the capital of France?",
+   "out": "What is the capital of France?"
+  },
+  {
+   "in": "Capital of France?",
+   "out": "Capital of France?"
+  },
+  {
+   "in": "  Explain   in two\nparagraphs why the sky is blue.",
+   "out": "Explain in two paragraphs why the..."
+  },
+  {
+   "in": "Summarise this article in three bullets.",
+   "out": "Summarise this article in three bullets"
+  },
+  {
+   "in": "# Release notes for v2.3.1, please summarise",
+   "out": "Release notes for v2.3.1, please summarise"
+  },
+  {
+   "in": "**Bold** start: list the steps, quickly, now please",
+   "out": "Bold start: list the steps, quickly..."
+  },
+  {
+   "in": "Why does this fail?? Here is the traceback",
+   "out": "Why does this fail?? Here is..."
+  },
+  {
+   "in": "> quoted text here",
+   "out": "Quoted text here"
+  },
+  {
+   "in": "```python\nprint(1)\n```",
+   "out": "Python print(1)"
+  },
+  {
+   "in": "Hi",
+   "out": "Hi"
+  },
+  {
+   "in": "   \n\t ",
+   "out": ""
+  },
+  {
+   "in": "``` ```",
+   "out": ""
+  },
+  {
+   "in": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "out": "Xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."
+  },
+  {
+   "in": "one two three four",
+   "words": 2,
+   "out": "One two..."
+  },
+  {
+   "in": "one two three",
+   "words": 0,
+   "out": ""
+  }
+ ]
+}

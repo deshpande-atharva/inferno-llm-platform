@@ -315,7 +315,8 @@ def create_app(settings: Settings | None = None, redis_client=None,
             "remaining": remaining,
             "caps": {"max_output_tokens": settings.max_output_tokens,
                      "max_tokens_policy": settings.max_tokens_policy,
-                     "max_input_tokens": settings.max_input_tokens},
+                     "max_input_tokens": settings.max_input_tokens,
+                     "title_words": settings.conversation_title_words},
             # Phase 6 adds the smart pool and the request field that picks it.
             "models": [{"id": "fast", "available": True}, {"id": "smart", "available": False}],
         }
