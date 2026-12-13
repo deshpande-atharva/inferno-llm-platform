@@ -5,6 +5,7 @@
   python3 eval/cli.py collect --model qwen35-2b    answers -> results/eval/answers/ (API_KEY env if auth is on)
   python3 eval/cli.py grade --model qwen35-2b      programmatic grades (+ judge verdicts) -> results/eval/grades/
   python3 eval/cli.py judge --model qwen35-2b      LLM judge verdicts -> results/eval/judge/ (judge server up)
+  python3 eval/cli.py judge-validate export|report  10 blind items for a human; agreement numbers
   (later steps add: grade, judge-validate, speed, cost, report)
 
 The Makefile wraps these as make eval-* targets.
@@ -143,6 +144,35 @@ def cmd_judge(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_judge_validate(args: argparse.Namespace) -> int:
+    from inferno_eval import judge_validation as jv
+
+    cfg = config.load()
+    keys = args.models.split(",") if args.models else [k for k, m in cfg.models.items()
+                                                        if not m.quality_from and m.platform == "local-cpu"]
+    for k in keys:
+        cfg.model(k)
+    if args.action == "export":
+        out = jv.export(questions.load(), keys)
+        print("grade the items in {}/to_grade.txt, fill {}/human_scores.csv, then: "
+              "python3 eval/cli.py judge-validate report".format(out, out))
+        return 0
+    data = jv.report(keys)
+    h, g = data["human"], data["ground_truth"]
+    print("human vs judge: {} of {} items compared".format(h.get("compared", 0), h.get("items", 0)), end="")
+    if h.get("compared"):
+        print(": exact {exact}, within 1 {within_1}, mean |diff| {mean_abs_diff}, "
+              "judge-human {judge_minus_human_mean:+}, pass/fail agree {pass_agree}, kappa {pass_kappa}".format(**h))
+    else:
+        print(" ({})".format(h.get("status")))
+    if g.get("n"):
+        print("judge vs programmatic truth: {agree}/{n} agree, kappa {kappa}, passed wrong answers "
+              "{judge_pass_when_wrong}, failed right answers {judge_fail_when_right}".format(**g))
+    else:
+        print("judge vs programmatic truth: {}".format(g.get("status")))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -166,6 +196,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="programmatic items per category judged blind to validate the judge (default 4)")
     p.add_argument("--timeout-s", type=float, default=900.0)
     p.set_defaults(func=cmd_judge)
+    p = sub.add_parser("judge-validate", help="human + ground-truth checks of the judge")
+    p.add_argument("action", choices=("export", "report"))
+    p.add_argument("--models", default=None, help="comma-separated (default: the local models with answers)")
+    p.set_defaults(func=cmd_judge_validate)
     return parser
 
 
