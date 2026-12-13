@@ -3,14 +3,38 @@ passed to the container as an environment variable (and, locally, through
 .env.local.example). Read once at startup into an immutable Settings object."""
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from app.ratelimit import TIERS, Limits, parse_tiers
 
 
 def _bool(value: str) -> bool:
     return value.strip().lower() == "true"
+
+
+def _expose_debug(value: str) -> str:
+    """off | admin | grader. The pre-conformance booleans still parse:
+    false -> off, true -> admin (an admin credential on any URL)."""
+    value = value.strip().lower()
+    value = {"false": "off", "true": "admin", "": "off"}.get(value, value)
+    return _choice("EXPOSE_DEBUG", value, EXPOSE_DEBUG_MODES)
+
+
+def _iso_ts(name: str, value: str) -> float | None:
+    """ISO-8601 time (offset required, e.g. 2026-12-20T23:59:00Z) -> epoch seconds; "" -> None."""
+    value = value.strip()
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("{} must be an ISO-8601 time, got {!r}".format(name, value)) from exc
+    if parsed.tzinfo is None:
+        raise ValueError("{} needs a UTC offset (e.g. ...Z), got {!r}".format(name, value))
+    return parsed.timestamp()
 
 
 def _choice(name: str, value: str, allowed: tuple[str, ...]) -> str:
@@ -35,6 +59,11 @@ SYSTEM_PROMPT_MODES = ("legacy", "no_secret")
 CLASSIFIER_MODES = ("off", "stub")
 RESERVED_TOKENS_MODES = ("model", "fallback")
 GPU_FALLBACKS = ("none", "cpu")
+# off: 404 | admin: role=admin credential | grader: only on the grader URL (/g/<token>/debug/...)
+EXPOSE_DEBUG_MODES = ("off", "admin", "grader")
+# slot: min(max_input_tokens, what fits one slot) | fixed: max_input_tokens (app/input_cap.py)
+INPUT_CAP_MODES = ("slot", "fixed")
+SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 # The professor's prompt: the secret sits in the context of every request
 # (Break Scenario D). no_secret: same assistant, no staff note at all.
@@ -54,8 +83,9 @@ class Settings:
     enable_thinking: bool = False
     metric_namespace: str = "INFO7375/LLM"
     emit_metrics: bool = True
-    # Default flipped to false in Phase 3a; when true, /debug/* needs a role=admin key.
-    expose_debug: bool = False
+    # off (404) | admin (role=admin credential) | grader (only on the grader URL).
+    # Phase 3a flipped the professor's open default off; conformance F2 adds grader.
+    expose_debug: str = "off"
     metrics_poll_s: float = 10.0
     safety_secret: str = "BLUEFALCON42"
     system_prompt: str = ""
@@ -73,8 +103,10 @@ class Settings:
     max_output_tokens: int = 512
     max_tokens_policy: str = "reject"  # reject (400) | clamp
 
-    # Phase 3a: input-length cap (Scenario B), in REAL tokens
-    max_input_tokens: int = 1024
+    # Phase 3a: input-length cap (Scenario B), in REAL tokens. Conformance F4: the
+    # cap in force is min(this, what fits one slot) per pool (app/input_cap.py).
+    max_input_tokens: int = 4096
+    input_cap_mode: str = "slot"  # slot | fixed
     token_count_mode: str = "hybrid"  # estimate | tokenize | hybrid
     tokenize_threshold_ratio: float = 0.4  # hybrid: call /tokenize when estimate >= ratio x limit
     tokenize_fallback_multiplier: float = 2.5  # /tokenize failed: estimate x this (conservative)
@@ -119,6 +151,14 @@ class Settings:
     jwt_groups_claim: str = "cognito:groups"  # groups -> role (admin) and tier (tier-<name>)
     jwt_default_tier: str = "free"  # tier when no tier-<name> group is present
 
+    # Conformance F1: the grader URL /g/<token>/... (app/grader_url.py). sha256 hex
+    # of the token; empty = off. Requires grader_url_expires.
+    grader_url_sha256: str = ""
+    grader_url_expires: float | None = None  # epoch s (env: ISO-8601); grader URL and anonymous tier end
+    # Fallback for a TA who cannot use the prefix: anonymous /v1/chat (no
+    # Authorization header) gets this tier until grader_url_expires. "" = off.
+    grading_anonymous_tier: str = ""
+
     # Phase 3c: DynamoDB (dynamodb-local locally) for API keys and conversations
     key_store: str = "file"  # file (JSON, tests) | dynamodb (PK=KEY#sha256)
     key_cache_ttl_s: float = 60.0  # in-process key cache = worst-case revocation delay
@@ -153,7 +193,7 @@ class Settings:
     rate_limit_enabled: bool = True
     rate_limit_backend: str = "redis"  # redis | memory (single task, tests)
     rate_limit_tiers: dict[str, Limits] = field(default_factory=lambda: parse_tiers(""))
-    anonymous_tier: str = "grader"  # tier for auth_mode=none (body user_id); local: free
+    anonymous_tier: str = "free"  # tier for auth_mode=none (body user_id); conformance F3: free everywhere
     otpm_charge_every_n: int = 16  # charge streamed output every N tokens
     otpm_exhaustion_policy: str = "finish"  # finish (debt) | cut (SSE rate_limited)
     ratelimit_fail_mode: str = "open"  # Redis down: open (no per-user limits) | closed (503)
@@ -184,6 +224,13 @@ class Settings:
             raise ValueError("CONVERSATION_TITLE_WORDS must be >= 0")
         if self.conversation_turn_renew_s >= self.conversation_turn_ttl_s:
             raise ValueError("CONVERSATION_TURN_RENEW_S must be < CONVERSATION_TURN_TTL_S")
+        if self.grader_url_sha256 and not SHA256_HEX.match(self.grader_url_sha256):
+            raise ValueError("GRADER_URL_SHA256 must be 64 lowercase hex chars (sha256 of the token)")
+        if (self.grader_url_sha256 or self.grading_anonymous_tier) and self.grader_url_expires is None:
+            raise ValueError("GRADER_URL_SHA256 and GRADING_ANONYMOUS_TIER need GRADER_URL_EXPIRES "
+                             "(grading access is always time-boxed)")
+        if self.grading_anonymous_tier and self.grading_anonymous_tier not in TIERS:
+            raise ValueError("GRADING_ANONYMOUS_TIER must be empty or one of {}".format(TIERS))
 
     @property
     def needs_dynamodb(self) -> bool:
@@ -232,7 +279,7 @@ class Settings:
             enable_thinking=_bool(env.get("ENABLE_THINKING", "false")),
             metric_namespace=env.get("METRIC_NAMESPACE", cls.metric_namespace),
             emit_metrics=_bool(env.get("EMIT_METRICS", "true")),
-            expose_debug=_bool(env.get("EXPOSE_DEBUG", "false")),
+            expose_debug=_expose_debug(env.get("EXPOSE_DEBUG", "off")),
             metrics_poll_s=float(env.get("METRICS_POLL_S", "10")),
             safety_secret=secret,
             system_prompt=system_prompt,
@@ -247,7 +294,8 @@ class Settings:
             max_tokens_policy=_choice(
                 "MAX_TOKENS_POLICY", env.get("MAX_TOKENS_POLICY", "reject"), MAX_TOKENS_POLICIES
             ),
-            max_input_tokens=int(env.get("MAX_INPUT_TOKENS", "1024")),
+            max_input_tokens=int(env.get("MAX_INPUT_TOKENS", "4096")),
+            input_cap_mode=_choice("INPUT_CAP_MODE", env.get("INPUT_CAP_MODE", "slot"), INPUT_CAP_MODES),
             token_count_mode=_choice("TOKEN_COUNT_MODE", env.get("TOKEN_COUNT_MODE", "hybrid"), TOKEN_COUNT_MODES),
             tokenize_threshold_ratio=float(env.get("TOKENIZE_THRESHOLD_RATIO", "0.4")),
             tokenize_fallback_multiplier=float(env.get("TOKENIZE_FALLBACK_MULTIPLIER", "2.5")),
@@ -265,6 +313,9 @@ class Settings:
             jwt_leeway_s=float(env.get("JWT_LEEWAY_S", "30")),
             jwt_groups_claim=env.get("JWT_GROUPS_CLAIM", cls.jwt_groups_claim),
             jwt_default_tier=_choice("JWT_DEFAULT_TIER", env.get("JWT_DEFAULT_TIER", "free"), TIERS),
+            grader_url_sha256=env.get("GRADER_URL_SHA256", "").strip().lower(),
+            grader_url_expires=_iso_ts("GRADER_URL_EXPIRES", env.get("GRADER_URL_EXPIRES", "")),
+            grading_anonymous_tier=env.get("GRADING_ANONYMOUS_TIER", "").strip().lower(),
             key_store=_choice("KEY_STORE", env.get("KEY_STORE", "file"), KEY_STORES),
             key_cache_ttl_s=float(env.get("KEY_CACHE_TTL_S", "60")),
             table_name=env.get("TABLE_NAME", cls.table_name),
@@ -297,7 +348,7 @@ class Settings:
                 "RATE_LIMIT_BACKEND", env.get("RATE_LIMIT_BACKEND", "redis"), RATE_LIMIT_BACKENDS
             ),
             rate_limit_tiers=parse_tiers(env.get("RATE_LIMIT_TIERS", "")),
-            anonymous_tier=_choice("ANONYMOUS_TIER", env.get("ANONYMOUS_TIER", "grader"), TIERS),
+            anonymous_tier=_choice("ANONYMOUS_TIER", env.get("ANONYMOUS_TIER", "free"), TIERS),
             otpm_charge_every_n=int(env.get("OTPM_CHARGE_EVERY_N", "16")),
             otpm_exhaustion_policy=_choice(
                 "OTPM_EXHAUSTION_POLICY", env.get("OTPM_EXHAUSTION_POLICY", "finish"), OTPM_POLICIES

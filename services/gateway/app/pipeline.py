@@ -5,7 +5,7 @@ POST /v1/conversations/{id}/messages (server-held history, Phase 3c).
 Request path (cheapest checks first; nothing below the admission step runs
 without a lease, and every lease is released in a finally):
   2. max_tokens cap         max_output_tokens, policy reject (400) | clamp
-  3. input-length cap       max_input_tokens in real tokens (estimate/tokenize)    400
+  3. input-length cap       min(max_input_tokens, fits one slot), real tokens      400
   4. SafetyFilter.input     (Strategy)                                             400
   5. RateLimiter.check      per-user RPM / ITPM / OTPM buckets + concurrency cap
                             (Redis, one Lua call)                        429 rate_limited
@@ -47,6 +47,7 @@ from starlette.types import Receive, Scope, Send
 from app.auth import Identity
 from app.config import Settings
 from app.inference_client import InferenceClient, UpstreamError, new_stats
+from app.input_cap import InputCap, estimated_cap
 from app.metrics import Metrics, log
 from app.pools import FAST, PoolRouter, PoolUnavailable, Route
 from app.ratelimit import Decision, Limits, OutputMeter, RateLimiter, seconds_until
@@ -206,6 +207,22 @@ class ChatPipeline:
         log(event="system_prompt_tokens", pool=pool, tokens=self.state[key])
         return self.state[key]
 
+    def input_cap(self, pool: str = FAST) -> InputCap:
+        """The cap in force for one pool (app/input_cap.py): measured once the
+        pool's llama-server answered, a conservative estimate until then."""
+        caps = self.state.setdefault("input_caps", {})
+        if pool not in caps:
+            caps[pool] = estimated_cap(self.settings, pool, self.pools[pool].spec.ctx_per_slot)
+        return caps[pool]
+
+    def input_limit(self, route: Route) -> int:
+        """gpu_fallback=cpu may move the request to fast after the check: then
+        the input must fit both pools."""
+        limit = self.input_cap(route.served).tokens
+        if self.pools.can_fall_back(route):
+            limit = min(limit, self.input_cap(FAST).tokens)
+        return limit
+
     def limits_for(self, identity: Identity) -> Limits:
         base = self.settings.rate_limit_tiers.get(identity.tier)
         if base is None:
@@ -267,20 +284,20 @@ class ChatPipeline:
             output_streamed=streamed, otpm_balance=round(balance, 1) if balance != math.inf else None,
             in_debt=balance < 0)
 
-    def input_too_long(self, identity: Identity, count: TokenCount | None, source: str) -> JSONResponse:
+    def input_too_long(self, identity: Identity, count: TokenCount | None, source: str,
+                       limit: int | None = None) -> JSONResponse:
+        limit = self.input_cap().tokens if limit is None else limit
         self.metrics.emit(InputTooLong=1)
         fields = {
             "estimated_tokens": count.estimated_tokens if count else None,
             "counted_tokens": count.counted_tokens if count else None,
             "method": count.method if count else None,
         }
-        log(event="input_too_long", user_id=identity.user_id, source=source,
-            limit=self.settings.max_input_tokens, **fields)
+        log(event="input_too_long", user_id=identity.user_id, source=source, limit=limit, **fields)
         return error(400, {
             "error": "input_too_long",
-            "detail": "the messages are longer than this deployment accepts ({} tokens)".format(
-                self.settings.max_input_tokens),
-            "limit": self.settings.max_input_tokens,
+            "detail": "the messages are longer than this deployment accepts ({} tokens)".format(limit),
+            "limit": limit,
             **fields,
         })
 
@@ -441,8 +458,9 @@ class ChatPipeline:
             metrics.emit(TokenizeFallbacks=1)
             log(event="tokenize_failed", user_id=identity.user_id, estimated_tokens=count.estimated_tokens,
                 fallback_tokens=count.tokens)
-        if count.tokens > settings.max_input_tokens:
-            return await rejected(self.input_too_long(identity, count, "gateway"))
+        input_limit = self.input_limit(route)
+        if count.tokens > input_limit:
+            return await rejected(self.input_too_long(identity, count, "gateway", input_limit))
 
         # 4. Input safety.
         block = self.safety.check_input(safety_messages if safety_messages is not None else messages)
@@ -497,6 +515,7 @@ class ChatPipeline:
         self.stats.record(identity.user_id, identity.tier, admitted=1)
         stats = new_stats(identity.user_id, stream)
         stats["input_count"] = count
+        stats["input_limit"] = input_limit
         held = {"admission": admission, "lease": lease}
         result = TurnResult(admitted=True, status=200)
 
@@ -710,7 +729,8 @@ class ChatPipeline:
             result.status, result.truncated_reason = exc.status, "upstream_error"
             self.finish_metrics(stats, exc.status)
             if exc.context_exceeded:
-                return self.input_too_long(identity, stats.get("input_count"), "inference")
+                return self.input_too_long(identity, stats.get("input_count"), "inference",
+                                           stats.get("input_limit"))
             return error(exc.status, {"error": "upstream", "detail": exc.message})
 
         if outcome["rate_limited"]:
@@ -787,10 +807,9 @@ class ChatPipeline:
             self.finish_metrics(stats, exc.status)
             if exc.context_exceeded:
                 self.metrics.emit(InputTooLong=1)
-                log(event="input_too_long", user_id=identity.user_id, source="inference",
-                    limit=self.settings.max_input_tokens)
-                yield sse({"type": "error", "error": "input_too_long", "status": 400,
-                           "limit": self.settings.max_input_tokens})
+                limit = stats.get("input_limit", self.settings.max_input_tokens)
+                log(event="input_too_long", user_id=identity.user_id, source="inference", limit=limit)
+                yield sse({"type": "error", "error": "input_too_long", "status": 400, "limit": limit})
             else:
                 yield sse({"type": "error", "error": "upstream", "status": exc.status, "detail": exc.message})
         else:

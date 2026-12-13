@@ -9,14 +9,16 @@ def test_defaults():
     s = Settings.from_env({})
     assert s.max_output_tokens == 512
     assert s.max_tokens_policy == "reject"
-    assert s.max_input_tokens == 1024
+    assert s.max_input_tokens == 4096  # conformance F4: a ceiling; the slot binds first (8192 / 4)
+    assert s.input_cap_mode == "slot"
     assert s.token_count_mode == "hybrid"
     assert s.tokenize_threshold_ratio == 0.4
     assert s.tokenize_fallback_multiplier == 2.5
     assert s.admission_limit == 4 * 1 + 2
     assert s.admission_retry_after_s == 20
     assert s.auth_mode == "none"
-    assert s.expose_debug is False
+    assert s.expose_debug == "off"
+    assert s.grader_url_sha256 == "" and s.grader_url_expires is None and s.grading_anonymous_tier == ""
     assert s.disconnect_poll_s == 1.0
 
 
