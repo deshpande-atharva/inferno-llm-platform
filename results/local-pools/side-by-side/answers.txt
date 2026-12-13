@@ -1,0 +1,91 @@
+Fast vs Smart, same prompt, one request at a time (no load).
+
+==============================================================================
+Prompt 1: A train leaves at 14:35 and arrives at 17:10. The trip has a 12-minute stop. How many minutes is the train moving? Answer with the number and one line of working.
+------------------------------------------------------------------------------
+[fast -> served by fast] 260 tokens, TTFT 1842.3 ms, 13.33 tok/s, total 21342.6 ms
+**45 minutes**
+
+Working: 17:10 minus 14:35 equals 2 hours 35 minutes, and adding the
+12-minute stop to that gives a total travel time of 2 hours 47 minutes.
+Subtracting the 12-minute stop leaves 2 hours 35 minutes, which converts to
+150 minutes, but since the question asks for the moving time specifically,
+the train is moving for the duration of the journey minus the stop: 150 - 12
+= 138 minutes. *Correction*: The train leaves at 14:35 and arrives at 17:10.
+The difference is 2 hours 35 minutes (150 minutes). Subtracting the
+12-minute stop yields 138 minutes. However, the phrasing "How many minutes
+is the train moving" implies the total active travel time excluding stops.
+Let's re-evaluate: 17:10 - 14:35 = 2 hours 35 minutes = 150 minutes. The
+stop is 12 minutes. Therefore, moving time = 150 - 12 = 138 minutes.
+------------------------------------------------------------------------------
+[smart -> served by smart] 4 tokens, TTFT 4053.5 ms, 9.39 tok/s, total 4479.5 ms
+195
+
+==============================================================================
+Prompt 2: Write exactly three bullet points on why rate limiting by tokens is better than by requests for an LLM API. No more than 15 words per bullet.
+------------------------------------------------------------------------------
+[fast -> served by fast] 40 tokens, TTFT 937.1 ms, 15.81 tok/s, total 3467.1 ms
+* Prevents abuse by blocking excessive token usage per request.
+* Maintains stable API rates even when many users send identical requests.
+* Ensures consistent performance and prevents unnecessary resource
+consumption.
+------------------------------------------------------------------------------
+[smart -> served by smart] 52 tokens, TTFT 2180.2 ms, 7.42 tok/s, total 9183.6 ms
+* Tokens align billing directly with actual work, preventing overpayment for
+wasted requests.
+* It naturally throttles inefficient prompts, ensuring high-quality outputs
+without hitting request caps.
+* This method scales better for batch processing, as costs reflect true
+computational usage.
+
+==============================================================================
+Prompt 3: Write a Python function is_palindrome(s) that ignores case, spaces and punctuation. Code only.
+------------------------------------------------------------------------------
+[fast -> served by fast] 74 tokens, TTFT 699.4 ms, 15.27 tok/s, total 5545.5 ms
+```python
+import re
+
+def is_palindrome(s):
+    # Convert to lowercase
+    s = s.lower()
+    # Remove all non-alphanumeric characters
+    s = re.sub(r'[^a-zA-Z0-9]', '', s)
+    # Check if string equals its reverse
+    return s == s[::-1]
+```
+------------------------------------------------------------------------------
+[smart -> served by smart] 44 tokens, TTFT 2464.5 ms, 7.64 tok/s, total 8223.1 ms
+```python
+import re
+
+def is_palindrome(s):
+    cleaned = re.sub(r'[^a-zA-Z0-9]', '', s.lower())
+    return cleaned == cleaned[::-1]
+```
+
+==============================================================================
+Prompt 4: Which is heavier, a kilogram of feathers or a kilogram of steel? One sentence.
+------------------------------------------------------------------------------
+[fast -> served by fast] 25 tokens, TTFT 1285.2 ms, 16.74 tok/s, total 2778.9 ms
+A kilogram of steel is heavier than a kilogram of feathers because both
+weigh exactly one kilogram, so they are equally heavy.
+------------------------------------------------------------------------------
+[smart -> served by smart] 20 tokens, TTFT 4220.0 ms, 6.55 tok/s, total 7275.1 ms
+They are exactly the same weight, as both are defined as having a mass of
+one kilogram.
+
+==============================================================================
+Prompt 5: Summarize in two sentences: Little's law says the average number of items in a system equals the arrival rate times the average time each item spends in the system. It holds for any stable system regardless of the arrival distribution.
+------------------------------------------------------------------------------
+[fast -> served by fast] 48 tokens, TTFT 1685.0 ms, 15.93 tok/s, total 4697.7 ms
+Little's Law states that the average number of items in a system equals the
+arrival rate multiplied by the average time each item spends in the system.
+This relationship holds true for all stable systems, independent of the
+specific distribution of arrival times.
+------------------------------------------------------------------------------
+[smart -> served by smart] 49 tokens, TTFT 3552.4 ms, 8.17 tok/s, total 9551.5 ms
+Little's Law states that the average number of items in a system equals the
+product of the arrival rate and the average time items spend in the system.
+This fundamental relationship applies to any stable system, regardless of
+the specific distribution of arrival patterns.
+

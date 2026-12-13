@@ -97,6 +97,12 @@ class AdmissionCounter(ABC):
     @abstractmethod
     async def in_flight(self) -> int: ...
 
+    def set_limit(self, limit: int) -> None:
+        """Phase 6: the limit follows the pool's healthy targets (app/capacity.py).
+        0 = admit nothing (no target can serve). Requests already admitted keep
+        their leases; a lower limit only stops new admissions."""
+        self.limit = max(0, limit)
+
 
 class InMemoryAdmissionCounter(AdmissionCounter):
     """Single-process counter. One uvicorn worker per task (course convention)
@@ -252,6 +258,7 @@ class FailoverAdmissionCounter(AdmissionCounter):
     def __init__(self, primary: AdmissionCounter, health: RedisHealth, gateway_count: int):
         self.primary = primary
         self.health = health
+        self.gateway_count = gateway_count
         self.limit = primary.limit
         self.fallback_limit = max(1, math.ceil(primary.limit / max(1, gateway_count)))
         self.fallback = InMemoryAdmissionCounter(self.fallback_limit, backend="fallback")
@@ -276,6 +283,12 @@ class FailoverAdmissionCounter(AdmissionCounter):
         except REDIS_ERRORS as exc:
             self.health.failed("admission_release", exc)
             log(event="admission_release_failed", backend=lease.backend, error=type(exc).__name__)
+
+    def set_limit(self, limit: int) -> None:
+        self.limit = max(0, limit)
+        self.primary.set_limit(self.limit)
+        self.fallback_limit = math.ceil(self.limit / max(1, self.gateway_count))
+        self.fallback.set_limit(self.fallback_limit)
 
     async def in_flight(self) -> int:
         fallback = await self.fallback.in_flight()

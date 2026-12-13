@@ -15,10 +15,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GatewayError, isAbort } from "./errors";
 import { useInferno } from "./session";
-import { effectiveMaxTokens, useSettings } from "./settings";
+import { effectiveMaxTokens, effectiveModel, useSettings } from "./settings";
 import { streamMessage } from "./stream";
 import { autoTitle } from "./title";
-import type { Conversation, DoneEvent, Message, TruncatedReason } from "./types";
+import type { Conversation, DoneEvent, FallbackReason, Message, ModelId, TruncatedReason } from "./types";
 
 export interface TurnMeta {
   outputTokens?: number;
@@ -39,6 +39,10 @@ export interface ChatMessage {
   /** The answer being streamed right now. */
   streaming?: boolean;
   meta?: TurnMeta;
+  /** Phase 6: the pool that answered (null for answers saved before Phase 6). */
+  model?: ModelId | null;
+  /** Set when Smart was asked for and Fast answered. */
+  fallbackReason?: FallbackReason | null;
 }
 
 export interface Notice {
@@ -74,6 +78,8 @@ function toChat(m: Message, meta?: TurnMeta): ChatMessage {
     truncatedReason: m.truncated_reason,
     blocked: m.blocked,
     meta,
+    model: m.model ?? null,
+    fallbackReason: m.fallback_reason ?? null,
   };
 }
 
@@ -252,6 +258,7 @@ export function useChat() {
         const outcome = await streamMessage(api, convId, {
           content: text,
           maxTokens: effectiveMaxTokens(settings, me?.caps.max_output_tokens),
+          model: effectiveModel(settings, me),
           signal: ctrl.signal,
           onOpen: () => {
             setPhase("streaming");
@@ -287,6 +294,8 @@ export function useChat() {
                     content: outcome.text,
                     streaming: false,
                     meta: metaFrom(done),
+                    model: done?.model ?? null,
+                    fallbackReason: done?.fallback ? (done.fallback_reason ?? "down") : null,
                     truncated: outcome.kind !== "done" || Boolean(done?.truncated),
                     truncatedReason:
                       outcome.kind === "aborted"
