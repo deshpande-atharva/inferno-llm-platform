@@ -40,7 +40,9 @@ MIN, HOUR, DAY = 60, 3600, 86400
 # --------------------------------------------------------------------- content
 # Each conversation: key (for the screenshot spec), age of its last message,
 # optional explicit title (None = the gateway's auto_title of the first
-# message), and its turns as (user, assistant, truncated_reason or None).
+# message), and its turns as (user, assistant, truncated_reason or None[, meta]).
+# meta (Phase 6, optional): {"model": fast | smart, "fallback_reason": ...} as the
+# gateway stores them; turns without it predate Phase 6 and show no model badge.
 
 CODE_1 = '''Wrap the call in a loop that waits a little longer after each failure, and add
 jitter so many clients don't retry in lockstep. Retry only what can succeed on a
@@ -231,6 +233,18 @@ and TTL handles retention for free. Choose Postgres if you expect to search
 message text, report across users, or change access patterns often, since
 DynamoDB makes you design the keys around queries you know in advance.'''
 
+# Phase 6: one answer per badge state. Answers adapted from the real side by side
+# run (results/local-pools/side-by-side/answers.txt).
+LITTLE = '''Little's law says the average number of items in a system equals the arrival
+rate times the average time each item spends there. It holds for any stable
+system, whatever the distribution of arrivals.'''
+FEATHERS = '''They weigh the same: both are one kilogram. The feathers just take up far
+more space.'''
+SLOTS = '''With 4 slots and about 30 seconds per request, Little's law gives
+4 / 30 = 0.13 requests per second, or about 8 a minute. Above that, requests wait
+for a slot, so time to first token grows while each answer streams at the same
+speed once it starts.'''
+
 CONVERSATIONS: list[dict] = [
     # Oldest first: the store lists by creation order (ULID), newest on top.
     {"key": "table", "age": 5 * DAY + 3 * HOUR, "title": None, "turns": [
@@ -251,6 +265,12 @@ CONVERSATIONS: list[dict] = [
         ("How do I retry an HTTP call with exponential backoff in Python? Only on timeouts and 5xx.",
          CODE_1, None),
         ("Can it honor Retry-After when the server sends one?", CODE_2, None)]},
+    {"key": "models", "age": 10 * MIN, "title": "Fast vs Smart", "turns": [
+        ("Summarize Little's law in two sentences.", LITTLE, None, {"model": "fast"}),
+        ("Which is heavier, a kilogram of feathers or a kilogram of steel?", FEATHERS, None,
+         {"model": "smart"}),
+        ("So how many requests a minute can 4 slots take at 30 seconds each?", SLOTS, None,
+         {"model": "fast", "fallback_reason": "full"})]},
 ]
 
 
@@ -295,12 +315,14 @@ async def seed(repo, clock: Clock, now: float) -> dict[str, str]:
         clock.now = start
         title = conv["title"] or auto_title(turns[0][0])
         created = await repo.create(DEMO_USER, title)
-        for i, (question, answer, cut) in enumerate(turns):
+        for i, (question, answer, cut, *meta) in enumerate(turns):
+            pool = meta[0] if meta else {}
             clock.now = start + 2 * MIN * i
             messages = [
                 Message(new_ulid(), "user", question, tokens_of(question), clock.now - 20),
                 Message(new_ulid(), "assistant", answer, tokens_of(answer), clock.now,
-                        truncated=cut is not None, truncated_reason=cut),
+                        truncated=cut is not None, truncated_reason=cut,
+                        model=pool.get("model"), fallback_reason=pool.get("fallback_reason")),
             ]
             if not await repo.append_turn(DEMO_USER, created.id, messages):
                 raise RuntimeError(f"conversation {created.id} vanished while seeding")
