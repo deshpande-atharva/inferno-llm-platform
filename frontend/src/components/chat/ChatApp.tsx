@@ -13,6 +13,7 @@ import { MessageView } from "./MessageView";
 import { NoticeSlot } from "./NoticeSlot";
 import { Sidebar, type SidebarHandle } from "./Sidebar";
 import { HeaderUsage } from "./HeaderUsage";
+import { meterForLimit } from "@/lib/usage";
 
 function displayName(auth: ReturnType<typeof useInferno>["auth"], userId: string): string {
   const s = auth.session();
@@ -92,6 +93,19 @@ export function ChatApp() {
     if (chat.composerText) composer.current?.set(chat.composerText.text);
   }, [chat.composerText]);
 
+  // While the gateway asked us to wait (Retry-After), sending is paused.
+  const [now, setNow] = useState(() => Date.now());
+  const waitUntil =
+    chat.notice?.error.retryAfterS !== undefined && chat.notice.error.retryable
+      ? chat.notice.error.at + chat.notice.error.retryAfterS * 1000
+      : 0;
+  useEffect(() => {
+    if (waitUntil <= Date.now()) return;
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [waitUntil]);
+  const pausedS = Math.max(0, Math.ceil((waitUntil - now) / 1000));
+
   if (!me) return null;
   const title = chat.current?.title || (chat.currentId ? "Untitled" : "New chat");
   const showEmpty = !chat.currentId && chat.messages.length === 0;
@@ -138,7 +152,9 @@ export function ChatApp() {
           <h2 className="min-w-0 flex-1 truncate text-[15px] font-medium" data-testid="conversation-title">
             {title}
           </h2>
-          <HeaderUsage />
+          <HeaderUsage
+            highlight={chat.notice?.error.kind === "rate_limited" ? meterForLimit(chat.notice.error.limit) : null}
+          />
           <button
             onClick={() => setShortcuts(true)}
             className="hidden h-8 w-8 place-items-center rounded-lg text-muted hover:bg-paper-2 hover:text-ink sm:grid"
@@ -186,6 +202,8 @@ export function ChatApp() {
           incoming={chat.composerText}
           maxInputTokens={me.caps.max_input_tokens}
           lastUserMessage={lastUser}
+          disabled={pausedS > 0}
+          disabledReason={pausedS > 0 ? `Sending resumes in ${pausedS}s` : undefined}
           onSend={(t) => (setPinned(true), void chat.send(t))}
           onStop={chat.stop}
         />
