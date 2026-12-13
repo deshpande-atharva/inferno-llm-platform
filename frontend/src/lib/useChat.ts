@@ -99,6 +99,9 @@ export function useChat() {
   const [listState, setListState] = useState<"loading" | "ready" | GatewayError>("loading");
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Saved messages before the turn in flight (for the reload after it).
+  const messagesRef = useRef<ChatMessage[]>([]);
+  messagesRef.current = messages;
   const [convState, setConvState] = useState<"idle" | "loading" | "ready" | GatewayError>("idle");
   const [phase, setPhase] = useState<Phase>("idle");
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -137,11 +140,23 @@ export function useChat() {
 
   // ------------------------------------------------- open a conversation
   const loadConversation = useCallback(
-    async (id: string) => {
-      setConvState("loading");
+    async (id: string, expectMessages = 0) => {
+      if (!expectMessages) setConvState("loading");
       try {
-        const detail = await api.getConversation(id);
+        let detail = await api.getConversation(id);
+        // After a stopped stream the gateway saves the partial answer when it
+        // notices the disconnect, which can be just after this read. Re-read a
+        // few times; if the server is still behind, keep the local copy.
+        for (let i = 0; i < 4 && detail.messages.length < expectMessages; i++) {
+          await new Promise((r) => setTimeout(r, 300 * (i + 1)));
+          if (currentRef.current !== id) return;
+          detail = await api.getConversation(id);
+        }
         if (currentRef.current !== id) return; // the user moved on
+        if (detail.messages.length < expectMessages) {
+          setConvState("ready");
+          return;
+        }
         setMessages(detail.messages.map((m) => toChat(m, metaRef.current.get(m.id))));
         setConversations((list) => {
           const others = list.filter((c) => c.id !== id);
@@ -212,6 +227,8 @@ export function useChat() {
         }
       }
 
+      const savedBefore = messagesRef.current.filter((x) => !x.local).length;
+      let expected = 0;
       const userLocal: ChatMessage = {
         id: `local-user-${Date.now()}`,
         role: "user",
@@ -279,6 +296,8 @@ export function useChat() {
             // An answer with no text at all is not kept (the gateway saved nothing).
             .filter((x) => !(x.id === answerId && !outcome.text && outcome.kind !== "done")),
         );
+        // A turn with text is saved as user + assistant (a stopped one a moment later).
+        if (outcome.text) expected = savedBefore + 2;
         if (outcome.kind === "error" || outcome.kind === "dropped") {
           const err = outcome.error;
           setNotice({ id: ++noticeSeq, error: err, draft: outcome.text ? undefined : text, canRetry: err.retryable });
@@ -304,7 +323,7 @@ export function useChat() {
         setPhase("idle");
       }
       // The server copy is the truth: ids, saved partial, flags, title.
-      if (currentRef.current === convId) void loadConversation(convId);
+      if (currentRef.current === convId) void loadConversation(convId, expected);
       void refreshMe();
     },
     [api, handleAuth, loadConversation, me, phase, putInComposer, refreshMe, settings],
