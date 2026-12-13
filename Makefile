@@ -1,6 +1,7 @@
 # Inferno developer commands. Run from the repo root.
 #   make check    ASCII + ruff + tests (same as CI)      make synth   cdk synth (free; never deploys)
 #   make web-check  chat UI: npm ci, build, typecheck, vitest, build checks   make check-all = check + web-check
+#   make e2e      Playwright on the running stack (docker; screenshots -> results/ui/)
 #   make up       local stack, waits until ready         make down    stop the local stack
 #   make logs     follow logs (SERVICE=gateway)          make dash    live terminal dashboard
 #   make measure  measure_throughput -> results/$(RESULTS)/measure.txt
@@ -54,7 +55,7 @@ RESULTS_DIR := results/$(RESULTS)
 .PHONY: web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse
 
 help:
-	@sed -n '2,13p' Makefile
+	@sed -n '2,14p' Makefile
 
 check: ascii lint test
 
@@ -64,6 +65,23 @@ web-check:
 	$(PYTHON) scripts/check_frontend_build.py
 
 check-all: check web-check
+
+# Playwright end-to-end on the running local stack (make up first). Runs in the
+# official Playwright image (browser + system libraries included, no sudo); the
+# version matches @playwright/test. E2E_RUNNER=host uses the host's browsers
+# (needs: cd frontend && sudo npx playwright install-deps chromium).
+# Screenshots land in results/ui/.
+PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v1.66.0-noble
+E2E_RUNNER ?= docker
+e2e:
+	@curl -sf -o /dev/null --max-time 3 http://localhost:8080/login/ || { echo "UI not up on :8080: make up"; exit 1; }
+	@mkdir -p results/ui
+ifeq ($(E2E_RUNNER),host)
+	cd frontend && npx playwright test
+else
+	docker run --rm --network host --ipc=host --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e CI=1 \
+	  -v "$(CURDIR)":/repo -w /repo/frontend $(PLAYWRIGHT_IMAGE) npx playwright test
+endif
 
 ascii:
 	$(PYTHON) scripts/check_ascii.py
