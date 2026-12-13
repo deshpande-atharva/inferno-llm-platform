@@ -54,7 +54,10 @@ def test_base_urls():
 # Phase 9 (results/local-hardened/SUMMARY.txt).
 # anonymous_tier: free locally (Scenario G "before" needs real per-user limits);
 # grader in CDK until AWS switches to api_key with a grader key (Phase 3b decision).
-LOCAL_OVERRIDES = {"auth_mode": "jwt", "admission_queue_buffer": "0", "anonymous_tier": "free"}
+# Phase 6: the smart pool is a 4B on CPU locally (2 slots, 8192 ctx; results/local-pools)
+# vs a GPU on AWS (4 slots, 16384 ctx).
+LOCAL_OVERRIDES = {"auth_mode": "jwt", "admission_queue_buffer": "0", "anonymous_tier": "free",
+                   "inference_slots_smart": "2", "inference_ctx_smart": "8192"}
 
 
 def test_example_env_mirrors_cdk_defaults():

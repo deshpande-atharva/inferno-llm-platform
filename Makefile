@@ -1,5 +1,5 @@
 # Inferno developer commands. Run from the repo root.
-#   make check    ASCII + ruff + tests (same as CI)      make synth   cdk synth (free; never deploys)
+#   make check    ASCII + ruff + tests (same as CI)      make synth   cdk synth, with and without the GPU pool (free; never deploys)
 #   make web-check  chat UI: npm ci, build, typecheck, vitest, build checks   make check-all = check + web-check
 #   make e2e      Playwright on the running stack (docker; screenshots -> results/ui/)
 #   make up       local stack, waits until ready         make down    stop the local stack
@@ -121,6 +121,7 @@ test:
 # PATH includes the venv so cdk.json's "python3 app.py" finds aws-cdk-lib.
 synth:
 	cd cdk && PATH="$(VENV_BIN):$$PATH" cdk synth --no-notices $(SYNTH_ARGS) > /dev/null && echo "synth OK"
+	cd cdk && PATH="$(VENV_BIN):$$PATH" cdk synth --no-notices -c gpu_enabled=true $(SYNTH_ARGS) > /dev/null && echo "synth OK (gpu_enabled=true)"
 
 # ---- local stack -------------------------------------------------------------
 
