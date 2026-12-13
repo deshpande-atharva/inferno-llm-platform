@@ -33,7 +33,8 @@ from app.conversations import (
     InMemoryConversationRepository,
 )
 from app.dynamo import DynamoTable, make_client
-from app.inference_client import InferenceClient
+from app.inference_client import InferenceClient, parse_prometheus
+from app.jwt_auth import JwksCache, JwtVerifier, looks_like_jwt
 from app.metrics import Metrics, log
 from app.pipeline import ChatPipeline, error
 from app.ratelimit import (
@@ -47,6 +48,7 @@ from app.redis_util import REDIS_ERRORS, RedisHealth, make_redis
 from app.reserved_tokens import ReservedTokens, discover_loop
 from app.safety import make_safety_filter
 from app.schemas import ChatRequest
+from app.stats import InMemoryStatsRecorder, NoopStatsRecorder, RedisStatsRecorder, StatsRecorder
 from app.tokens import TokenCounter
 
 
@@ -86,6 +88,24 @@ def make_key_store(settings: Settings, table: DynamoTable | None, metrics: Metri
     return CachedKeyStore(DynamoKeyStore(table), settings.key_cache_ttl_s, metrics)
 
 
+def make_jwt_verifier(settings: Settings, metrics: Metrics) -> JwtVerifier | None:
+    if settings.auth_mode != "jwt":
+        return None
+    jwks = JwksCache(settings.jwt_jwks_url, settings.jwt_jwks_cache_s, metrics)
+    return JwtVerifier(jwks, settings.jwt_issuer, settings.jwt_audience, settings.jwt_leeway_s,
+                       settings.jwt_groups_claim, settings.jwt_default_tier, tuple(settings.rate_limit_tiers))
+
+
+def make_stats(settings: Settings, redis, health: RedisHealth, metrics: Metrics) -> StatsRecorder:
+    """Redis when the shared state is there (every gateway task sees every
+    request), in-memory otherwise (one task: tests, no-Redis runs)."""
+    if not settings.admin_stats_enabled:
+        return NoopStatsRecorder()
+    if redis is not None:
+        return RedisStatsRecorder(redis, health, metrics)
+    return InMemoryStatsRecorder()
+
+
 def make_conversation_repo(settings: Settings, table: DynamoTable | None) -> ConversationRepository:
     if settings.conversation_store == "memory":
         return InMemoryConversationRepository(settings.conversation_ttl_days)
@@ -113,7 +133,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
     if table is None and settings.needs_dynamodb:
         table = make_table(settings)
     authenticator = Authenticator(settings.auth_mode, make_key_store(settings, table, metrics),
-                                  settings.anonymous_tier)
+                                  settings.anonymous_tier, make_jwt_verifier(settings, metrics))
     conversations = make_conversation_repo(settings, table)
     state: dict = {}
 
@@ -155,6 +175,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
             reserved_tokens_mode=settings.reserved_tokens_mode if settings.safety_mode != "off" else "off",
             enable_thinking=settings.enable_thinking,
             auth_mode=settings.auth_mode,
+            jwt_issuer=settings.jwt_issuer if settings.auth_mode == "jwt" else None,
             key_store=settings.key_store,
             conversation_store=settings.conversation_store,
             client_history_policy=settings.client_history_policy,
@@ -214,7 +235,9 @@ def create_app(settings: Settings | None = None, redis_client=None,
     app.state.redis_health = redis_health
     app.state.rate_limiter = rate_limiter
 
-    pipeline = ChatPipeline(settings, metrics, safety, rate_limiter, admission, state)
+    stats = make_stats(settings, redis, redis_health, metrics)
+    app.state.stats = stats
+    pipeline = ChatPipeline(settings, metrics, safety, rate_limiter, admission, state, stats)
     app.state.pipeline = pipeline
     app.state.conversations = conversations
 
@@ -224,7 +247,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
         if exc.status == 503:
             # The key store is down and the key is not cached: fail closed.
             return error(503, {"error": "auth_unavailable", "reason": exc.reason,
-                               "detail": "the API key store is unavailable, retry later"},
+                               "detail": "the credential store (API keys or JWKS) is unavailable, retry later"},
                          {"Retry-After": "5"})
         headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
         return error(exc.status, {"error": "unauthorized" if exc.status == 401 else "forbidden",
@@ -266,6 +289,88 @@ def create_app(settings: Settings | None = None, redis_client=None,
 
     add_conversation_routes(app, settings=settings, authenticator=authenticator, pipeline=pipeline,
                             repo=conversations, metrics=metrics, auth_failure=auth_failure)
+
+    @app.get("/v1/me")
+    async def me(authorization: str | None = Header(default=None)):
+        """Phase 5: who the caller is and what they may do, for the UI (role
+        for the admin link, tier and limits for the usage meter, caps for the
+        max_tokens setting). `remaining` is a read-only peek: nothing charged.
+        A credential is required in every auth_mode."""
+        try:
+            identity = await authenticator.require_key(authorization)
+        except AuthError as exc:
+            return auth_failure(exc, "/v1/me")
+        metrics.emit(MeRequests=1)
+        limits = pipeline.limits_for(identity)
+        remaining = await rate_limiter.peek(identity.user_id, limits) if rate_limiter.enabled else None
+        token = authorization.split(None, 1)[1].strip() if authorization and " " in authorization else ""
+        return {
+            "user_id": identity.user_id,
+            "role": identity.role,
+            "tier": identity.tier,
+            "auth": "jwt" if settings.auth_mode == "jwt" and looks_like_jwt(token) else "api_key",
+            "rate_limits_enabled": rate_limiter.enabled,
+            "limits": {"requests": limits.rpm, "input_tokens": limits.itpm, "output_tokens": limits.otpm,
+                       "concurrency": limits.concurrency},
+            "remaining": remaining,
+            "caps": {"max_output_tokens": settings.max_output_tokens,
+                     "max_tokens_policy": settings.max_tokens_policy,
+                     "max_input_tokens": settings.max_input_tokens,
+                     "title_words": settings.conversation_title_words},
+            # Phase 6 adds the smart pool and the request field that picks it.
+            "models": [{"id": "fast", "available": True}, {"id": "smart", "available": False}],
+        }
+
+    async def inference_live() -> dict:
+        """llama-server's own gauges, read now (one cheap GET per admin poll)."""
+        out: dict = {"slots_busy": None, "requests_queued": None, "inference_up": False}
+        try:
+            resp = await state["http"].get(settings.inference_url + "/metrics", timeout=2.0)
+            if resp.status_code == 200:
+                prom = parse_prometheus(resp.text)
+                out["inference_up"] = True
+                out["slots_busy"] = prom.get("llamacpp:requests_processing")
+                out["requests_queued"] = prom.get("llamacpp:requests_deferred")
+        except httpx.HTTPError as exc:
+            log(event="admin_stats_inference_failed", error=type(exc).__name__)
+        return out
+
+    @app.get("/v1/admin/stats")
+    async def admin_stats(authorization: str | None = Header(default=None)):
+        """Phase 5 admin page: live slots/queue/in-flight, 429s by limit and
+        per-user usage over the last admin_stats_window_min minutes.
+        role=admin in every auth_mode (401 / 403); independent of expose_debug."""
+        try:
+            await authenticator.require_admin(authorization)
+        except AuthError as exc:
+            return auth_failure(exc, "/v1/admin/stats")
+        metrics.emit(AdminStatsRequests=1)
+        try:
+            in_flight = await admission.in_flight()
+        except REDIS_ERRORS as exc:
+            redis_health.failed("admin_in_flight", exc)
+            in_flight = None
+        window = await stats.read(settings.admin_stats_window_min, settings.admin_stats_top_users)
+        if window is not None:
+            for row in window["users"]:
+                tier = row["tier"] if row["tier"] in settings.rate_limit_tiers else "free"
+                limits = settings.rate_limit_tiers[tier]
+                row["remaining"] = (await rate_limiter.peek(row["user_id"], limits)
+                                    if rate_limiter.enabled else None)
+        return {
+            "now": time.time(),
+            "live": {
+                **await inference_live(),
+                "slots_total": settings.inference_slots * settings.inference_count,
+                "in_flight": in_flight,
+                "admission_limit": settings.admission_limit,
+                "redis_degraded": redis_health.degraded,
+            },
+            "stats_enabled": stats.enabled,
+            "stats_available": window is not None,
+            "window_min": settings.admin_stats_window_min,
+            **(window or {"minutes": [], "totals": None, "users": [], "users_total": 0}),
+        }
 
     # ------------------------------------------------------------ debug routes
     async def debug_guard(authorization: str | None, path: str) -> JSONResponse | None:

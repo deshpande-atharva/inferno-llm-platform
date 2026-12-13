@@ -454,3 +454,175 @@ async def test_turn_that_loses_its_lock_is_counted(keys_file, upstream, tokenize
     out = capsys.readouterr().out
     assert metric_sum(out, "ConversationTurnLockLost") == 1
     assert log_events(out, "conversation_turn_lock_lost")[0]["conversation_id"] == cid
+
+
+async def test_repo_rename(repo_and_clock):
+    """Phase 5: rename sets the title, keeps updated_at, 404s for others and deleted ones."""
+    repo, clock = repo_and_clock
+    conv = await repo.create("alice", "old")
+    clock.now += 5
+    renamed = await repo.rename("alice", conv.id, "new title")
+    assert renamed is not None and renamed.title == "new title" and renamed.updated_at == conv.updated_at
+    assert (await repo.get("alice", conv.id)).title == "new title"
+    assert await repo.rename("bob", conv.id, "hijack") is None
+    await repo.delete("alice", conv.id)
+    assert await repo.rename("alice", conv.id, "ghost") is None
+    assert await repo.get("alice", conv.id) is None  # not resurrected
+
+
+async def test_turn_is_saved_before_the_done_event(keys_file, upstream, tokenize):
+    # The UI reloads the conversation as soon as it reads "done": the turn (and
+    # the released lock) must already be in the store by then.
+    upstream.post(CHAT_URL).mock(return_value=httpx.Response(
+        200, content=sse_body([sse_chunk("hello "), sse_chunk("there")], usage_tokens=2)))
+    app = conv_app(keys_file)
+    async with running(app) as client:
+        cid = await new_conv(client)
+        repo = app.state.conversations
+        events: list[str] = []
+        original = repo.append_turn
+
+        async def recording_append(*args, **kwargs):
+            result = await original(*args, **kwargs)
+            events.append("saved")
+            return result
+
+        repo.append_turn = recording_append
+        disconnect = anyio.Event()
+
+        def on_send(message):
+            if message.get("type") != "http.response.body":
+                return
+            if b'"done"' in message.get("body", b""):
+                events.append("done")
+            if not message.get("more_body", False):
+                disconnect.set()
+
+        with anyio.fail_after(5):
+            await call_asgi(app, {"content": "hi", "stream": True}, disconnect, headers=auth(ALICE),
+                            on_send=on_send, path="/v1/conversations/{}/messages".format(cid))
+        assert events == ["saved", "done"]
+        got = (await client.get("/v1/conversations/" + cid, headers=auth(ALICE))).json()
+        assert [m["role"] for m in got["messages"]] == ["user", "assistant"]
+
+
+# ------------------------------------------------------- auto-title (Phase 5)
+AUTO_TITLE_CASES = json.loads((__import__("pathlib").Path(__file__).parent / "data/auto_title_cases.json").read_text())
+
+
+@pytest.mark.parametrize("case", AUTO_TITLE_CASES["cases"], ids=lambda c: c["in"][:30])
+def test_auto_title_shared_cases(case):
+    """The UI's lib/title.ts runs the same file, so its instant title matches the saved one."""
+    from app.conversations import auto_title
+
+    assert auto_title(case["in"], case.get("words", AUTO_TITLE_CASES["default_words"])) == case["out"]
+
+
+async def test_repo_set_title_if_untitled(repo_and_clock):
+    repo, clock = repo_and_clock
+    conv = await repo.create("alice")
+    clock.now += 5
+    assert await repo.set_title_if_untitled("alice", conv.id, "First words") is True
+    got = await repo.get("alice", conv.id)
+    assert got.title == "First words" and got.updated_at == conv.updated_at  # not activity
+    assert await repo.set_title_if_untitled("alice", conv.id, "Second") is False  # already titled
+    named = await repo.create("alice", "Mine")
+    assert await repo.set_title_if_untitled("alice", named.id, "Auto") is False  # user's title kept
+    assert (await repo.get("alice", named.id)).title == "Mine"
+    assert await repo.set_title_if_untitled("bob", conv.id, "hijack") is False
+    await repo.delete("alice", conv.id)
+    assert await repo.set_title_if_untitled("alice", conv.id, "ghost") is False
+    assert await repo.get("alice", conv.id) is None  # not resurrected
+
+
+async def test_first_message_titles_the_conversation_while_it_streams(keys_file, upstream, tokenize, capsys):
+    """Admitted -> titled before generation (the sidebar shows it mid-stream);
+    the rule is the first 6 words; a second message does not change it."""
+    app = conv_app(keys_file)
+    seen: list[str] = []
+
+    async def handler(request):
+        conv = (await app.state.conversations.list_for_user("alice"))[0]
+        seen.append(conv.title)
+        return text_stream("ok", usage_tokens=1)
+
+    upstream.post(CHAT_URL).mock(side_effect=handler)
+    async with running(app) as client:
+        cid = await new_conv(client)
+        path = "/v1/conversations/{}/messages".format(cid)
+        first = "write a haiku about the sea at dawn, please"
+        assert (await client.post(path, json={"content": first, "stream": True},
+                                  headers=auth(ALICE))).status_code == 200
+        assert (await client.post(path, json={"content": "Another one about rivers"},
+                                  headers=auth(ALICE))).status_code == 200
+        got = (await client.get("/v1/conversations/" + cid, headers=auth(ALICE))).json()
+    assert seen[0] == "Write a haiku about the sea..."
+    assert got["title"] == "Write a haiku about the sea..."
+    out = capsys.readouterr().out
+    assert metric_sum(out, "ConversationAutoTitled") == 1
+    assert [e["title_chars"] for e in log_events(out, "conversation_auto_titled")] == [30]
+
+
+async def test_rename_during_the_first_answer_wins(keys_file, upstream, tokenize):
+    """Before the fix the save at the end of the turn overwrote a mid-stream rename."""
+    app = conv_app(keys_file)
+
+    async def handler(request):
+        conv = (await app.state.conversations.list_for_user("alice"))[0]
+        await app.state.conversations.rename("alice", conv.id, "Sea poems")
+        return text_stream("ok", usage_tokens=1)
+
+    upstream.post(CHAT_URL).mock(side_effect=handler)
+    async with running(app) as client:
+        cid = await new_conv(client)
+        await client.post("/v1/conversations/{}/messages".format(cid),
+                          json={"content": "write a haiku about the sea"}, headers=auth(ALICE))
+        got = (await client.get("/v1/conversations/" + cid, headers=auth(ALICE))).json()
+    assert got["title"] == "Sea poems"
+
+
+async def test_renamed_or_named_conversation_is_not_auto_titled(keys_file, upstream, tokenize):
+    upstream.post(CHAT_URL).mock(return_value=text_stream("ok", usage_tokens=1))
+    async with running(conv_app(keys_file)) as client:
+        named = (await client.post("/v1/conversations", json={"title": "Trip"}, headers=auth(ALICE))).json()["id"]
+        renamed = await new_conv(client)
+        await client.patch("/v1/conversations/" + renamed, json={"title": "Budget"}, headers=auth(ALICE))
+        for cid in (named, renamed):
+            await client.post("/v1/conversations/{}/messages".format(cid),
+                              json={"content": "plan a week in Lisbon"}, headers=auth(ALICE))
+        titles = [(await client.get("/v1/conversations/" + c, headers=auth(ALICE))).json()["title"]
+                  for c in (named, renamed)]
+    assert titles == ["Trip", "Budget"]
+
+
+async def test_rejected_first_message_leaves_it_untitled(keys_file, upstream, tokenize):
+    async with running(conv_app(keys_file, MAX_OUTPUT_TOKENS="16")) as client:
+        cid = await new_conv(client)
+        resp = await client.post("/v1/conversations/{}/messages".format(cid),
+                                 json={"content": "a question that gets a 400", "max_tokens": 64},
+                                 headers=auth(ALICE))
+        got = (await client.get("/v1/conversations/" + cid, headers=auth(ALICE))).json()
+    assert resp.status_code == 400 and got["title"] == ""
+
+
+async def test_auto_title_off_and_store_error_never_fail_the_turn(keys_file, upstream, tokenize, capsys):
+    from app.conversations import InMemoryConversationRepository
+
+    upstream.post(CHAT_URL).mock(return_value=text_stream("ok", usage_tokens=1))
+    async with running(conv_app(keys_file, CONVERSATION_TITLE_WORDS="0")) as client:
+        cid = await new_conv(client)
+        await client.post("/v1/conversations/{}/messages".format(cid), json={"content": "hello there"},
+                          headers=auth(ALICE))
+        assert (await client.get("/v1/conversations/" + cid, headers=auth(ALICE))).json()["title"] == ""
+
+    class TitleDown(InMemoryConversationRepository):
+        async def set_title_if_untitled(self, user_id, conv_id, title):
+            raise ClientError({"Error": {"Code": "InternalServerError", "Message": "down"}}, "UpdateItem")
+
+    async with running(conv_app(keys_file, repo=TitleDown())) as client:
+        cid = await new_conv(client)
+        resp = await client.post("/v1/conversations/{}/messages".format(cid), json={"content": "hello there"},
+                                 headers=auth(ALICE))
+        got = (await client.get("/v1/conversations/" + cid, headers=auth(ALICE))).json()
+    assert resp.status_code == 200 and len(got["messages"]) == 2 and got["title"] == ""
+    assert log_events(capsys.readouterr().out, "conversation_auto_title_failed")

@@ -3,6 +3,7 @@
   POST   /v1/conversations                 {title?}                    201
   GET    /v1/conversations                 ?limit=50 (newest first)
   GET    /v1/conversations/{id}            metadata + messages
+  PATCH  /v1/conversations/{id}            {title}  (Phase 5: rename)
   DELETE /v1/conversations/{id}                                        204
   POST   /v1/conversations/{id}/messages   {content, max_tokens, stream}
 
@@ -40,6 +41,7 @@ from app.config import Settings
 from app.conversations import (
     ConversationRepository,
     Message,
+    auto_title,
     build_history,
     history_budget,
     title_from,
@@ -48,7 +50,7 @@ from app.dynamo import DYNAMO_ERRORS
 from app.ids import is_ulid, new_ulid
 from app.metrics import Metrics, log
 from app.pipeline import ChatPipeline, TurnHooks, TurnResult, error
-from app.schemas import CreateConversation, PostMessage
+from app.schemas import CreateConversation, PostMessage, RenameConversation
 from app.tokens import TEMPLATE_TOKENS_PER_MESSAGE, TokenCount, estimate_tokens
 
 
@@ -118,6 +120,27 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
         except DYNAMO_ERRORS as exc:
             return store_unavailable("get", exc)
         return {**conv.public(), "messages": [m.public() for m in messages]}
+
+    @app.patch("/v1/conversations/{conv_id}")
+    async def rename_conversation(conv_id: str, body: RenameConversation,
+                                  authorization: str | None = Header(default=None)):
+        identity = await who(authorization, "/v1/conversations/{id}")
+        if isinstance(identity, JSONResponse):
+            return identity
+        if not is_ulid(conv_id):
+            return not_found()
+        title = title_from(body.title)
+        if not title:
+            return error(422, {"error": "invalid_title", "detail": "the title is empty"})
+        try:
+            conv = await repo.rename(identity.user_id, conv_id, title)
+        except DYNAMO_ERRORS as exc:
+            return store_unavailable("rename", exc)
+        if conv is None:
+            return not_found()
+        metrics.emit(ConversationRenames=1)
+        log(event="conversation_renamed", user_id=identity.user_id, conversation_id=conv_id)
+        return conv.public()
 
     @app.delete("/v1/conversations/{conv_id}", status_code=204)
     async def delete_conversation(conv_id: str, authorization: str | None = Header(default=None)):
@@ -221,8 +244,7 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
                                             truncated=result.truncated, truncated_reason=result.truncated_reason,
                                             blocked=result.blocked))
                     t1 = time.perf_counter()
-                    saved = await repo.append_turn(uid, conv_id, turn,
-                                                   title=None if conv.title else title_from(body.content))
+                    saved = await repo.append_turn(uid, conv_id, turn)
                     metrics.emit(ConversationTurns=1)
                     log(event="conversation_turn", user_id=uid, conversation_id=conv_id, saved=saved,
                         message_id=answer_id, history_messages=history.used, history_dropped=history.dropped,
@@ -236,7 +258,23 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
                 finally:
                     await release()
 
-            hooks = TurnHooks(on_finish=on_finish, report_truncation=True, extra={
+            async def on_admitted() -> None:
+                """Auto-title once the first message is admitted (a 429 or 400
+                leaves it untitled). Conditional on an empty title, so a rename
+                always wins; a store error here never fails the turn."""
+                title = "" if conv.title else auto_title(body.content, settings.conversation_title_words)
+                if not title:
+                    return
+                try:
+                    if await repo.set_title_if_untitled(uid, conv_id, title):
+                        metrics.emit(ConversationAutoTitled=1)
+                        log(event="conversation_auto_titled", user_id=uid, conversation_id=conv_id,
+                            title_chars=len(title))
+                except DYNAMO_ERRORS as exc:
+                    log(event="conversation_auto_title_failed", user_id=uid, conversation_id=conv_id,
+                        error=type(exc).__name__)
+
+            hooks = TurnHooks(on_admitted=on_admitted, on_finish=on_finish, report_truncation=True, extra={
                 "conversation_id": conv_id, "message_id": answer_id,
                 "history_messages": history.used, "history_trimmed": history.dropped})
             return await pipeline.run(identity, history.messages, body.max_tokens, body.stream, request, hooks,

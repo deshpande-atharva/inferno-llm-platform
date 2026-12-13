@@ -44,7 +44,10 @@ from app.metrics import log
 from app.redis_util import KEY_PREFIX, REDIS_ERRORS, RedisHealth
 
 LIMIT_NAMES = ("rpm", "itpm", "otpm", "concurrency")
-TIERS = ("free", "pro", "admin", "grader")
+TIERS = ("free", "pro", "admin", "grader", "trial")
+# Tiers a RATE_LIMIT_TIERS JSON must define. Optional tiers (trial, Phase 5)
+# fall back to DEFAULT_TIERS, so an older .env.local keeps starting.
+REQUIRED_TIERS = ("free", "pro", "admin", "grader")
 WINDOW_S = 60.0  # every bucket refills its full capacity in one minute
 
 # SPEC rate_limit_tiers default. The numbers and the LOCAL measurements that
@@ -55,6 +58,9 @@ DEFAULT_TIERS: dict[str, dict[str, int]] = {
     "pro": {"rpm": 30, "itpm": 8000, "otpm": 1600, "concurrency": 4},
     "admin": {"rpm": 60, "itpm": 16000, "otpm": 3200, "concurrency": 4},
     "grader": {"rpm": 1200, "itpm": 100000, "otpm": 100000, "concurrency": 256},
+    # Phase 5: a sign-up trial (dev issuer user "trial", Cognito group tier-trial).
+    # rpm 3 makes the UI's 429 countdown reachable in the end-to-end test.
+    "trial": {"rpm": 3, "itpm": 2000, "otpm": 400, "concurrency": 1},
 }
 DEFAULT_TIERS_JSON = json.dumps(DEFAULT_TIERS, separators=(",", ":"))
 
@@ -89,11 +95,13 @@ class Limits:
 
 def parse_tiers(text: str) -> dict[str, Limits]:
     """SPEC rate_limit_tiers: JSON {tier: {rpm, itpm, otpm, concurrency}}.
-    Empty -> DEFAULT_TIERS. Every tier in TIERS must be present."""
+    Empty -> DEFAULT_TIERS. Every tier in REQUIRED_TIERS must be present;
+    a missing optional tier (trial) takes its DEFAULT_TIERS limits."""
     doc = json.loads(text) if text and text.strip() else DEFAULT_TIERS
     if not isinstance(doc, dict):
         raise ValueError("RATE_LIMIT_TIERS must be a JSON object")
-    missing = [t for t in TIERS if t not in doc]
+    doc = {**{t: DEFAULT_TIERS[t] for t in TIERS if t not in REQUIRED_TIERS}, **doc}
+    missing = [t for t in REQUIRED_TIERS if t not in doc]
     if missing:
         raise ValueError("RATE_LIMIT_TIERS is missing tiers {}".format(missing))
     return {name: Limits.from_mapping(values, "RATE_LIMIT_TIERS." + name) for name, values in doc.items()}
@@ -166,6 +174,11 @@ class RateLimiter(ABC):
     async def charge_output(self, user_id: str, limits: Limits, tokens: int) -> float:
         """Charge streamed output; returns the OTPM balance after the charge."""
 
+    async def peek(self, user_id: str, limits: Limits) -> dict[str, int] | None:
+        """What is left right now, charging nothing (GET /v1/me, admin stats).
+        None when unknown (limits off, Redis down)."""
+        return None
+
     @abstractmethod
     async def settle(self, user_id: str, decision: Decision, input_delta: int, output_delta: int) -> float:
         """Adjust ITPM/OTPM by the deltas (negative = refund, capped at the
@@ -224,6 +237,11 @@ class InMemoryRateLimiter(RateLimiter):
         b = self._refilled(user_id, limits)
         b[2] -= tokens
         return b[2]
+
+    async def peek(self, user_id: str, limits: Limits) -> dict[str, int] | None:
+        b = self._refilled(user_id, limits)
+        return make_decision(None, (b[0], b[1], b[2]), len(self._leases.get(user_id, ())), limits, 0,
+                             self.concurrency_retry_s, None).remaining
 
     async def settle(self, user_id: str, decision: Decision, input_delta: int, output_delta: int) -> float:
         limits = decision.limits
@@ -303,6 +321,14 @@ return tostring(b[3])
 """
 
 
+# Read-only: refill to now and count live leases; nothing is written.
+# ARGV[5] now (lease scores are expiry times). Returns {rpm, itpm, otpm, held}.
+PEEK_LUA = _REFILL_LUA + """
+local held = redis.call('ZCOUNT', KEYS[2], '(' .. ARGV[5], '+inf')
+return {tostring(b[1]), tostring(b[2]), tostring(b[3]), held}
+"""
+
+
 def user_keys(user_id: str) -> list[str]:
     # The {hash tag} keeps both keys in one slot (multi-key Lua on a cluster).
     return [KEY_PREFIX + "user:{" + user_id + "}:bucket", KEY_PREFIX + "user:{" + user_id + "}:leases"]
@@ -315,6 +341,7 @@ class RedisRateLimiter(RateLimiter):
         self.concurrency_retry_s = concurrency_retry_s
         self._check = redis.register_script(CHECK_LUA)
         self._settle = redis.register_script(SETTLE_LUA)
+        self._peek = redis.register_script(PEEK_LUA)
 
     def _caps(self, limits: Limits) -> list:
         return [self.renewer.clock(), limits.rpm, limits.itpm, limits.otpm]
@@ -336,6 +363,12 @@ class RedisRateLimiter(RateLimiter):
     async def charge_output(self, user_id: str, limits: Limits, tokens: int) -> float:
         out = await self._settle(keys=user_keys(user_id), args=self._caps(limits) + [0, tokens, ""])
         return float(out)
+
+    async def peek(self, user_id: str, limits: Limits) -> dict[str, int] | None:
+        now = self.renewer.clock()
+        rpm, itpm, otpm, held = await self._peek(keys=user_keys(user_id), args=self._caps(limits) + [now])
+        return make_decision(None, (float(rpm), float(itpm), float(otpm)), int(held), limits, 0,
+                             self.concurrency_retry_s, None).remaining
 
     async def settle(self, user_id: str, decision: Decision, input_delta: int, output_delta: int) -> float:
         keys = user_keys(user_id)
@@ -373,6 +406,15 @@ class FailModeRateLimiter(RateLimiter):
             return self._degraded(limits)
         self.health.ok()
         return decision
+
+    async def peek(self, user_id: str, limits: Limits) -> dict[str, int] | None:
+        if not self.health.available():
+            return None
+        try:
+            return await self.inner.peek(user_id, limits)
+        except REDIS_ERRORS as exc:
+            self.health.failed("ratelimit_peek", exc)
+            return None
 
     async def charge_output(self, user_id: str, limits: Limits, tokens: int) -> float:
         if not self.health.available():

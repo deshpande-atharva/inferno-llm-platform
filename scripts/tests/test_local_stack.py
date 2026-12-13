@@ -49,12 +49,12 @@ def test_base_urls():
 
 # Deliberate LOCAL differences from cdk/stack.py DEFAULTS (key -> local value).
 # auth_mode: CDK keeps none so the TAs' Artillery works without a key; the local
-# stack runs api_key (Phase 3a decision).
+# stack ran api_key (Phase 3a) and runs jwt since Phase 5 (the UI's JWTs plus API keys).
 # admission_queue_buffer: 0 locally, 2 in CDK until the Fargate measurement in
 # Phase 9 (results/local-hardened/SUMMARY.txt).
 # anonymous_tier: free locally (Scenario G "before" needs real per-user limits);
 # grader in CDK until AWS switches to api_key with a grader key (Phase 3b decision).
-LOCAL_OVERRIDES = {"auth_mode": "api_key", "admission_queue_buffer": "0", "anonymous_tier": "free"}
+LOCAL_OVERRIDES = {"auth_mode": "jwt", "admission_queue_buffer": "0", "anonymous_tier": "free"}
 
 
 def test_example_env_mirrors_cdk_defaults():
