@@ -10,7 +10,7 @@ import puppeteer from "puppeteer-core";
 import lighthouse from "lighthouse";
 import desktopConfig from "lighthouse/core/config/desktop-config.js";
 
-const BASE = "http://localhost:8080";
+const BASE = "http://127.0.0.1:8080"; // canonical origin (public/config.json)
 const exe = fs.readdirSync("/ms-playwright").filter((d) => d.startsWith("chromium-")).map((d) => `/ms-playwright/${d}/chrome-linux64/chrome`).find((p) => fs.existsSync(p));
 const out = process.argv[2];
 const results = [];

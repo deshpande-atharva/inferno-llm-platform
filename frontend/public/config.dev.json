@@ -1,0 +1,13 @@
+{
+  "_comment": "npm run dev (port 3000, the Mac): served as /config.json by next.config.ts in development only. Same as config.json except the origin. The dev issuer allows these URIs too.",
+  "authority": "/idp",
+  "authorizeUrl": "/idp/authorize",
+  "tokenUrl": "/idp/token",
+  "logoutUrl": "/idp/logout",
+  "clientId": "inferno-web",
+  "redirectUri": "http://localhost:3000/callback/",
+  "logoutRedirectUri": "http://localhost:3000/login/",
+  "scope": "openid email profile",
+  "apiBase": "",
+  "providerName": "Inferno ID"
+}

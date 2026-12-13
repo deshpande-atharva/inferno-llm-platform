@@ -16,13 +16,17 @@ admin; "tier-<name>" -> rate-limit tier).
 Deliberately small: in-memory codes (single use, CODE_TTL_S) and refresh
 tokens (lost on restart: users sign in again), a NEW signing key at every
 start (the gateway refetches the JWKS on the unknown kid), one registered
-public client (no secret, PKCE required), redirect URIs from an allow-list.
+public client (no secret, PKCE required), redirect URIs from an allow-list
+matched EXACTLY (no prefix or trailing-slash leniency, as Cognito).
 
 Environment:
   ISSUER              public issuer URL, as the BROWSER reaches it
                       (default http://localhost:8080/idp, through the alb)
   CLIENT_ID           default inferno-web
-  REDIRECT_URIS       comma-separated allow-list for redirect_uri and logout_uri
+  CLIENT_CONFIGS      comma-separated paths of the UI's runtime config files
+                      (frontend/public/config.json, config.dev.json, mounted
+                      read-only): their redirectUri and logoutRedirectUri ARE
+                      the allow-list, so the UI and the issuer cannot drift
   ACCESS_TOKEN_TTL_S  default 900 (Cognito's default is 3,600; shorter here so
                       the UI's refresh path is exercised)
   USERS_FILE          default users.json next to this file
@@ -64,18 +68,32 @@ class Config:
         users_file = os.environ.get("USERS_FILE", str(Path(__file__).with_name("users.json")))
         with open(users_file, encoding="utf-8") as f:
             users = json.load(f)["users"]
-        redirects = os.environ.get(
-            "REDIRECT_URIS",
-            "http://localhost:8080/callback/,http://localhost:8080/login/,"
-            "http://localhost:3000/callback/,http://localhost:3000/login/",
-        )
+        configs = os.environ.get("CLIENT_CONFIGS", "")
         return cls(
             issuer=os.environ.get("ISSUER", "http://localhost:8080/idp").rstrip("/"),
             client_id=os.environ.get("CLIENT_ID", "inferno-web"),
-            redirect_uris=tuple(u.strip() for u in redirects.split(",") if u.strip()),
+            redirect_uris=redirect_uris_from_configs(p.strip() for p in configs.split(",") if p.strip()),
             access_ttl_s=int(os.environ.get("ACCESS_TOKEN_TTL_S", "900")),
             users=users,
         )
+
+
+def redirect_uris_from_configs(paths) -> tuple[str, ...]:
+    """The allow-list: redirectUri and logoutRedirectUri of each UI config file,
+    verbatim. A file without them is an error at startup, not a 400 at sign-in."""
+    uris: list[str] = []
+    for path in paths:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        for field in ("redirectUri", "logoutRedirectUri"):
+            value = data.get(field)
+            if not isinstance(value, str) or not value.startswith(("http://", "https://")):
+                raise ValueError("{}: {} must be an absolute URL, got {!r}".format(path, field, value))
+            if value not in uris:
+                uris.append(value)
+    if not uris:
+        raise ValueError("CLIENT_CONFIGS names no UI config file: no redirect URI would be allowed")
+    return tuple(uris)
 
 
 def b64url(data: bytes) -> str:

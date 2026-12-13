@@ -101,3 +101,20 @@ def test_web_can_be_disabled():
     t.resource_count_is("AWS::CloudFront::Distribution", 0)
     t.resource_count_is("AWS::Cognito::UserPool", 0)
     assert env_of(t)["JWT_ISSUER"] == ""
+
+
+def test_one_redirect_uri_for_cognito_and_the_ui():
+    """Cognito's callback / logout URLs and the config.json the stack writes for
+    the UI are the SAME values (exact match at Cognito): a host or trailing-slash
+    difference between them is the 400 "redirect_uri is not registered" bug."""
+    app = cdk.App(context={"model_bucket": "test-bucket", "model_key": "m.gguf"})
+    stack = LlmServingStack(app, "TestStack")
+    site = stack.node.find_child("WebSite")
+    template = Template.from_stack(stack)
+    (client,) = template.find_resources("AWS::Cognito::UserPoolClient").values()
+    props = client["Properties"]
+    assert props["CallbackURLs"] == [stack.resolve(site.config["redirectUri"])]
+    assert props["LogoutURLs"] == [stack.resolve(site.config["logoutRedirectUri"])]
+    # The static export serves /callback/index.html: the registered URI keeps the slash.
+    assert site.config["redirectUri"] is site.redirect_uri
+    assert stack.resolve(site.redirect_uri)["Fn::Join"][1][-1] == "/callback/"
