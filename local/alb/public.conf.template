@@ -2,6 +2,7 @@
 # CloudFront path routing that sits in front of it on AWS.
 #
 #   /v1/*, /debug/*, /health, /docs, /openapi.json  -> gateway   (ALB origin)
+#   /g/<token>/*  (the grader URL, conformance F1)   -> gateway, token redacted in the log
 #   /idp/*                                         -> dev-issuer (Cognito Hosted UI on AWS)
 #   everything else                                -> frontend  (S3 origin)
 #
@@ -34,7 +35,13 @@ log_format alb_json escape=json
     '{"component":"alb","alb":"${ALB_NAME}","ts":$msec,"status":$status,'
     '"request_time":$request_time,"upstream_status":"$upstream_status",'
     '"upstream_response_time":"$upstream_response_time",'
-    '"method":"$request_method","uri":"$uri","bytes_sent":$bytes_sent}';
+    '"method":"$request_method","uri":"$alb_log_uri","bytes_sent":$bytes_sent}';
+
+# Conformance F1: the grader URL's token never reaches a log line.
+map $uri $alb_log_uri {
+    "~^/g/[^/]+(?<grader_rest>/.*)?$"  /g/***$grader_rest;
+    default                            $uri;
+}
 
 # Health checks and metric polls would drown out the real traffic in the log.
 map $uri $alb_loggable {
@@ -73,6 +80,17 @@ server {
 
     location = /alb-health {
         return 200 "ok\n";
+    }
+
+    # Grader URL (conformance F1): the gateway checks the token and strips the
+    # prefix. nginx's error log quotes the request line (with the token), and the
+    # AWS ALB has no error log at all: only critical errors here.
+    location ~ ^/g/ {
+        error_log /dev/stderr crit;
+        proxy_pass $alb_upstream;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_cache off;
     }
 
     # Gateway: the API contract the TAs load-test (POST /v1/chat) is unchanged.

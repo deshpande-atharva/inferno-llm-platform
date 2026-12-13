@@ -67,7 +67,8 @@ services:
       ADMISSION_RETRY_AFTER_S: "${ADMISSION_RETRY_AFTER_S:-20}"
       MAX_OUTPUT_TOKENS: "${MAX_OUTPUT_TOKENS:-512}"
       MAX_TOKENS_POLICY: "${MAX_TOKENS_POLICY:-reject}"
-      MAX_INPUT_TOKENS: "${MAX_INPUT_TOKENS:-1024}"
+      MAX_INPUT_TOKENS: "${MAX_INPUT_TOKENS:-4096}"
+      INPUT_CAP_MODE: "${INPUT_CAP_MODE:-slot}"
       TOKEN_COUNT_MODE: "${TOKEN_COUNT_MODE:-hybrid}"
       TOKENIZE_THRESHOLD_RATIO: "${TOKENIZE_THRESHOLD_RATIO:-0.4}"
       TOKENIZE_FALLBACK_MULTIPLIER: "${TOKENIZE_FALLBACK_MULTIPLIER:-2.5}"
@@ -86,6 +87,10 @@ services:
       # Key store for auth_mode=api_key: dynamodb (Phase 3c, dynamodb-local) |
       # file (Phase 3a JSON file). scripts/mint_api_key.py writes either.
       KEY_STORE: "${KEY_STORE:-dynamodb}"
+      # Conformance F1: the grader URL /g/<token>/ (scripts/grader_token.py new --local). "" = off.
+      GRADER_URL_SHA256: "${GRADER_URL_SHA256:-}"
+      GRADER_URL_EXPIRES: "${GRADER_URL_EXPIRES:-}"
+      GRADING_ANONYMOUS_TIER: "${GRADING_ANONYMOUS_TIER:-}"
       KEY_CACHE_TTL_S: "${KEY_CACHE_TTL_S:-60}"
       API_KEYS_FILE: "/keys/api_keys.json"
       # Phase 3b: rate limits and leases in Redis (the redis container; ElastiCache on AWS).
@@ -101,7 +106,7 @@ services:
       RATE_LIMIT_ENABLED: "${RATE_LIMIT_ENABLED:-true}"
       RATE_LIMIT_BACKEND: "${RATE_LIMIT_BACKEND:-redis}"
       RATE_LIMIT_TIERS: "${RATE_LIMIT_TIERS:-}"
-      ANONYMOUS_TIER: "${ANONYMOUS_TIER:-grader}"
+      ANONYMOUS_TIER: "${ANONYMOUS_TIER:-free}"
       OTPM_CHARGE_EVERY_N: "${OTPM_CHARGE_EVERY_N:-16}"
       OTPM_EXHAUSTION_POLICY: "${OTPM_EXHAUSTION_POLICY:-finish}"
       RATELIMIT_FAIL_MODE: "${RATELIMIT_FAIL_MODE:-open}"
