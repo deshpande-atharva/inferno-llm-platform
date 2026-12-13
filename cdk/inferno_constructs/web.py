@@ -179,6 +179,11 @@ class WebSite(Construct):
             additional_behaviors={"/v1/*": api},
         )
         self.url = "https://" + self.distribution.distribution_domain_name
+        # THE registered URIs, used verbatim by Cognito (exact match) and the UI
+        # (config.json below): one value, so they cannot differ by a host or a
+        # trailing slash (the static export serves /callback/ with the slash).
+        self.redirect_uri = self.url + "/callback/"
+        self.logout_redirect_uri = self.url + "/login/"
 
         # Public client (no secret: the code lives in the browser); PKCE S256.
         self.client = auth.user_pool.add_client(
@@ -194,20 +199,22 @@ class WebSite(Construct):
             o_auth=cognito.OAuthSettings(
                 flows=cognito.OAuthFlows(authorization_code_grant=True),
                 scopes=[cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
-                callback_urls=[self.url + "/callback/"],
-                logout_urls=[self.url + "/login/"],
+                callback_urls=[self.redirect_uri],
+                logout_urls=[self.logout_redirect_uri],
             ),
         )
 
         # Runtime config (frontend/public/config.json locally): the same static
         # build works in every environment.
         hosted_ui = auth.domain.base_url()
-        config = {
+        self.config = config = {
             "authority": auth.issuer,
             "authorizeUrl": hosted_ui + "/oauth2/authorize",
             "tokenUrl": hosted_ui + "/oauth2/token",
             "logoutUrl": hosted_ui + "/logout",
             "clientId": self.client.user_pool_client_id,
+            "redirectUri": self.redirect_uri,
+            "logoutRedirectUri": self.logout_redirect_uri,
             "scope": "openid email profile",
             "apiBase": "",
             "providerName": "Inferno account",
@@ -215,7 +222,7 @@ class WebSite(Construct):
         sources = [s3deploy.Source.json_data("config.json", config)]
         # The build is optional at synth time (CI synthesizes without npm run build).
         if os.path.isdir(site_dir):
-            sources.insert(0, s3deploy.Source.asset(site_dir, exclude=["config.json"]))
+            sources.insert(0, s3deploy.Source.asset(site_dir, exclude=["config.json", "config.dev.json"]))
         s3deploy.BucketDeployment(
             self,
             "Deploy",

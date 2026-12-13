@@ -100,8 +100,9 @@ export class AuthClient {
     private readonly deps: AuthDeps,
   ) {}
 
+  /** Exactly the registered URI from config.json, never derived from the page's origin. */
   get redirectUri(): string {
-    return this.deps.origin + "/callback/";
+    return this.config.redirectUri;
   }
 
   session(): Session | null {
@@ -265,7 +266,7 @@ export class AuthClient {
   signOut(): string {
     const s = this.session();
     this.clear();
-    const loginPage = this.deps.origin + "/login/";
+    const loginPage = this.config.logoutRedirectUri;
     if (s?.kind !== "oidc" || !this.config.logoutUrl) return loginPage;
     const params = new URLSearchParams({ client_id: this.config.clientId, logout_uri: loginPage });
     return `${absoluteUrl(this.config.logoutUrl, this.deps.origin)}?${params}`;
