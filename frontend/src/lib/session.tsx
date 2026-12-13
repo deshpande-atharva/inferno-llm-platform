@@ -9,7 +9,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ApiClient } from "./api";
 import { AuthClient, browserDeps } from "./auth";
-import { type RuntimeConfig, loadConfig } from "./config";
+import { type RuntimeConfig, canonicalRedirect, loadConfig } from "./config";
 import { GatewayError } from "./errors";
 import type { Me } from "./types";
 import { type Usage, usageFromMe } from "./usage";
@@ -54,7 +54,13 @@ export function InfernoProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     loadConfig()
-      .then(setConfig)
+      .then((c) => {
+        // Opened on another origin (localhost vs 127.0.0.1): move to the
+        // registered one first, or sign-in would come back to a different origin.
+        const target = canonicalRedirect(c, window.location);
+        if (target) window.location.replace(target);
+        else setConfig(c);
+      })
       .catch((e: Error) => setConfigError(e.message));
   }, []);
 

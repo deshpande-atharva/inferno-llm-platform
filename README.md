@@ -52,7 +52,7 @@ CloudFront serves the site from S3 and forwards `/v1/*` to the ALB, and
 Cognito's Hosted UI replaces the dev issuer (`cdk/inferno_constructs/web.py`).
 
 ```
-make up        # whole stack incl. UI -> http://localhost:8080
+make up        # whole stack incl. UI -> http://127.0.0.1:8080 (the registered origin; localhost moves there)
                # dev users: alice (free), bob (pro), trial (3 req/min), admin, demo; password inferno-dev
 make demo-seed # gives "demo" six realistic conversations (wipes only demo's own; local only)
 make e2e       # Playwright on the running stack; screenshots in results/ui/
@@ -67,6 +67,12 @@ admin (live slots/queue, admissions and 429s by limit, per-user usage; needs
 role admin). New gateway routes: `GET /v1/me`, `PATCH /v1/conversations/{id}`,
 `GET /v1/admin/stats` (admin only). On a Mac (native llama-server):
 `cd frontend && npm run dev` on :3000 proxies `/v1` to :8000 and `/idp` to :9000.
+
+Sign-in redirect URIs: `frontend/public/config.json` names THE registered
+`redirectUri` / `logoutRedirectUri` (`config.dev.json` for `npm run dev`).
+The UI sends exactly those, the dev issuer's allow-list is read from the same
+files (exact match), and on AWS the CDK stack writes config.json and the Cognito
+callback URLs from one value.
 
 ## Model pools (Phase 6)
 

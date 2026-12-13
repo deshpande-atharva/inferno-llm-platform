@@ -84,7 +84,7 @@ check-all: check web-check
 PLAYWRIGHT_IMAGE ?= mcr.microsoft.com/playwright:v1.66.0-noble
 E2E_RUNNER ?= docker
 e2e:
-	@curl -sf -o /dev/null --max-time 3 http://localhost:8080/login/ || { echo "UI not up on :8080: make up"; exit 1; }
+	@curl -sf -o /dev/null --max-time 3 http://127.0.0.1:8080/login/ || { echo "UI not up on :8080: make up"; exit 1; }
 	@mkdir -p results/ui
 ifeq ($(E2E_RUNNER),host)
 	cd frontend && npx playwright test
@@ -101,7 +101,7 @@ demo-seed:
 # Design screenshots on the demo account, then re-seed so it stays clean.
 SHOTS_ROUND ?= round4
 shots: demo-seed
-	@curl -sf -o /dev/null --max-time 3 http://localhost:8080/login/ || { echo "UI not up on :8080: make up"; exit 1; }
+	@curl -sf -o /dev/null --max-time 3 http://127.0.0.1:8080/login/ || { echo "UI not up on :8080: make up"; exit 1; }
 	docker run --rm --network host --ipc=host --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e CI=1 \
 	  -e SHOTS_ROUND=$(SHOTS_ROUND) -v "$(CURDIR)":/repo -w /repo/frontend $(PLAYWRIGHT_IMAGE) \
 	  npx playwright test -c playwright.screens.config.ts

@@ -1,8 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// End-to-end on the LOCAL stack (make up): alb on :8080 serves the UI, /v1 and /idp.
-// The host must be "localhost": the dev issuer only redirects to registered URIs.
-const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:8080";
+// End-to-end on the LOCAL stack (make up): the alb on :8080 serves the BUILT static
+// export (the nginx frontend image, as CloudFront serves it from S3), /v1 and /idp;
+// e2e/auth.spec.ts fails if it is pointed at `next dev` instead. The default is the
+// canonical origin of public/config.json (redirectUri), the URL make up prints.
+const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:8080";
 
 export default defineConfig({
   testDir: "./e2e",

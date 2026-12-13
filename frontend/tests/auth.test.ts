@@ -7,6 +7,8 @@ const config: RuntimeConfig = {
   tokenUrl: "/idp/token",
   logoutUrl: "/idp/logout",
   clientId: "inferno-web",
+  redirectUri: "http://127.0.0.1:8080/callback/",
+  logoutRedirectUri: "http://127.0.0.1:8080/login/",
   scope: "openid email",
   apiBase: "",
 };
@@ -39,7 +41,7 @@ function setup(fetchImpl: (url: string, init: RequestInit) => Promise<Response>)
     now: () => now,
     randomBytes: (n) => webcrypto.getRandomValues(new Uint8Array(n)),
     sha256: (d) => webcrypto.subtle.digest("SHA-256", d),
-    origin: "http://localhost:8080",
+    origin: "http://127.0.0.1:8080",
   };
   return { auth: new AuthClient(config, deps), storage, calls, tick: (ms: number) => (now += ms), nowMs: () => now };
 }
@@ -58,17 +60,17 @@ const tokenResponse = (expSec: number, refresh = "r1") =>
 async function signIn(t: ReturnType<typeof setup>) {
   const url = new URL(await t.auth.beginLogin("/chat/?c=01ABC"));
   const state = url.searchParams.get("state")!;
-  return t.auth.completeLogin(`http://localhost:8080/callback/?code=abc&state=${state}`);
+  return t.auth.completeLogin(`http://127.0.0.1:8080/callback/?code=abc&state=${state}`);
 }
 
 test("authorize URL: PKCE S256, state, exact redirect_uri", async () => {
   const t = setup(async () => tokenResponse(0));
   const url = new URL(await t.auth.beginLogin("/chat/"));
-  expect(url.origin + url.pathname).toBe("http://localhost:8080/idp/authorize");
+  expect(url.origin + url.pathname).toBe("http://127.0.0.1:8080/idp/authorize");
   const p = url.searchParams;
   expect(p.get("response_type")).toBe("code");
   expect(p.get("code_challenge_method")).toBe("S256");
-  expect(p.get("redirect_uri")).toBe("http://localhost:8080/callback/");
+  expect(p.get("redirect_uri")).toBe("http://127.0.0.1:8080/callback/");
   expect(p.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
   const saved = JSON.parse(t.storage.map.get("inferno.pkce")!);
   const digest = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode(saved.verifier));
@@ -81,7 +83,7 @@ test("callback exchanges the code with the verifier and returns to the page", as
   const body = t.calls[0]!.body;
   expect(body.get("grant_type")).toBe("authorization_code");
   expect(body.get("code_verifier")).toMatch(/^[A-Za-z0-9_-]{43}$/);
-  expect(body.get("redirect_uri")).toBe("http://localhost:8080/callback/");
+  expect(body.get("redirect_uri")).toBe("http://127.0.0.1:8080/callback/");
   expect(t.auth.session()).toMatchObject({ kind: "oidc", refreshToken: "r1", name: "Alice (free)" });
   expect(t.storage.map.has("inferno.pkce")).toBe(false);
   expect(await t.auth.getToken()).toContain(".");
@@ -91,10 +93,10 @@ test("callback exchanges the code with the verifier and returns to the page", as
 test("state mismatch and provider errors are refused", async () => {
   const t = setup(async () => tokenResponse(0));
   await t.auth.beginLogin("/chat/");
-  await expect(t.auth.completeLogin("http://localhost:8080/callback/?code=x&state=forged")).rejects.toMatchObject({
+  await expect(t.auth.completeLogin("http://127.0.0.1:8080/callback/?code=x&state=forged")).rejects.toMatchObject({
     reason: "state_mismatch",
   });
-  await expect(t.auth.completeLogin("http://localhost:8080/callback/?error=access_denied")).rejects.toMatchObject({
+  await expect(t.auth.completeLogin("http://127.0.0.1:8080/callback/?error=access_denied")).rejects.toMatchObject({
     reason: "provider_error",
   });
   expect(t.calls).toHaveLength(0);
@@ -128,11 +130,11 @@ test("api key session; sign-out URLs", async () => {
   const t = setup(async () => tokenResponse(1_800_000_900));
   t.auth.useApiKey("  inf_abc  ");
   expect(await t.auth.getToken()).toBe("inf_abc");
-  expect(t.auth.signOut()).toBe("http://localhost:8080/login/");
+  expect(t.auth.signOut()).toBe("http://127.0.0.1:8080/login/");
   await signIn(t);
   const out = new URL(t.auth.signOut());
   expect(out.pathname).toBe("/idp/logout");
-  expect(out.searchParams.get("logout_uri")).toBe("http://localhost:8080/login/");
+  expect(out.searchParams.get("logout_uri")).toBe("http://127.0.0.1:8080/login/");
   expect(t.auth.isSignedIn()).toBe(false);
 });
 
