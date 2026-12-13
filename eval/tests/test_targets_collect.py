@@ -125,3 +125,18 @@ def test_variance_ids_exist_two_per_category():
     by_id = {q.id: q for q in questions.load()}
     cats = [by_id[i].category for i in collect.VARIANCE_IDS]
     assert all(cats.count(c) == 2 for c in questions.CATEGORIES)
+
+
+def test_answers_for_another_question_set_are_not_resumed(tmp_path):
+    qs = questions.load()[:2]
+    model = config.load().model("qwen35-2b")
+    out = collect.collect(model, FakeTarget(), "http://gw", qs, results=tmp_path, log=lambda _: None)
+    meta_path = out.with_suffix(".meta.json")
+    meta = json.loads(meta_path.read_text())
+    meta["questions_sha256"] = "0" * 64
+    meta_path.write_text(json.dumps(meta))
+    with pytest.raises(collect.StaleAnswers):
+        collect.collect(model, FakeTarget(), "http://gw", qs, results=tmp_path, log=lambda _: None)
+    again = FakeTarget()
+    collect.collect(model, again, "http://gw", qs, results=tmp_path, log=lambda _: None, fresh=True)
+    assert len(again.asked) == 2 and out.with_name(out.name + ".old").exists()

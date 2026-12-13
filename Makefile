@@ -10,6 +10,7 @@
 #                 EXPECT_PROFILE=hardened|professor refuses to start on the wrong stack
 #   make eval-models / eval-validate  Phase 7a eval harness (eval/cli.py)
 #   make eval-collect MODEL=qwen35-2b [EVAL_URL=http://$$ALB_DNS]  answers -> results/eval/answers/
+#   make eval-grade [MODEL=..]  programmatic grades + saved judge verdicts -> results/eval/grades/
 #
 # The local stack depends on the machine (scripts/local_stack.py):
 #   MACHINE=windows (default off macOS): docker-compose.windows.yml + --profile full,
@@ -64,10 +65,10 @@ SYNTH_ARGS ?=
 LINT_PATHS := services scripts cdk eval
 RESULTS_DIR := results/$(RESULTS)
 
-.PHONY: eval-models eval-validate eval-collect web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
+.PHONY: eval-models eval-validate eval-collect eval-grade web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
 
 help:
-	@sed -n '2,16p' Makefile
+	@sed -n '2,17p' Makefile
 
 check: ascii lint test
 
@@ -205,3 +206,6 @@ eval-validate:
 eval-collect:
 	@test -n "$(MODEL)" || { echo 'usage: make eval-collect MODEL=<key>  (make eval-models lists them)'; exit 2; }
 	$(EVAL) collect --model $(MODEL) --repeats $(REPEATS)
+
+eval-grade:
+	$(EVAL) grade $(if $(MODEL),--model $(MODEL),)

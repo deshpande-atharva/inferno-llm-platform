@@ -90,15 +90,28 @@ def retry_delay(ans: Answer, attempt: int) -> float | None:
     return 5.0 * attempt
 
 
+class StaleAnswers(RuntimeError):
+    """The saved answers were collected for a different version of questions.jsonl."""
+
+
 def collect(model: ModelSpec, target: Target, url: str, qs: list[Question], *, repeats: int = 1,
             results: Path = RESULTS_DIR, sleep: Callable[[float], None] = time.sleep,
-            log: Callable[[str], None] = print) -> Path:
+            log: Callable[[str], None] = print, fresh: bool = False) -> Path:
     out = answers_path(model.key, results)
     out.parent.mkdir(parents=True, exist_ok=True)
+    meta_path = out.with_suffix(".meta.json")
+    if out.exists() and meta_path.exists():
+        old = json.loads(meta_path.read_text()).get("questions_sha256")
+        if old != file_sha256(QUESTIONS_PATH):
+            if not fresh:
+                raise StaleAnswers(
+                    "{} was collected for another questions.jsonl (sha256 {}...); use --fresh to start over "
+                    "(the old files are kept as *.old)".format(out, str(old)[:12]))
+            for p in (out, meta_path):
+                p.replace(p.with_name(p.name + ".old"))
     existing = latest_by_key(read_jsonl(out))
     done = {k for k, r in existing.items() if r.get("error") is None}
     jobs = plan_jobs(qs, repeats, done)
-    meta_path = out.with_suffix(".meta.json")
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {"sessions": []}
     meta.update({
         "model": model.key, "family": model.family, "params_b": model.params_b, "gguf": model.gguf,
