@@ -3,6 +3,7 @@
 #   make web-check  chat UI: npm ci, build, typecheck, vitest, build checks   make check-all = check + web-check
 #   make e2e      Playwright on the running stack (docker; screenshots -> results/ui/)
 #   make up       local stack, waits until ready         make down    stop the local stack
+#   make up SMART=1  + the smart pool (inference-smart, Qwen3.5-4B; requests with "model":"smart")
 #   make logs     follow logs (SERVICE=gateway)          make dash    live terminal dashboard
 #   make measure  measure_throughput -> results/$(RESULTS)/measure.txt
 #   make load-containment / load-collapse   Artillery -> results/$(RESULTS)/*.json + summary.txt
@@ -31,6 +32,15 @@ COMPOSE_ARGS ?= $(shell MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py args
 URL ?= $(shell MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py url)
 # llama-server itself (readiness: model loaded), not through the gateway.
 INFERENCE_URL_LOCAL ?= $(shell MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py inference-url)
+# Phase 6: SMART=1 adds the smart pool (inference-smart, profile smart) on windows.
+SMART ?=
+SMART_URL_LOCAL ?= $(shell MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py smart-url)
+ifneq ($(filter 1 true yes,$(SMART)),)
+export SMART
+ifneq ($(shell MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py machine),mac)
+export INFERENCE_URL_SMART ?= http://internal-alb:8080
+endif
+endif
 # Results folder under results/
 RESULTS ?= local-baseline
 # inference_slots of the running stack (for make measure)
@@ -127,14 +137,17 @@ up: env
 	  echo "UI: cd frontend && npm run dev   -> http://localhost:3000 (proxies /v1 to :8000, /idp to :9000)"; \
 	else echo "UI: $(URL)/  (log in as alice / bob / admin / trial / demo, password inferno-dev; make demo-seed fills demo)"; fi
 
-# Ready = gateway /health is 200 AND llama-server /health is 200 (model loaded).
+# Ready = gateway /health is 200 AND llama-server /health is 200 (model loaded);
+# with SMART=1 the smart llama-server too.
 # Checked directly: the gateway's /debug endpoints are off by default (Phase 3a).
 wait:
 	@echo "waiting for $(URL) (gateway + model), up to $(READY_TIMEOUT_S)s..."; \
 	end=$$(( $$(date +%s) + $(READY_TIMEOUT_S) )); \
 	while [ $$(date +%s) -lt $$end ]; do \
 	  if curl -sf -o /dev/null --max-time 3 $(URL)/health && \
-	     curl -sf -o /dev/null --max-time 3 $(INFERENCE_URL_LOCAL)/health; then echo "ready: $(URL)"; exit 0; fi; \
+	     curl -sf -o /dev/null --max-time 3 $(INFERENCE_URL_LOCAL)/health && \
+	     { [ -z "$(filter 1 true yes,$(SMART))" ] || curl -sf -o /dev/null --max-time 3 $(SMART_URL_LOCAL)/health; }; \
+	  then echo "ready: $(URL)$(if $(filter 1 true yes,$(SMART)), (+ smart pool),)"; exit 0; fi; \
 	  sleep 3; \
 	done; echo "not ready after $(READY_TIMEOUT_S)s: make logs"; exit 1
 
