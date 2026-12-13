@@ -135,3 +135,18 @@ def test_our_scenarios_set_autoscaling_explicitly():
     assert scen["A"]["context"]["inference_autoscaling"] == "false"
     assert scen["B"]["context"]["inference_autoscaling"] == "false"
     assert scen["E"]["context"]["inference_autoscaling"] == "true"
+
+
+def test_artillery_report_is_redacted(tmp_path, monkeypatch):
+    token = "tok-secret-456"
+    ctx = pc.Ctx(url="http://x", configure=False, out_dir=tmp_path, grader_token=token, log=lambda _: None)
+    monkeypatch.setattr(pc.shutil, "which", lambda _: "/usr/bin/artillery")
+
+    def fake_run(cmd, **kwargs):
+        out = cmd[cmd.index("--output") + 1]
+        pc.Path(out).write_text(pc.json.dumps({"target": "http://x/g/" + token, "aggregate": {"counters": {}}}))
+        return pc.subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(pc, "run", fake_run)
+    pc.artillery(ctx, "G2", "load-test-containment.yml")
+    assert token not in (tmp_path / "G2-artillery.json").read_text()
