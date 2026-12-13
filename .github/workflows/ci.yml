@@ -27,6 +27,7 @@ jobs:
             services/gateway/requirements.txt
             services/dev_issuer/requirements.txt
             scripts/requirements.txt
+            eval/requirements.txt
 
       - name: Install dependencies
         run: |
@@ -34,13 +35,14 @@ jobs:
           pip install -r requirements-dev.txt \
             -r services/gateway/requirements.txt \
             -r services/dev_issuer/requirements.txt \
-            -r scripts/requirements.txt
+            -r scripts/requirements.txt \
+            -r eval/requirements.txt
 
       - name: ASCII check (tracked files)
         run: python scripts/check_ascii.py --tracked-only
 
       - name: Ruff
-        run: ruff check --output-format=github services scripts cdk
+        run: ruff check --output-format=github services scripts cdk eval
 
       - name: Pytest
         # Exit code 5 means "no tests collected", which is not a failure.
