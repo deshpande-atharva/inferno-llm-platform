@@ -1,0 +1,27 @@
+Teardown verification, us-east-1, account <account-id> (read-only AWS API calls)
+cdk destroy LlmServingStack --force: 19:21:10 -> 19:30:11 UTC, "LlmServingStack: destroyed"
+Checked 2026-12-13 19:30:26 UTC:
+  EC2 instances not terminated (pending/running/stopping/stopped/shutting-down): []
+  GPU instance by id i-0bb40c04cc660bf5b                : g4dn.xlarge terminated
+  EC2 instances tagged AmazonECSManaged=true             : []
+  NAT gateways not in state deleted                      : []
+  Load balancers (elbv2)                                 : []
+  ECS clusters                                           : []
+  ECS services                                           : []
+  ElastiCache clusters                                   : []
+  Elastic IPs                                            : []
+  Non-default VPCs                                       : []
+  CloudFormation stacks: Week7CdnEdgeStack DELETE_FAILED (older, pre-existing, not from this session),
+                         CDKToolkit UPDATE_COMPLETE (bootstrap, kept)
+  Log groups LlmServingStack-* : 2 GPU log groups retained by the stack (0 bytes each), then deleted
+                         with logs DeleteLogGroup (approved); re-check: [] remaining
+Kept on purpose: s3://info7375-models-atharva-605134/models/Qwen3.5-{2B,9B}-Q4_K_M.gguf (Phase 9),
+  CDK asset images in ECR cdk-hnb659fds-container-assets-<account-id>-us-east-1 (17 images, 4.29 GB total;
+  3.12 GB pushed today, the CUDA llama.cpp image is 2.65 GB).
+
+GPU host linger after scale-to-0 (CloudTrail + ECS + EC2):
+  19:18:52 UpdateService desiredCount=0          19:18:55 task stopping (ALB deregistration drain)
+  19:20:37 task stopped                          19:20:59 instance running, container instance ACTIVE, 0 tasks
+  19:21:18 TerminateInstances by ECSManagedInstances (invokedBy ecs-compute.amazonaws.com) = idle scale-in
+  19:21:21 CloudFormation starts deleting the GPU service (after the terminate call: not the cause)
+  19:21:27 instance shutting-down (EC2 billing stops)   19:27:51 instance terminated

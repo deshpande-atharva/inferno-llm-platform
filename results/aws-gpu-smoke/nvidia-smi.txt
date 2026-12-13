@@ -1,0 +1,71 @@
+
+The Session Manager plugin was installed successfully. Use the AWS CLI to start a session.
+
+
+Starting session with SessionId: ecs-execute-command-criht5u8jcvna2a8hhe6kfc4cy
+Sun Dec 13 19:13:26 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 580.178.04             Driver Version: 580.178.04     CUDA Version: 13.0     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  Tesla T4                       On  |   00000000:00:1E.0 Off |                    0 |
+| N/A   30C    P0             25W /   70W |    5811MiB /  15360MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+===
+name, driver_version, memory.used [MiB], memory.total [MiB], utilization.gpu [%]
+Tesla T4, 580.178.04, 5811 MiB, 15360 MiB, 0 %
+===
+libggml-base.so
+libggml-base.so.1
+libggml-base.so.1.1.1
+libggml-cpu-alderlake.so
+libggml-cpu-cannonlake.so
+libggml-cpu-cascadelake.so
+libggml-cpu-cooperlake.so
+libggml-cpu-haswell.so
+libggml-cpu-icelake.so
+libggml-cpu-ivybridge.so
+libggml-cpu-piledriver.so
+libggml-cpu-sandybridge.so
+libggml-cpu-sapphirerapids.so
+libggml-cpu-skylakex.so
+libggml-cpu-sse42.so
+libggml-cpu-x64.so
+libggml-cpu-zen4.so
+libggml-cuda.so
+libggml.so
+libggml.so.1
+libggml.so.1.1.1
+libllama-batched-bench-impl.so
+libllama-bench-impl.so
+libllama-cli-impl.so
+libllama-common.so
+libllama-common.so.1
+libllama-common.so.1.1.0
+libllama-completion-impl.so
+libllama-fit-params-impl.so
+libllama-perplexity-impl.so
+===
+version: 1.1.0-dev (build 12973, commit 59b716523)
+built with GNU 14.2.0 for Linux x86_64
+===
+/app/libggml-cuda.so
+/usr/local/cuda-12.8/lib64/libcudart.so.12
+/usr/local/cuda-12.8/lib64/libcudart.so.12.8.90
+/usr/local/cuda-12/lib64/libcudart.so.12
+/usr/local/cuda-12/lib64/libcudart.so.12.8.90
+/usr/local/cuda/lib64/libcudart.so.12
+/usr/local/cuda/lib64/libcudart.so.12.8.90
+Cannot perform start session: EOF
