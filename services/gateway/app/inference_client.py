@@ -57,10 +57,13 @@ def new_stats(user_id: str, stream: bool) -> dict:
 
 
 class InferenceClient:
-    def __init__(self, base_url: str, read_timeout_s: float, http: httpx.AsyncClient):
+    def __init__(self, base_url: str, read_timeout_s: float, http: httpx.AsyncClient,
+                 headers: dict[str, str] | None = None):
         self.base_url = base_url
         self.read_timeout_s = read_timeout_s
         self.http = http
+        # Phase 6: X-Model-Pool, so the internal ALB routes to the right pool.
+        self.headers = dict(headers or {})
 
     async def generate(
         self,
@@ -97,7 +100,8 @@ class InferenceClient:
         exact_tokens = None
 
         request = self.http.build_request(
-            "POST", self.base_url + "/v1/chat/completions", json=payload, timeout=timeout
+            "POST", self.base_url + "/v1/chat/completions", json=payload, timeout=timeout,
+            headers=self.headers,
         )
         resp: httpx.Response | None = None
         try:
@@ -164,6 +168,9 @@ class InferenceClient:
         except httpx.ConnectError as exc:
             raise UpstreamError(503, "inference unreachable: {}".format(type(exc).__name__)) from exc
         except httpx.TimeoutException as exc:
+            if isinstance(exc, httpx.ConnectTimeout):
+                # Never connected: nothing was sent, like a refused connection.
+                raise UpstreamError(503, "inference unreachable: ConnectTimeout") from exc
             raise UpstreamError(504, "inference timeout: {}".format(type(exc).__name__)) from exc
         finally:
             stats["output_tokens"] = exact_tokens if exact_tokens is not None else chunk_tokens
@@ -175,7 +182,7 @@ class InferenceClient:
                 with anyio.CancelScope(shield=True):
                     await resp.aclose()
 
-    async def poll_metrics(self, interval_s: float, metrics: Metrics) -> None:
+    async def poll_metrics(self, interval_s: float, metrics: Metrics, dims: dict[str, str] | None = None) -> None:
         """Every interval_s seconds, read slot usage from llama-server.
 
         Metric names can change between llama.cpp builds. If SlotsBusy never
@@ -184,7 +191,7 @@ class InferenceClient:
             await asyncio.sleep(interval_s)
             values = {}
             try:
-                resp = await self.http.get(self.base_url + "/metrics", timeout=3.0)
+                resp = await self.http.get(self.base_url + "/metrics", timeout=3.0, headers=self.headers)
                 if resp.status_code == 200:
                     prom = parse_prometheus(resp.text)
                     if "llamacpp:requests_processing" in prom:
@@ -193,4 +200,4 @@ class InferenceClient:
                         values["RequestsQueued"] = prom["llamacpp:requests_deferred"]
             except httpx.HTTPError as exc:
                 log(event="metrics_poll_failed", error=type(exc).__name__)
-            metrics.emit(**values)
+            metrics.emit_dims(dims or {}, **values)

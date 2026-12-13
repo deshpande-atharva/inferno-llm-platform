@@ -2,7 +2,9 @@
 
 Architecture:
   Internet -> public ALB :80 -> Gateway (FastAPI, Fargate) -> internal ALB :8080
-           -> Inference (llama.cpp llama-server, Fargate, CPU only)
+           -> Inference "fast" pool (llama.cpp llama-server, Fargate, CPU only)
+           -> Inference "smart" pool (X-Model-Pool: smart; GPU on ECS Managed
+              Instances, only with -c gpu_enabled=true; inferno_constructs/gpu_pool.py)
 
 The model file (GGUF) lives in an S3 bucket that is NOT managed by this stack,
 so it survives cdk destroy and you do not re-upload ~1.3 GB every session.
@@ -26,11 +28,14 @@ from aws_cdk import (
     aws_ecr_assets as ecr_assets,
     aws_ecs as ecs,
     aws_elasticloadbalancingv2 as elbv2,
+    aws_iam as iam,
     aws_logs as logs,
     aws_s3 as s3,
 )
 from constructs import Construct
 from inferno_constructs.cache import RedisCache
+from inferno_constructs.gpu_pool import GpuPool
+from inferno_constructs.scaling import add_pool_scaling, add_scale_to_zero
 from inferno_constructs.store import GatewayStore
 from inferno_constructs.web import WebAuth, WebSite
 
@@ -40,12 +45,61 @@ SERVICE_DIRS = {
     "Gateway": "gateway",
     "Inference": "inference",
     "ModelFetcher": "model_fetcher",
+    # Phase 6: the smart pool's llama-server on GPU (built only with -c gpu_enabled=true).
+    "InferenceGpu": "inference_gpu",
 }
 SERVICES_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "services")
 # The UI's static export (cd frontend && npm run build). Optional at synth time.
 SITE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend", "out")
 
 METRIC_NAMESPACE = "INFO7375/LLM"
+
+# Phase 6: GPU instance types the smart pool may use (gpu_instance_type).
+# vcpus / memory_gib size the task (one task per instance); vram_gib bounds the model.
+GPU_INSTANCES = {
+    "g4dn.xlarge": {"gpu": "NVIDIA T4", "vram_gib": 16, "vcpus": 4, "memory_gib": 16},
+    "g5.xlarge": {"gpu": "NVIDIA A10G", "vram_gib": 24, "vcpus": 4, "memory_gib": 16},
+    "g6e.xlarge": {"gpu": "NVIDIA L40S", "vram_gib": 48, "vcpus": 4, "memory_gib": 32},
+}
+
+# Phase 6: model_key_smart short names -> S3 key (same bucket as the fast model)
+# and GGUF size in GB (unsloth/Qwen3.5-*-GGUF on Hugging Face, Q4_K_M, checked
+# 2026-12-12). An explicit S3 key (anything with a "/" or ending .gguf) is also
+# accepted; then the VRAM check needs model_size_gb_smart.
+SMART_MODELS = {
+    "4b": {"key": "models/Qwen3.5-4B-Q4_K_M.gguf", "size_gb": 2.74},
+    "9b": {"key": "models/Qwen3.5-9B-Q4_K_M.gguf", "size_gb": 5.68},
+    "35b-a3b": {"key": "models/Qwen3.5-35B-A3B-Q4_K_M.gguf", "size_gb": 22.02},
+}
+# VRAM needed = weights x 1.1 (CUDA buffers, compute graph) + this for the KV
+# cache of every slot (Qwen3.5's hybrid attention keeps the KV cache small).
+VRAM_OVERHEAD_FACTOR = 1.1
+VRAM_KV_HEADROOM_GB = 2.0
+
+
+def smart_model_plan(model: str, instance_type: str, storage_gib: int, size_gb: float | None = None) -> dict:
+    """Validate the smart pool's model against the GPU, at synth time.
+    Returns {"key", "size_gb", "vram_needed_gb", "vram_gib"}; raises ValueError."""
+    if instance_type not in GPU_INSTANCES:
+        raise ValueError("gpu_instance_type must be one of {}, got {!r}".format(sorted(GPU_INSTANCES), instance_type))
+    if model in SMART_MODELS:
+        key, size = SMART_MODELS[model]["key"], SMART_MODELS[model]["size_gb"]
+    elif "/" in model or model.endswith(".gguf"):
+        if size_gb is None:
+            raise ValueError("model_key_smart={!r} is an S3 key: also pass -c model_size_gb_smart=N".format(model))
+        key, size = model, size_gb
+    else:
+        raise ValueError("model_key_smart must be one of {} or an S3 key, got {!r}".format(sorted(SMART_MODELS), model))
+    vram = GPU_INSTANCES[instance_type]["vram_gib"]
+    needed = round(size * VRAM_OVERHEAD_FACTOR + VRAM_KV_HEADROOM_GB, 1)
+    if needed > vram:
+        fits = [t for t, i in GPU_INSTANCES.items() if i["vram_gib"] >= needed]
+        raise ValueError("model_key_smart={} needs ~{} GB of VRAM; {} has {} GB ({}). Use {}.".format(
+            model, needed, instance_type, vram, GPU_INSTANCES[instance_type]["gpu"],
+            " or ".join("-c gpu_instance_type=" + t for t in fits) or "a smaller model"))
+    if storage_gib < size + 10:
+        raise ValueError("gpu_storage_gib={} cannot hold the {} GB model plus 10 GB headroom".format(storage_gib, size))
+    return {"key": key, "size_gb": size, "vram_needed_gb": needed, "vram_gib": vram}
 
 # SPEC defaults. Each one can be overridden with -c name=value.
 DEFAULTS = {
@@ -132,6 +186,36 @@ DEFAULTS = {
     # SPEC: special/control tokens rejected in client content (safety_mode != off):
     # model (discovered from llama-server /props + /tokenize, fallback list until then) | fallback
     "reserved_tokens_mode": "model",    # SPEC: classifier score that blocks
+    # Phase 6: model pools. Request field "model": fast (this file's inference_*) | smart.
+    "gpu_enabled": "false",           # SPEC: true = the smart pool on GPU (Managed Instances); false = none
+    "gpu_instance_type": "g4dn.xlarge",  # SPEC: g4dn.xlarge (T4 16 GB) | g5.xlarge (A10G 24) | g6e.xlarge (L40S 48)
+    "gpu_capacity": "on_demand",      # SPEC: on_demand | spot (Managed Instances capacity option)
+    "model_key_smart": "9b",          # SPEC: 4b | 9b | 35b-a3b (only on g6e.xlarge) | an S3 key
+    "gpu_storage_gib": "60",          # SPEC: task volume storage on the GPU instance (model + headroom)
+    "gpu_layers": "99",               # SPEC: llama-server --n-gpu-layers (99 = every layer in VRAM)
+    "gpu_health_grace_s": "600",      # SPEC: big GGUF from S3 + load into VRAM before health counts
+    "inference_count_smart": "1",     # SPEC: GPU tasks (one GPU instance each)
+    "inference_slots_smart": "4",     # SPEC: --parallel on the GPU (Phase 9 measures it)
+    "inference_ctx_smart": "16384",   # SPEC: --ctx-size on the GPU (4,096 per slot)
+    "inference_threads_smart": "4",   # SPEC: CPU threads (= the instance's vCPUs)
+    "gpu_fallback": "cpu",            # SPEC: smart missing/down/full -> cpu (fast answers) | none (503/429)
+    "pool_health_poll_s": "5",        # SPEC: gateway GET /health per pool
+    "admission_targets_refresh_s": "30",  # SPEC: admission limit from HEALTHY targets every N s
+    # Phase 6 autoscaling (inferno_constructs/scaling.py). inference_count / _smart = the
+    # count at deploy; autoscaling moves it between min and max. Break scenarios A-C on
+    # AWS pass -c inference_autoscaling=false to keep capacity fixed.
+    "inference_autoscaling": "true",  # SPEC: step scaling on RequestsQueued / SlotsBusy
+    "inference_min_count": "1",       # SPEC: fast pool floor (also the admission fallback count)
+    "inference_max_count": "3",       # SPEC: fast pool ceiling (3 x 4 vCPU Fargate)
+    "inference_min_count_smart": "1",  # SPEC: GPU floor while the schedule is "up"
+    "inference_max_count_smart": "2",  # SPEC: GPU ceiling (each task = one GPU instance)
+    "scale_out_queued": "1",          # SPEC: requests queued in llama-server (Maximum, 2 of 2 min) -> +1 task
+    "scale_in_slots_busy": "1",       # SPEC: slots busy <= this for scale_in_minutes -> -1 task
+    "scale_in_minutes": "15",         # SPEC: quiet minutes before a task is removed
+    "scale_out_cooldown_s": "300",    # SPEC: >= model load time, so a loading task is not doubled
+    "scale_in_cooldown_s": "600",     # SPEC
+    "gpu_schedule_down": "cron(0 4 * * ? *)",  # SPEC: UTC; GPU to 0 tasks (11 pm ET). Empty = never
+    "gpu_schedule_up": "cron(0 12 * * ? *)",   # SPEC: UTC; GPU back to min/max (7 am ET)
     # Network / lifecycle
     "alb_idle_timeout_s": "60",       # SPEC: applies to BOTH ALBs
     "health_grace_s": "240",          # SPEC: seconds before ECS trusts health checks
@@ -287,7 +371,7 @@ class LlmServingStack(Stack):
             protocol=elbv2.ApplicationProtocol.HTTP,  # explicit: non-standard port
             open=False,
         )
-        inf_listener.add_targets(
+        inf_targets = inf_listener.add_targets(
             "InferenceTargets",
             port=8080,
             protocol=elbv2.ApplicationProtocol.HTTP,
@@ -305,6 +389,67 @@ class LlmServingStack(Stack):
             ),
             deregistration_delay=Duration.seconds(30),
         )
+
+        # Phase 6: the fast pool scales on its own queue (inferno_constructs/scaling.py).
+        autoscaling = ctx("inference_autoscaling").lower() == "true"
+        if autoscaling:
+            add_pool_scaling(
+                inf_service, namespace=METRIC_NAMESPACE, pool="fast",
+                min_count=ctx_int("inference_min_count"), max_count=ctx_int("inference_max_count"),
+                scale_out_queued=ctx_int("scale_out_queued"), scale_in_slots_busy=ctx_int("scale_in_slots_busy"),
+                scale_out_cooldown_s=ctx_int("scale_out_cooldown_s"),
+                scale_in_cooldown_s=ctx_int("scale_in_cooldown_s"), scale_in_minutes=ctx_int("scale_in_minutes"),
+                desired_count=ctx_int("inference_count"),
+            )
+
+        # ------------------------------------------------------------------
+        # Phase 6: smart pool on GPU (only with -c gpu_enabled=true)
+        # ------------------------------------------------------------------
+        gpu_enabled = ctx("gpu_enabled").lower() == "true"
+        gpu_pool = None
+        if gpu_enabled:
+            if ctx("gpu_capacity") not in ("on_demand", "spot"):
+                raise ValueError("gpu_capacity must be on_demand or spot")
+            size_ctx = self.node.try_get_context("model_size_gb_smart")
+            plan = smart_model_plan(ctx("model_key_smart"), ctx("gpu_instance_type"), ctx_int("gpu_storage_gib"),
+                                    float(size_ctx) if size_ctx is not None else None)
+            instance = GPU_INSTANCES[ctx("gpu_instance_type")]
+            gpu_pool = GpuPool(
+                self,
+                "GpuPool",
+                vpc=vpc,
+                cluster=cluster,
+                listener=inf_listener,
+                model_bucket=model_bucket,
+                model_key=plan["key"],
+                server_image=image_for("InferenceGpu"),
+                fetcher_image=image_for("ModelFetcher"),
+                instance_type=ctx("gpu_instance_type"),
+                instance_vcpus=instance["vcpus"],
+                instance_memory_gib=instance["memory_gib"],
+                capacity=ctx("gpu_capacity"),
+                storage_gib=ctx_int("gpu_storage_gib"),
+                slots=ctx("inference_slots_smart"),
+                ctx=ctx("inference_ctx_smart"),
+                threads=ctx("inference_threads_smart"),
+                gpu_layers=ctx("gpu_layers"),
+                desired_count=ctx_int("inference_count_smart"),
+                health_grace_s=ctx_int("gpu_health_grace_s"),
+            )
+            if ctx("inference_autoscaling").lower() == "true":
+                gpu_scaling = add_pool_scaling(
+                    gpu_pool.service, namespace=METRIC_NAMESPACE, pool="smart",
+                    min_count=ctx_int("inference_min_count_smart"), max_count=ctx_int("inference_max_count_smart"),
+                    scale_out_queued=ctx_int("scale_out_queued"), scale_in_slots_busy=ctx_int("scale_in_slots_busy"),
+                    scale_out_cooldown_s=ctx_int("scale_out_cooldown_s"),
+                    scale_in_cooldown_s=ctx_int("scale_in_cooldown_s"), scale_in_minutes=ctx_int("scale_in_minutes"),
+                    desired_count=ctx_int("inference_count_smart"),
+                )
+                add_scale_to_zero(gpu_scaling, down_cron=ctx("gpu_schedule_down"), up_cron=ctx("gpu_schedule_up"),
+                                  min_count=ctx_int("inference_min_count_smart"),
+                                  max_count=ctx_int("inference_max_count_smart"))
+            CfnOutput(self, "SmartModel", value="{} ({} GB, ~{} GB VRAM of {} on {})".format(
+                plan["key"], plan["size_gb"], plan["vram_needed_gb"], plan["vram_gib"], ctx("gpu_instance_type")))
 
         # ------------------------------------------------------------------
         # Gateway tier
@@ -414,12 +559,38 @@ class LlmServingStack(Stack):
                 "ADMIN_STATS_ENABLED": ctx("admin_stats_enabled"),
                 "ADMIN_STATS_WINDOW_MIN": ctx("admin_stats_window_min"),
                 "ADMIN_STATS_TOP_USERS": ctx("admin_stats_top_users"),
+                # Phase 6: model pools. Both URLs are the internal ALB; the gateway
+                # sends X-Model-Pool and the listener rule picks the target group.
+                "INFERENCE_URL_SMART": ("http://{}:8080".format(internal_alb.load_balancer_dns_name)
+                                        if gpu_pool is not None else ""),
+                "INFERENCE_SLOTS_SMART": ctx("inference_slots_smart"),
+                "INFERENCE_COUNT_SMART": ctx("inference_count_smart"),
+                "INFERENCE_CTX_SMART": ctx("inference_ctx_smart"),
+                "GPU_FALLBACK": ctx("gpu_fallback"),
+                "POOL_HEALTH_POLL_S": ctx("pool_health_poll_s"),
+                # Admission follows each pool's HEALTHY targets (app/capacity.py).
+                "TARGET_GROUP_ARN_FAST": inf_targets.target_group_arn,
+                "TARGET_GROUP_ARN_SMART": gpu_pool.target_group.target_group_arn if gpu_pool is not None else "",
+                "ADMISSION_TARGETS_REFRESH_S": ctx("admission_targets_refresh_s"),
+                # Lookup failed -> admit for the floor (under-admit is safe). Without
+                # autoscaling the count is fixed, so the floor is that count.
+                "INFERENCE_MIN_COUNT": ctx("inference_min_count") if autoscaling else ctx("inference_count"),
+                "INFERENCE_MIN_COUNT_SMART": (ctx("inference_min_count_smart") if autoscaling
+                                              else ctx("inference_count_smart")),
             },
             port_mappings=[ecs.PortMapping(container_port=8000)],
             logging=ecs.LogDrivers.aws_logs(stream_prefix="gateway", log_group=log_group("Gateway")),
         )
         # Only the gateway may read or write keys and conversations.
         store.grant_gateway(gw_task.task_role)
+        # Phase 6: admission counts healthy targets. Read-only, and the action
+        # supports no resource-level restriction (IAM service authorization
+        # reference), so the resource is "*".
+        gw_task.task_role.add_to_principal_policy(iam.PolicyStatement(
+            sid="CountHealthyInferenceTargets",
+            actions=["elasticloadbalancing:DescribeTargetHealth"],
+            resources=["*"],
+        ))
 
         gw_service = ecs.FargateService(
             self,
@@ -491,29 +662,31 @@ class LlmServingStack(Stack):
                 label=label,
             )
 
+        # Phase 6: request, slot and admission metrics carry a Pool dimension
+        # ([Service, Pool] only), so these widgets draw one line per pool.
+        pools = ["fast", "smart"] if gpu_pool is not None else ["fast"]
+
+        def per_pool(name, stat, label):
+            return [llm_metric(name, stat, "{} {}".format(pool, label), Pool=pool) for pool in pools]
+
         dashboard = cw.Dashboard(self, "Dashboard", dashboard_name="info7375-llm-serving")
         dashboard.add_widgets(
             cw.GraphWidget(
-                title="Slots: busy vs queued (primary instrument)",
-                left=[
-                    llm_metric("SlotsBusy", "Maximum", "slots busy"),
-                    llm_metric("RequestsQueued", "Maximum", "requests queued in llama-server"),
-                ],
+                title="Slots: busy vs queued per pool (primary instrument; autoscaling input)",
+                left=per_pool("SlotsBusy", "Maximum", "slots busy")
+                + per_pool("RequestsQueued", "Maximum", "requests queued in llama-server"),
                 width=12,
             ),
             cw.GraphWidget(
-                title="Time to first token (ms)",
-                left=[
-                    llm_metric("TTFTms", "p50", "TTFT p50"),
-                    llm_metric("TTFTms", "p99", "TTFT p99"),
-                ],
+                title="Time to first token per pool (ms)",
+                left=per_pool("TTFTms", "p50", "TTFT p50") + per_pool("TTFTms", "p99", "TTFT p99"),
                 width=12,
             ),
         )
         dashboard.add_widgets(
             cw.GraphWidget(
-                title="Output tokens/s per request (avg) and inference CPU",
-                left=[llm_metric("OutputTokensPerSecond", "Average", "tok/s per request")],
+                title="Output tokens/s per request (avg) per pool and inference CPU",
+                left=per_pool("OutputTokensPerSecond", "Average", "tok/s per request"),
                 right=[inf_service.metric_cpu_utilization(period=Duration.minutes(1))],
                 width=12,
             ),
@@ -521,7 +694,7 @@ class LlmServingStack(Stack):
                 title="Errors (5xx at the edge vs the gateway)",
                 left=[
                     llm_metric("SafetyBlocks", "Sum", "safety blocks"),
-                    llm_metric("UpstreamErrors", "Sum", "upstream errors"),
+                    *per_pool("UpstreamErrors", "Sum", "upstream errors"),
                     alb_metric(public_alb, "HTTPCode_ELB_504_Count", "Sum", "public ALB 504"),
                     alb_metric(public_alb, "HTTPCode_ELB_502_Count", "Sum", "public ALB 502"),
                 ],
@@ -534,7 +707,7 @@ class LlmServingStack(Stack):
             cw.GraphWidget(
                 title="Gateway rejections (429 / 400 / 401)",
                 left=[
-                    llm_metric("AdmissionRejected", "Sum", "429 overloaded (admission)"),
+                    *per_pool("AdmissionRejected", "Sum", "429 overloaded (admission)"),
                     llm_metric("MaxTokensRejected", "Sum", "400 max_tokens too large"),
                     llm_metric("InputTooLong", "Sum", "400 input too long"),
                     llm_metric("AuthFailures", "Sum", "401/403 auth failures"),
@@ -544,7 +717,7 @@ class LlmServingStack(Stack):
             cw.GraphWidget(
                 title="Abandoned work and token counting",
                 left=[
-                    llm_metric("ClientDisconnects", "Sum", "client disconnects (upstream cancelled)"),
+                    *per_pool("ClientDisconnects", "Sum", "client disconnects (upstream cancelled)"),
                     llm_metric("TokenizeFallbacks", "Sum", "/tokenize failed (estimate x 2.5 used)"),
                 ],
                 width=12,
@@ -562,7 +735,7 @@ class LlmServingStack(Stack):
             ),
             cw.GraphWidget(
                 title="In flight, expired leases, Redis degraded",
-                left=[llm_metric("InFlight", "Maximum", "in flight (admission counter)")],
+                left=per_pool("InFlight", "Maximum", "in flight (admission counter)"),
                 right=[
                     llm_metric("AdmissionLeasesExpired", "Sum", "leases expired (dead task)"),
                     llm_metric("RateLimiterDegraded", "Sum", "admission decided without Redis",
@@ -615,6 +788,47 @@ class LlmServingStack(Stack):
                     for result in ("hit", "miss", "stale", "error")
                 ],
                 width=8,
+            ),
+        )
+        # Phase 6: pool health, fallbacks and the capacity admission is sized from.
+        dashboard.add_widgets(
+            cw.GraphWidget(
+                title="Pools: healthy targets (admission = slots x this) and health",
+                left=per_pool("HealthyTargets", "Minimum", "healthy targets"),
+                right=per_pool("PoolHealthy", "Minimum", "healthy (1/0)"),
+                width=8,
+            ),
+            cw.GraphWidget(
+                title="Smart requests answered by fast (gpu_fallback), by reason",
+                left=[
+                    llm_metric("PoolFallbacks", "Sum", "smart -> fast: " + reason, Pool="smart", Reason=reason)
+                    for reason in ("full", "down", "not_configured", "upstream_error")
+                ],
+                right=per_pool("PoolUnavailable", "Sum", "503 pool_unavailable"),
+                width=8,
+            ),
+            cw.GraphWidget(
+                title="Capacity lookups that failed (admission fell back to min count)",
+                left=per_pool("CapacityLookupFailures", "Sum", "DescribeTargetHealth failed"),
+                width=8,
+            ),
+        )
+
+        def task_count(service, name, label):
+            # Container Insights (enabled on the cluster): what autoscaling asked for vs got.
+            return cw.Metric(namespace="ECS/ContainerInsights", metric_name=name,
+                             dimensions_map={"ClusterName": cluster.cluster_name,
+                                             "ServiceName": service.service_name},
+                             statistic="Maximum", period=Duration.minutes(1), label=label)
+
+        pool_services = [("fast", inf_service)] + ([("smart", gpu_pool.service)] if gpu_pool is not None else [])
+        dashboard.add_widgets(
+            cw.GraphWidget(
+                title="Inference tasks per pool: desired (autoscaling, GPU schedule) vs running",
+                left=[task_count(svc, name, "{} {}".format(pool, word))
+                      for pool, svc in pool_services
+                      for name, word in (("DesiredTaskCount", "desired"), ("RunningTaskCount", "running"))],
+                width=24,
             ),
         )
         dashboard.add_widgets(

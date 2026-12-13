@@ -18,7 +18,7 @@ export type ErrorKind =
   | "busy" // 409 conversation_busy: another turn is running
   | "not_found" // 404
   | "validation" // 422
-  | "unavailable" // 503 store / auth / rate limiter unavailable
+  | "unavailable" // 503 store / auth / rate limiter / model pool (pool_unavailable) unavailable
   | "upstream" // 5xx from inference (or the ALB / CloudFront: 502, 504)
   | "network" // fetch failed: offline, DNS, connection reset
   | "unknown";
@@ -132,6 +132,7 @@ function kindFor(status: number, code: string | undefined, body: Body): ErrorKin
     case "store_unavailable":
     case "auth_unavailable":
     case "rate_limiter_unavailable":
+    case "pool_unavailable":
       return "unavailable";
     case "unauthorized":
       return "unauthorized";

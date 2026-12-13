@@ -54,7 +54,10 @@ def test_base_urls():
 # Phase 9 (results/local-hardened/SUMMARY.txt).
 # anonymous_tier: free locally (Scenario G "before" needs real per-user limits);
 # grader in CDK until AWS switches to api_key with a grader key (Phase 3b decision).
-LOCAL_OVERRIDES = {"auth_mode": "jwt", "admission_queue_buffer": "0", "anonymous_tier": "free"}
+# Phase 6: the smart pool is a 4B on CPU locally (2 slots, 8192 ctx; results/local-pools)
+# vs a GPU on AWS (4 slots, 16384 ctx).
+LOCAL_OVERRIDES = {"auth_mode": "jwt", "admission_queue_buffer": "0", "anonymous_tier": "free",
+                   "inference_slots_smart": "1", "inference_ctx_smart": "8192"}
 
 
 def test_example_env_mirrors_cdk_defaults():
@@ -81,3 +84,26 @@ def test_example_env_mirrors_cdk_defaults():
 def test_inference_urls_bypass_the_gateway():
     assert local_stack.inference_url("windows") == "http://127.0.0.1:8081"
     assert local_stack.inference_url("mac") == "http://127.0.0.1:8080"
+
+
+def test_smart_adds_the_profile_on_windows_only(tmp_path):
+    args = local_stack.compose_args("windows", root=tmp_path, env={"SMART": "1"})
+    assert args[:8] == ["-f", "docker-compose.yml", "-f", "docker-compose.windows.yml",
+                        "--profile", "full", "--profile", "smart"]
+    assert "smart" not in local_stack.compose_args("windows", root=tmp_path, env={})
+    assert "smart" not in local_stack.compose_args("mac", root=tmp_path, env={"SMART": "1"})
+
+
+def test_smart_service_mirrors_inference():
+    import yaml
+
+    root = local_stack.REPO_ROOT
+    base = yaml.safe_load((root / "docker-compose.yml").read_text())["services"]
+    win = yaml.safe_load((root / "docker-compose.windows.yml").read_text())["services"]
+    smart = base["inference-smart"]
+    assert smart["profiles"] == ["smart"] and smart["build"] == base["inference"]["build"]
+    assert "Qwen3.5-4B-Q4_K_M.gguf" in smart["environment"]["MODEL_PATH"]
+    assert "healthcheck" in win["inference-smart"] and "mem_limit" in win["inference-smart"]
+    # The gateway must NOT wait for the smart pool: gpu_fallback covers it while it loads.
+    assert "inference-smart" not in win["gateway"]["depends_on"]
+    assert base["internal-alb"]["environment"]["ALB_UPSTREAM_SMART"] == "http://inference-smart:8080"

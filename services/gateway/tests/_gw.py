@@ -20,6 +20,7 @@ BASE_ENV = {
     "INFERENCE_URL": INFERENCE_URL,
     "EMIT_METRICS": "true",
     "METRICS_POLL_S": "3600",
+    "POOL_HEALTH_POLL_S": "3600",  # Phase 6 health poller: tests mark pools down themselves
     # No Redis in unit tests: in-memory counters. Redis behavior is tested with
     # fakeredis by passing a client to create_app (tests/test_redis_*.py).
     # Per-user limits are off unless a test turns them on (tests/test_ratelimit*.py).

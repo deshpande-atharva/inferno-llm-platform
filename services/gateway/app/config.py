@@ -34,6 +34,7 @@ SAFETY_MODES = ("off", "input", "input_output", "layered")
 SYSTEM_PROMPT_MODES = ("legacy", "no_secret")
 CLASSIFIER_MODES = ("off", "stub")
 RESERVED_TOKENS_MODES = ("model", "fallback")
+GPU_FALLBACKS = ("none", "cpu")
 
 # The professor's prompt: the secret sits in the context of every request
 # (Break Scenario D). no_secret: same assistant, no staff note at all.
@@ -83,6 +84,26 @@ class Settings:
     inference_slots: int = 4
     inference_count: int = 1
     admission_queue_buffer: int = 2
+
+    # Phase 6: the "smart" pool (request field model=smart). inference_url (above,
+    # env INFERENCE_URL_FAST or the old INFERENCE_URL) is the fast pool. Empty URL
+    # = no smart pool. On AWS both URLs are the internal ALB: the gateway sends
+    # X-Model-Pool and a listener rule picks the target group.
+    inference_url_smart: str = ""
+    inference_slots_smart: int = 2
+    inference_count_smart: int = 1
+    inference_ctx_smart: int = 8192
+    # smart pool missing, down, full, or failing before the first token:
+    # cpu = the fast pool answers (response says fallback: true) | none = 503 / 429
+    gpu_fallback: str = "cpu"
+    pool_health_poll_s: float = 5.0  # GET /health per pool; a failed poll marks the pool down
+    # Admission follows autoscaling (app/capacity.py): healthy targets in each pool's
+    # target group (set by CDK). Empty ARN = static inference_count (local).
+    target_group_arn_fast: str = ""
+    target_group_arn_smart: str = ""
+    admission_targets_refresh_s: float = 30.0
+    inference_min_count: int = 1  # lookup failed -> admit for this many tasks (under-admit is safe)
+    inference_min_count_smart: int = 1
     admission_retry_after_s: int = 20
 
     # Phase 3a: authentication
@@ -153,6 +174,12 @@ class Settings:
             raise ValueError("ADMIN_STATS_WINDOW_MIN must be 1..120 (counters are kept 2 h)")
         if self.auth_mode == "jwt" and not (self.jwt_jwks_url and self.jwt_issuer):
             raise ValueError("AUTH_MODE=jwt needs JWT_JWKS_URL and JWT_ISSUER")
+        if min(self.inference_slots, self.inference_slots_smart, self.inference_count_smart) < 1:
+            raise ValueError("INFERENCE_SLOTS, INFERENCE_SLOTS_SMART and INFERENCE_COUNT_SMART must be >= 1")
+        if self.inference_min_count < 0 or self.inference_min_count_smart < 0:
+            raise ValueError("INFERENCE_MIN_COUNT and INFERENCE_MIN_COUNT_SMART must be >= 0")
+        if self.admission_targets_refresh_s <= 0:
+            raise ValueError("ADMISSION_TARGETS_REFRESH_S must be > 0")
         if self.conversation_title_words < 0:
             raise ValueError("CONVERSATION_TITLE_WORDS must be >= 0")
         if self.conversation_turn_renew_s >= self.conversation_turn_ttl_s:
@@ -187,7 +214,19 @@ class Settings:
         # An explicit SYSTEM_PROMPT (class demos) wins over the mode.
         system_prompt = env.get("SYSTEM_PROMPT", default_prompt)
         return cls(
-            inference_url=env.get("INFERENCE_URL", cls.inference_url),
+            inference_url=env.get("INFERENCE_URL_FAST") or env.get("INFERENCE_URL", cls.inference_url),
+            inference_url_smart=env.get("INFERENCE_URL_SMART", "").strip(),
+            inference_slots_smart=int(env.get("INFERENCE_SLOTS_SMART", "2")),
+            inference_count_smart=int(env.get("INFERENCE_COUNT_SMART", "1")),
+            inference_ctx_smart=int(env.get("INFERENCE_CTX_SMART", "8192")),
+            gpu_fallback=_choice("GPU_FALLBACK", env.get("GPU_FALLBACK", "cpu"), GPU_FALLBACKS),
+            pool_health_poll_s=float(env.get("POOL_HEALTH_POLL_S", "5")),
+            target_group_arn_fast=env.get("TARGET_GROUP_ARN_FAST", "").strip(),
+            target_group_arn_smart=env.get("TARGET_GROUP_ARN_SMART", "").strip(),
+            admission_targets_refresh_s=float(env.get("ADMISSION_TARGETS_REFRESH_S", "30")),
+            inference_min_count=int(env.get("INFERENCE_MIN_COUNT", env.get("INFERENCE_COUNT", "1"))),
+            inference_min_count_smart=int(env.get("INFERENCE_MIN_COUNT_SMART",
+                                                  env.get("INFERENCE_COUNT_SMART", "1"))),
             inference_read_timeout_s=float(env.get("INFERENCE_READ_TIMEOUT_S", "60")),
             safety_mode=_choice("SAFETY_MODE", env.get("SAFETY_MODE", cls.safety_mode), SAFETY_MODES),
             enable_thinking=_bool(env.get("ENABLE_THINKING", "false")),

@@ -21,7 +21,7 @@ def alb(ts, status, name="public", uri="/v1/chat"):
 def test_parse_emf_line_with_compose_prefix():
     ev = lm.parse_line("gateway-1  | " + emf(1_000_000, TTFTms=250.0, OutputTokens=10))
     assert ev.kind == "emf" and ev.ts == 1000.0
-    assert ev.data == {"TTFTms": 250.0}  # OutputTokens is not shown on the dashboard
+    assert ev.data == {"TTFTms": 250.0, "Pool": "fast"}  # OutputTokens is not shown; no Pool = fast
 
 
 def test_parse_alb_and_gateway_lines():
@@ -111,3 +111,24 @@ def test_rate_limited_by_limit_type_and_in_flight():
     assert tot["in_flight_now"] == 4
     assert tot["counters"]["AdmissionLeasesExpired"] == 4
     assert "0/0/1/0/1" in lm.render(tot, tot, 60, "test", 1001.5)
+
+
+def test_pools_get_their_own_rows_and_gauges_do_not_mix():
+    lines = [
+        emf(1000_000, SlotsBusy=4, Pool="fast"),
+        emf(1000_100, SlotsBusy=1, Pool="smart"),
+        emf(1000_200, TTFTms=200.0, OutputTokensPerSecond=10.0, Pool="fast"),
+        emf(1000_300, TTFTms=900.0, OutputTokensPerSecond=4.0, Pool="smart"),
+        emf(1000_400, PoolFallbacks=1, Pool="smart", Reason="full"),
+    ]
+    tot = lm.summarize([lm.parse_line(line) for line in lines], None, None)
+    assert tot["slots_now"] == 4  # main row: the fast pool's server, not the last line seen
+    assert tot["pools"]["smart"]["slots_now"] == 1 and tot["pools"]["smart"]["ttft_p50"] == 900.0
+    assert tot["pools"]["fast"]["tps_avg"] == 10.0 and tot["fallbacks"] == 1
+    out = lm.render(tot, tot, 60, "test", 1000.5)
+    assert "[smart] requests / TTFT p50" in out and "Smart -> fast fallbacks" in out
+
+
+def test_single_pool_has_no_pool_rows():
+    tot = lm.summarize([lm.parse_line(emf(1000_000, TTFTms=100.0))], None, None)
+    assert "[fast]" not in lm.render(tot, tot, 60, "test", 1000.5)

@@ -35,6 +35,12 @@ Gateway responses besides the core's:
 | 400 | `input_too_long` | messages > `max_input_tokens` (default 1024 real tokens) |
 | 401 | `unauthorized` | `auth_mode=api_key` and the key is missing or unknown |
 | 429 | `overloaded` | in-flight requests at the limit (slots + `admission_queue_buffer`); honor `Retry-After` |
+| 503 | `pool_unavailable` | `model: "smart"` and that pool is not configured or down, with `gpu_fallback=none`; honor `Retry-After` |
+
+Optional request field (Phase 6): `"model": "fast" | "smart"`. Leave it out and
+the request goes to the fast pool and the response has exactly the core's keys.
+Send it and the response adds `model` (the pool that answered) and `fallback`
+(true when smart was asked for and fast answered, `gpu_fallback=cpu`).
 
 ## Chat UI (Phase 5)
 
@@ -60,4 +66,31 @@ admin (live slots/queue, admissions and 429s by limit, per-user usage; needs
 role admin). New gateway routes: `GET /v1/me`, `PATCH /v1/conversations/{id}`,
 `GET /v1/admin/stats` (admin only). On a Mac (native llama-server):
 `cd frontend && npm run dev` on :3000 proxies `/v1` to :8000 and `/idp` to :9000.
+
+## Model pools (Phase 6)
+
+Two llama-server pools behind one internal ALB; the gateway sends
+`X-Model-Pool: fast|smart` and the ALB (locally the `internal-alb` nginx)
+routes on it. Each pool has its own slots, context, admission counter and
+metrics (CloudWatch dimension `Pool`).
+
+| pool | AWS | local |
+|------|-----|-------|
+| fast | Qwen3.5-2B Q4_K_M, Fargate 4 vCPU | same model, Docker on CPU |
+| smart | Qwen3.5-9B Q4_K_M on one GPU (`-c gpu_enabled=true`, ECS Managed Instances; synth only until Phase 9) | Qwen3.5-4B Q4_K_M on the same CPU (`make up SMART=1`) |
+
+```
+make up SMART=1                            # stack + inference-smart (4B), UI "Smart" enabled
+scripts/measure_pools.sh                   # fast vs smart numbers -> results/local-pools/
+python3 scripts/compare_pools.py           # same prompts, both pools -> results/local-pools/side-by-side/
+cd cdk && cdk synth -c gpu_enabled=true    # GPU pool: gpu_instance_type, model_key_smart, gpu_capacity
+```
+
+`gpu_fallback=cpu` (default): when the smart pool is not configured, down or
+full, fast answers and the UI badge says "Fast (Smart unavailable)" or "Fast
+(Smart was busy)". Admission per pool = slots x HEALTHY targets in its target
+group (elbv2 DescribeTargetHealth every 30 s; the minimum task count if the
+lookup fails). Both pools autoscale on queued requests; the GPU pool scales to
+zero on a schedule (`gpu_schedule_down` / `gpu_schedule_up`). Break scenarios
+A and B deploy with `-c inference_autoscaling=false` so capacity stays fixed.
 

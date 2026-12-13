@@ -8,7 +8,7 @@ import { UserTable } from "@/components/admin/UserTable";
 import { PageShell } from "@/components/PageShell";
 import { GatewayError } from "@/lib/errors";
 import { RequireAuth, useInferno } from "@/lib/session";
-import type { AdminStats } from "@/lib/types";
+import type { AdminStats, PoolLive } from "@/lib/types";
 
 const POLL_MS = 2000;
 const HISTORY = 90; // polls kept for the sparklines (3 minutes)
@@ -72,6 +72,8 @@ function Admin() {
 
   const staleS = lastOk ? Math.round((Date.now() - lastOk) / 1000) : null;
   const series = (k: keyof Omit<Sample, "t">): Point[] => history.map((h) => ({ t: h.t, v: h[k] }));
+  // Phase 6: more than one model pool -> the tiles are the fast pool's, plus a per-pool table.
+  const multiPool = Object.keys(stats?.live.pools ?? {}).length > 1;
 
   const live = (
     <button
@@ -112,7 +114,7 @@ function Admin() {
       ) : (
         <>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Tile label="Slots busy" testid="tile-slots" value={stats.live.inference_up ? `${stats.live.slots_busy ?? 0}` : "down"} of={stats.live.inference_up ? stats.live.slots_total : undefined} danger={!stats.live.inference_up}>
+            <Tile label={multiPool ? "Slots busy (Fast)" : "Slots busy"} testid="tile-slots" value={stats.live.inference_up ? `${stats.live.slots_busy ?? 0}` : "down"} of={stats.live.inference_up ? stats.live.slots_total : undefined} danger={!stats.live.inference_up}>
               <SlotGrid busy={stats.live.slots_busy ?? 0} total={stats.live.slots_total} up={stats.live.inference_up} />
               <Sparkline points={series("busy")} ceiling={stats.live.slots_total} label="Slots busy" />
             </Tile>
@@ -137,6 +139,14 @@ function Admin() {
               </p>
             </Tile>
           </div>
+
+          {multiPool && stats.live.pools && (
+            <div className="mt-6">
+              <Card title="Model pools" sub="Each pool is its own llama-server; admission is per pool.">
+                <PoolTable pools={stats.live.pools} />
+              </Card>
+            </div>
+          )}
 
           <div className="mt-6 grid gap-4 lg:grid-cols-[1fr_300px]">
             <Card title="Requests per minute" sub="Admitted vs rejected with 429">
@@ -177,6 +187,46 @@ function Card({ title, sub, children }: { title: string; sub?: string; children:
       {sub && <p className="mb-4 text-sm text-muted">{sub}</p>}
       {children}
     </section>
+  );
+}
+
+const POOL_NAMES: Record<string, string> = { fast: "Fast", smart: "Smart" };
+
+/** Phase 6: one row per model pool (live gauges, health). */
+function PoolTable({ pools }: { pools: Record<string, PoolLive> }) {
+  return (
+    <table className="num w-full text-sm" data-testid="pool-table">
+      <thead>
+        <tr className="text-left text-xs text-muted">
+          <th className="py-1 font-normal">Pool</th>
+          <th className="py-1 font-normal">Slots busy</th>
+          <th className="py-1 text-right font-normal">Queued</th>
+          <th className="py-1 text-right font-normal">In flight</th>
+          <th className="py-1 text-right font-normal">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {Object.entries(pools).map(([name, p]) => {
+          const up = p.inference_up && p.healthy;
+          return (
+            <tr key={name} className="border-t border-line" data-testid={`pool-row-${name}`}>
+              <td className="py-2">{POOL_NAMES[name] ?? name}</td>
+              <td className="py-2">
+                <span className="mr-3">{up ? `${p.slots_busy ?? 0} / ${p.slots_total}` : "-"}</span>
+                <span className="inline-block align-middle">
+                  <SlotGrid busy={p.slots_busy ?? 0} total={p.slots_total} up={up} />
+                </span>
+              </td>
+              <td className="py-2 text-right">{p.requests_queued ?? 0}</td>
+              <td className="py-2 text-right">
+                {p.in_flight ?? "?"} / {p.admission_limit}
+              </td>
+              <td className={`py-2 text-right ${up ? "text-ok" : "text-danger"}`}>{up ? "up" : "down"}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 

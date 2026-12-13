@@ -87,6 +87,10 @@ jobs:
         working-directory: cdk
         run: cdk synth --no-notices -c model_bucket=ci-placeholder > /dev/null && echo "synth OK"
 
+      - name: cdk synth (gpu_enabled=true, the smart pool; never deployed here)
+        working-directory: cdk
+        run: cdk synth --no-notices -c model_bucket=ci-placeholder -c gpu_enabled=true > /dev/null && echo "synth OK"
+
   web-check:
     name: chat UI (build, typecheck, vitest, build checks)
     runs-on: ubuntu-latest

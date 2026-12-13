@@ -134,3 +134,9 @@ test("fetch failure -> network error", async () => {
   }) as typeof fetch);
   expect((await client.me().catch((e) => e)).kind).toBe("network");
 });
+
+test("streamMessage sends the model pool when one is chosen", async () => {
+  const a = api([new Response(body([sse({ type: "delta", text: "hi" }, DONE)]))]);
+  await streamMessage(a.client, "C", { content: "q", maxTokens: 64, model: "smart", signal: new AbortController().signal });
+  expect(JSON.parse(String(a.sent[0]!.init.body))).toEqual({ content: "q", max_tokens: 64, stream: true, model: "smart" });
+});
