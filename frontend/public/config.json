@@ -7,5 +7,5 @@
   "clientId": "inferno-web",
   "scope": "openid email profile",
   "apiBase": "",
-  "providerName": "Inferno ID (local dev issuer)"
+  "providerName": "Inferno ID"
 }

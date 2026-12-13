@@ -1,61 +1,85 @@
 @import "tailwindcss";
 
 /* ------------------------------------------------------------------------
-   Inferno "Kiln" design tokens.
-   Warm paper and charcoal; ONE accent (ember) used for focus, the streaming
-   caret, meters and the primary action, nothing else. Amber only where it
-   means heat (a meter running low). Numbers are always mono + tabular.
+   Inferno design tokens.
+   Warm off-white / charcoal neutrals and ONE accent, used only for the
+   primary action, the focus ring, the active item and the streaming caret.
+   Status colors (danger, ok) appear only with an icon or a label.
+   Contrast (WCAG 2.1 AA) checked for every text/background pair below in
+   both themes: body and muted text >= 4.5:1, field borders and the focus
+   ring >= 3:1, white on the light accent 5.6:1.
+   Type scale 12/13/14/16/20/28, weights 400/500, radii 6 (controls) and
+   10 (surfaces), spacing on the 4 px grid, one elevation level.
    Dark mode: class "dark" on <html> (system preference or the user's choice).
    ------------------------------------------------------------------------ */
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --paper: #f5f0e8;
-  --paper-2: #ede6da;
-  --card: #fbf8f3;
-  --ink: #1b1512;
-  --ink-2: #4a3f38;
-  --muted: #7a6d63;
-  --line: #e2d8ca;
-  --line-strong: #cbbdab;
-  --ember: #e4572e;
-  --ember-ink: #b23a17;
-  --ember-soft: #f6dccf;
-  --amber: #c27c0e;
-  --ash: #b4a89d;
-  --ok: #3f7d58;
-  --danger: #b3261e;
-  --code-bg: #efe8dc;
-  /* Chart series (validated: dataviz validate_palette.js, light on #fbf8f3). */
-  --series-admitted: #4a78b0;
-  --series-rejected: #e4572e;
-  --shadow: 0 1px 0 rgb(27 21 18 / 0.04), 0 8px 24px -12px rgb(27 21 18 / 0.18);
+  --paper: #f7f5f1;
+  --paper-2: #efebe5;
+  --card: #fdfcfa;
+  --ink: #1c1917;
+  --ink-2: #44403c;
+  --muted: #6b645c;
+  --line: #e7e2db;
+  --field: #8c847b;
+  --accent: #b4421e;
+  --accent-fg: #ffffff;
+  --accent-soft: #f3e3db;
+  --ok: #2f6b47;
+  --danger: #b42318;
+  --code-bg: #f1ede7;
+  --series-admitted: #44403c;
+  --series-rejected: #b42318;
+  --shadow: 0 1px 2px rgb(28 25 23 / 0.06), 0 4px 12px -6px rgb(28 25 23 / 0.10);
   color-scheme: light;
 }
 
 .dark {
-  --paper: #13100e;
-  --paper-2: #0e0b0a;
-  --card: #1b1714;
-  --ink: #f1eae1;
-  --ink-2: #cfc4b8;
-  --muted: #998b7f;
-  --line: #2b2420;
-  --line-strong: #3d342e;
-  --ember: #f06a3f;
-  --ember-ink: #ff8a5c;
-  --ember-soft: #3a1f15;
-  --amber: #f2a33a;
-  --ash: #5c524b;
-  --ok: #6fbf8c;
-  --danger: #ff6b5e;
-  --code-bg: #0f0c0b;
-  /* Chart series (validated, dark on #1b1714). */
-  --series-admitted: #6a9fe0;
-  --series-rejected: #f06a3f;
-  --shadow: 0 1px 0 rgb(0 0 0 / 0.3), 0 12px 32px -16px rgb(0 0 0 / 0.7);
+  --paper: #151312;
+  --paper-2: #110f0e;
+  --card: #1c1a18;
+  --ink: #ece8e3;
+  --ink-2: #c9c3bc;
+  --muted: #9a928a;
+  --line: #2a2725;
+  --field: #756e67;
+  --accent: #ef7a4f;
+  --accent-fg: #151312;
+  --accent-soft: #3a2219;
+  --ok: #5fb383;
+  --danger: #f97066;
+  --code-bg: #1f1c1a;
+  --series-admitted: #d6d3d1;
+  --series-rejected: #f97066;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px -6px rgb(0 0 0 / 0.5);
   color-scheme: dark;
+}
+
+@theme {
+  /* Type scale: 12 / 13 / 14 / 16 / 20 / 28 (px). */
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 28px;
+  --text-2xl--line-height: 36px;
+  /* Two radii. */
+  --radius-sm: 6px;
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-xl: 10px;
+  --radius-2xl: 10px;
+  /* Motion: short, ease-out. */
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 @theme inline {
@@ -66,12 +90,10 @@
   --color-ink-2: var(--ink-2);
   --color-muted: var(--muted);
   --color-line: var(--line);
-  --color-line-strong: var(--line-strong);
-  --color-ember: var(--ember);
-  --color-ember-ink: var(--ember-ink);
-  --color-ember-soft: var(--ember-soft);
-  --color-amber: var(--amber);
-  --color-ash: var(--ash);
+  --color-field: var(--field);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
   --color-ok: var(--ok);
   --color-danger: var(--danger);
   --color-code: var(--code-bg);
@@ -81,109 +103,119 @@
   --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
   --shadow-card: var(--shadow);
-  --animate-ember: ember 1.4s ease-in-out infinite;
-  --animate-rise: rise 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-fade: fade 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-@keyframes ember {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgb(228 87 46 / 0.0), 0 0 12px 2px rgb(228 87 46 / 0.55); }
-  50% { opacity: 0.55; box-shadow: 0 0 0 0 rgb(228 87 46 / 0.0), 0 0 4px 0 rgb(228 87 46 / 0.25); }
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
-@keyframes rise {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+@keyframes blink {
+  0%, 50% { opacity: 1; }
+  50.01%, 100% { opacity: 0; }
 }
 
-html, body {
-  height: 100%;
-  background: var(--paper);
-  color: var(--ink);
-}
+@layer base {
+  html, body {
+    height: 100%;
+    background: var(--paper);
+    color: var(--ink);
+  }
 
-body {
-  font-family: var(--font-sans);
-  font-feature-settings: "ss01", "cv11";
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
+  body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
 
-::selection { background: var(--ember-soft); color: var(--ink); }
+  ::selection { background: var(--accent-soft); color: var(--ink); }
 
-:focus-visible {
-  outline: 2px solid var(--ember);
-  outline-offset: 2px;
-  border-radius: 6px;
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
-/* Display headings: Fraunces with soft optical sizing. */
+/* Serif: the wordmark and the empty-state line only. */
 .display {
   font-family: var(--font-display);
-  font-variation-settings: "SOFT" 100, "WONK" 0;
-  letter-spacing: -0.015em;
+  font-variation-settings: "SOFT" 50, "WONK" 0;
+  letter-spacing: -0.01em;
+  font-weight: 500;
 }
 
-/* Scrollbars that do not shout. */
-.quiet-scroll { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+/* The chat column: messages, composer and empty state share these edges.
+   Content width 608 px on desktop = about 70ch of 16 px text. */
+.column { width: 100%; max-width: 672px; margin-inline: auto; padding-inline: 16px; }
+@media (min-width: 640px) { .column { padding-inline: 32px; } }
 
-/* ----------------------------------------------------------------- prose */
-.prose-inferno { line-height: 1.7; font-size: 0.975rem; overflow-wrap: anywhere; }
-.prose-inferno > * + * { margin-top: 0.85em; }
+.quiet-scroll { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+
+/* ----------------------------------------------------------------- prose
+   Answers: 16 px, line-height 1.6, measure capped at 70ch by the message. */
+.prose-inferno { font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
+.prose-inferno > * + * { margin-top: 12px; }
 .prose-inferno h1, .prose-inferno h2, .prose-inferno h3 {
-  font-family: var(--font-display); font-weight: 560; line-height: 1.25; margin-top: 1.3em;
+  font-weight: 500; line-height: 1.4; margin-top: 24px;
 }
-.prose-inferno h1 { font-size: 1.45rem; }
-.prose-inferno h2 { font-size: 1.25rem; }
-.prose-inferno h3 { font-size: 1.08rem; }
-.prose-inferno a { color: var(--ember-ink); text-decoration: underline; text-underline-offset: 3px; }
-.prose-inferno ul { list-style: disc; padding-left: 1.3em; }
-.prose-inferno ol { list-style: decimal; padding-left: 1.4em; }
-.prose-inferno li + li { margin-top: 0.3em; }
+.prose-inferno h1 { font-size: 20px; }
+.prose-inferno h2 { font-size: 16px; }
+.prose-inferno h3 { font-size: 16px; color: var(--ink-2); }
+.prose-inferno strong { font-weight: 500; }
+.prose-inferno a { color: inherit; text-decoration: underline; text-decoration-color: var(--field); text-underline-offset: 3px; }
+.prose-inferno a:hover { text-decoration-color: currentColor; }
+.prose-inferno ul { list-style: disc; padding-left: 20px; }
+.prose-inferno ol { list-style: decimal; padding-left: 24px; }
+.prose-inferno li + li { margin-top: 4px; }
 .prose-inferno li::marker { color: var(--muted); }
-.prose-inferno blockquote { border-left: 2px solid var(--line-strong); padding-left: 1em; color: var(--ink-2); }
+.prose-inferno blockquote { border-left: 1px solid var(--field); padding-left: 16px; color: var(--ink-2); }
 .prose-inferno :not(pre) > code {
-  font-family: var(--font-mono); font-size: 0.86em; background: var(--code-bg);
-  border: 1px solid var(--line); border-radius: 5px; padding: 0.1em 0.35em;
+  font-family: var(--font-mono); font-size: 0.875em; background: var(--code-bg);
+  border-radius: 4px; padding: 1px 4px;
 }
-.prose-inferno table { width: 100%; border-collapse: collapse; font-size: 0.92em; }
-.prose-inferno th, .prose-inferno td { border-bottom: 1px solid var(--line); padding: 0.45em 0.6em; text-align: left; }
-.prose-inferno th { font-weight: 600; color: var(--ink-2); }
+.prose-inferno table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.prose-inferno th, .prose-inferno td { border-bottom: 1px solid var(--line); padding: 8px 12px 8px 0; text-align: left; }
+.prose-inferno th { font-weight: 500; color: var(--ink-2); }
 .prose-inferno hr { border: 0; border-top: 1px solid var(--line); }
 
-/* ------------------------------------------------- code highlighting (hljs) */
+/* ------------------------------------------------- code highlighting (hljs)
+   Muted, low-saturation syntax colors; contrast >= 4.5:1 on --code-bg. */
 .hljs { color: var(--ink); background: transparent; }
-.hljs-comment, .hljs-quote { color: var(--muted); font-style: italic; }
-.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type { color: #9b3d8a; }
-.hljs-string, .hljs-attr, .hljs-symbol, .hljs-bullet, .hljs-addition { color: #3f7d58; }
-.hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable { color: #b8540f; }
-.hljs-title, .hljs-section, .hljs-function .hljs-title { color: #2f5f9e; }
+.hljs-comment, .hljs-quote { color: var(--muted); }
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type { color: #7a3e6e; }
+.hljs-string, .hljs-attr, .hljs-symbol, .hljs-bullet, .hljs-addition { color: #3d6544; }
+.hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable { color: #8a4a12; }
+.hljs-title, .hljs-section, .hljs-function .hljs-title { color: #2f5682; }
 .hljs-meta, .hljs-deletion { color: var(--danger); }
-.dark .hljs-keyword, .dark .hljs-selector-tag, .dark .hljs-built_in, .dark .hljs-type { color: #d79be8; }
-.dark .hljs-string, .dark .hljs-attr, .dark .hljs-symbol, .dark .hljs-bullet, .dark .hljs-addition { color: #9fd39a; }
-.dark .hljs-number, .dark .hljs-literal, .dark .hljs-variable, .dark .hljs-template-variable { color: #f2a65a; }
-.dark .hljs-title, .dark .hljs-section, .dark .hljs-function .hljs-title { color: #8db8f2; }
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-}
+.dark .hljs-keyword, .dark .hljs-selector-tag, .dark .hljs-built_in, .dark .hljs-type { color: #d2a8d8; }
+.dark .hljs-string, .dark .hljs-attr, .dark .hljs-symbol, .dark .hljs-bullet, .dark .hljs-addition { color: #a8c9a0; }
+.dark .hljs-number, .dark .hljs-literal, .dark .hljs-variable, .dark .hljs-template-variable { color: #e0b080; }
+.dark .hljs-title, .dark .hljs-section, .dark .hljs-function .hljs-title { color: #9dbbe0; }
 
 /* ------------------------------------------------------- streaming caret
-   An ember block after the last text while tokens arrive. Pure CSS: it
-   follows the last paragraph / list item wherever Markdown puts it. */
+   A thin accent bar after the last text while tokens arrive, blinking at
+   1 Hz (steady with reduced motion). Inline, so it never takes a line of
+   its own and the message grows only by the text itself. */
 .is-streaming > :last-child::after,
 .is-streaming > :is(ul, ol):last-child > li:last-child::after,
 .caret-alone::after {
   content: "";
   display: inline-block;
-  width: 0.5em;
-  height: 1.05em;
-  margin-left: 0.15em;
-  vertical-align: -0.17em;
-  border-radius: 2px;
-  background: var(--ember);
-  animation: ember 1.1s ease-in-out infinite;
+  width: 2px;
+  height: 1.1em;
+  margin-left: 2px;
+  vertical-align: -0.2em;
+  background: var(--accent);
+  animation: blink 1s step-end infinite;
 }
 .is-streaming > :is(ul, ol):last-child::after { display: none; }
 .is-streaming > div:last-child::after { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

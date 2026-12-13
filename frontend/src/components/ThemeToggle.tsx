@@ -26,7 +26,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
         setTheme(next);
         setChoice(next);
       }}
-      className={`grid h-8 w-8 place-items-center rounded-lg text-muted transition hover:bg-paper-2 hover:text-ink ${className}`}
+      className={`grid h-8 w-8 place-items-center rounded-md text-muted transition-colors hover:bg-paper-2 hover:text-ink ${className}`}
       aria-label={`Theme: ${choice}. Change theme`}
       title={`Theme: ${choice}`}
     >

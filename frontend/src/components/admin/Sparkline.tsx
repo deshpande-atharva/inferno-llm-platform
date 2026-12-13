@@ -37,19 +37,18 @@ export function Sparkline({ points, ceiling, label, unit = "" }: { points: Point
         onMouseLeave={() => setHover(null)}
       >
         {ceiling !== undefined && (
-          <line x1="0" x2={W} y1={y(ceiling)} y2={y(ceiling)} stroke="var(--line-strong)" strokeDasharray="3 3" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          <line x1="0" x2={W} y1={y(ceiling)} y2={y(ceiling)} stroke="var(--field)" strokeDasharray="2 3" strokeWidth="1" vectorEffect="non-scaling-stroke" />
         )}
-        <path d={area} fill="var(--ember)" opacity="0.08" />
-        <path d={d} fill="none" stroke="var(--ember)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+                <path d={d} fill="none" stroke="var(--ink-2)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
         {hover !== null && (
           <>
             <line x1={x(hover)} x2={x(hover)} y1="0" y2={H} stroke="var(--ink-2)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-            <circle cx={x(hover)} cy={y(vals[hover]!)} r="3.5" fill="var(--ember)" stroke="var(--card)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+            <circle cx={x(hover)} cy={y(vals[hover]!)} r="3.5" fill="var(--ink)" stroke="var(--card)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
           </>
         )}
       </svg>
       {h && (
-        <div className="num pointer-events-none absolute -top-8 rounded-md border border-line bg-card px-2 py-0.5 text-[11px] whitespace-nowrap shadow-card"
+        <div className="num pointer-events-none absolute -top-8 rounded-md border border-line bg-card px-2 py-0.5 text-xs whitespace-nowrap shadow-card"
           style={{ left: `${(hover! / (n - 1)) * 100}%`, transform: "translateX(-50%)" }}>
           {h.v ?? "n/a"}{unit} <span className="text-muted">{Math.round((Date.now() - h.t) / 1000)}s ago</span>
         </div>

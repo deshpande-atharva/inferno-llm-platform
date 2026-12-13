@@ -60,26 +60,37 @@ export const Sidebar = forwardRef<SidebarHandle, Props>(function Sidebar(props, 
     return out;
   }, [conversations, filter]);
 
+  // Rename/delete are optimistic; a refusal comes back here as one line.
+  const [note, setNote] = useState<string | null>(null);
+  const report = async (p: Promise<GatewayError | null>, message: string) => {
+    const err = await p;
+    if (err) {
+      setNote(message);
+      setTimeout(() => setNote(null), 5000);
+    }
+    return null;
+  };
+
   return (
     <nav className="flex h-full flex-col" aria-label="Conversations">
-      <div className="flex items-center justify-between px-4 pt-4 pb-3">
+      <div className="flex h-14 items-center justify-between px-4">
         <Link href="/chat/" onClick={(e) => (e.preventDefault(), props.onNew())} aria-label="Inferno, new chat">
           <Wordmark size="sm" />
         </Link>
         <button
           type="button"
           onClick={props.onNew}
-          className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 transition hover:bg-paper hover:text-ink"
+          className="grid h-8 w-8 place-items-center rounded-md text-ink-2 transition-colors hover:bg-paper hover:text-ink"
           aria-label="New chat (Ctrl+Shift+O)"
           title="New chat (Ctrl+Shift+O)"
           data-testid="new-chat"
         >
-          <MessageSquarePlus className="h-[18px] w-[18px]" aria-hidden />
+          <MessageSquarePlus className="h-4 w-4" aria-hidden />
         </button>
       </div>
 
       <div className="px-3 pb-2">
-        <label className="flex items-center gap-2 rounded-lg border border-line bg-paper px-2.5 py-1.5 text-sm focus-within:border-line-strong">
+        <label className="flex h-8 items-center gap-2 rounded-md border border-line bg-paper px-2 text-base focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
           <Search className="h-3.5 w-3.5 text-muted" aria-hidden />
           <input
             ref={filterRef}
@@ -87,40 +98,45 @@ export const Sidebar = forwardRef<SidebarHandle, Props>(function Sidebar(props, 
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && (setFilter(""), e.currentTarget.blur())}
             placeholder="Filter"
-            className="w-full bg-transparent outline-none placeholder:text-muted"
+            className="w-full bg-transparent outline-none focus-visible:outline-none placeholder:text-muted"
             aria-label="Filter conversations (Ctrl+K)"
           />
-          <kbd className="num hidden rounded border border-line px-1 text-[10px] text-muted sm:inline">Ctrl K</kbd>
+          <kbd className="num hidden rounded-sm border border-line px-1 text-xs whitespace-nowrap text-muted sm:inline">Ctrl K</kbd>
         </label>
       </div>
 
       <div className="quiet-scroll flex-1 overflow-y-auto px-2 pb-4">
+        {note && (
+          <p role="alert" className="mx-2 mt-4 rounded-md border border-line p-3 text-sm text-ink-2">
+            {note}
+          </p>
+        )}
         {listState === "loading" && (
-          <ul className="space-y-1.5 px-2 pt-3" aria-label="Loading conversations">
+          <ul className="space-y-2 px-2 pt-4" aria-label="Loading conversations">
             {[70, 55, 80, 45].map((w) => (
-              <li key={w} className="h-6 animate-pulse rounded-md bg-line/60" style={{ width: `${w}%` }} />
+              <li key={w} className="h-6 rounded-md bg-line/60" style={{ width: `${w}%` }} />
             ))}
           </ul>
         )}
         {typeof listState === "object" && (
-          <div className="mx-2 mt-3 rounded-lg border border-line bg-paper p-3 text-xs text-ink-2">
+          <div className="mx-2 mt-4 rounded-md border border-line p-3 text-sm text-ink-2">
             Couldn&rsquo;t load your conversations.{" "}
-            <button onClick={props.onRetryList} className="font-semibold text-ember-ink underline">
+            <button onClick={props.onRetryList} className="underline underline-offset-2">
               Retry
             </button>
           </div>
         )}
         {listState === "ready" && conversations.length === 0 && (
-          <p className="px-3 pt-4 text-xs leading-relaxed text-muted">
-            No conversations yet. They appear here as soon as you send a first message, and are kept for 30 days.
+          <p className="px-2 pt-4 text-sm text-muted">
+            No conversations yet.
           </p>
         )}
         {listState === "ready" && conversations.length > 0 && groups.length === 0 && (
-          <p className="px-3 pt-4 text-xs text-muted">Nothing matches &ldquo;{filter}&rdquo;.</p>
+          <p className="px-2 pt-4 text-sm text-muted">Nothing matches &ldquo;{filter}&rdquo;.</p>
         )}
         {groups.map(([label, items]) => (
-          <section key={label} className="mt-3">
-            <h3 className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">{label}</h3>
+          <section key={label} className="mt-4">
+            <h3 className="px-2 pb-1 text-xs text-muted">{label}</h3>
             <ul>
               {items.map((c) => (
                 <Item
@@ -128,8 +144,8 @@ export const Sidebar = forwardRef<SidebarHandle, Props>(function Sidebar(props, 
                   c={c}
                   active={c.id === currentId}
                   onSelect={() => props.onSelect(c.id)}
-                  onRename={(t) => props.onRename(c.id, t)}
-                  onDelete={() => props.onDelete(c.id)}
+                  onRename={(t) => report(props.onRename(c.id, t), `Couldn't rename "${c.title || "Untitled"}". Try again.`)}
+                  onDelete={() => report(props.onDelete(c.id), `Couldn't delete "${c.title || "Untitled"}". Try again.`)}
                 />
               ))}
             </ul>
@@ -138,26 +154,26 @@ export const Sidebar = forwardRef<SidebarHandle, Props>(function Sidebar(props, 
       </div>
 
       <div className="border-t border-line p-3">
-        <div className="flex items-center gap-2.5 px-1">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ink text-xs font-semibold text-paper">
+        <div className="flex items-center gap-2 px-1">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ink text-xs font-medium text-paper">
             {displayName.slice(0, 1).toUpperCase()}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium" data-testid="user-name">
+            <p className="truncate text-base font-medium" data-testid="user-name">
               {displayName}
             </p>
-            <p className="num truncate text-[11px] text-muted">
+            <p className="truncate text-xs text-muted">
               {me.tier} tier{me.role === "admin" ? " / admin" : ""}
             </p>
           </div>
           <ThemeToggle />
         </div>
-        <div className="mt-2 grid grid-cols-3 gap-1 text-xs">
+        <div className="mt-2 grid grid-cols-3 gap-1 text-sm">
           <FooterLink href="/settings/" icon={Settings2} label="Settings" />
           {me.role === "admin" ? <FooterLink href="/admin/" icon={Gauge} label="Admin" /> : <span />}
           <button
             onClick={props.onSignOut}
-            className="flex items-center justify-center gap-1.5 rounded-md py-1.5 text-muted transition hover:bg-paper hover:text-ink"
+            className="flex h-8 items-center justify-center gap-1 rounded-md text-muted transition-colors hover:bg-paper hover:text-ink"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden /> Sign out
           </button>
@@ -171,7 +187,7 @@ function FooterLink({ href, icon: Icon, label }: { href: string; icon: typeof Ga
   return (
     <Link
       href={href}
-      className="flex items-center justify-center gap-1.5 rounded-md py-1.5 text-muted transition hover:bg-paper hover:text-ink"
+      className="flex h-8 items-center justify-center gap-1 rounded-md text-muted transition-colors hover:bg-paper hover:text-ink"
     >
       <Icon className="h-3.5 w-3.5" aria-hidden /> {label}
     </Link>
@@ -193,28 +209,23 @@ function Item({
 }) {
   const [mode, setMode] = useState<"view" | "rename" | "confirm">("view");
   const [title, setTitle] = useState(c.title);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const editing = useRef(false); // submit and blur both end a rename: save once
 
-  const saveTitle = async () => {
+  const saveTitle = () => {
+    if (!editing.current) return;
+    editing.current = false;
     const t = title.trim();
-    if (!t || t === c.title) return setMode("view");
-    setBusy(true);
-    const err = await onRename(t);
-    setBusy(false);
-    if (err) setProblem("Rename failed. Try again.");
-    else setMode("view");
+    setMode("view");
+    if (t && t !== c.title) void onRename(t);
   };
 
-  const confirmDelete = async () => {
-    setBusy(true);
-    const err = await onDelete();
-    setBusy(false);
-    if (err) setProblem("Delete failed. Try again.");
+  const confirmDelete = () => {
+    setMode("view");
+    void onDelete();
   };
 
-  const base = `group/item relative flex items-center rounded-lg text-sm transition ${
-    active ? "bg-card text-ink shadow-card" : "text-ink-2 hover:bg-paper"
+  const base = `group/item relative flex items-center rounded-md text-base transition-colors ${
+    active ? "bg-card text-ink shadow-[inset_2px_0_0_var(--accent)]" : "text-ink-2 hover:bg-paper"
   }`;
 
   if (mode === "rename") {
@@ -232,38 +243,34 @@ function Item({
             value={title}
             maxLength={80}
             onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && (setTitle(c.title), setMode("view"))}
+            onKeyDown={(e) => e.key === "Escape" && ((editing.current = false), setTitle(c.title), setMode("view"))}
             onBlur={() => void saveTitle()}
-            className="min-w-0 flex-1 rounded-md border border-ember bg-paper px-2 py-1 outline-none"
+            className="h-7 min-w-0 flex-1 rounded-md border border-field bg-paper px-2"
             aria-label="Conversation title"
-            disabled={busy}
           />
           <button type="submit" className="grid h-7 w-7 place-items-center rounded-md hover:bg-paper-2" aria-label="Save title">
             <Check className="h-3.5 w-3.5" aria-hidden />
           </button>
         </form>
-        {problem && <span className="sr-only" role="alert">{problem}</span>}
       </li>
     );
   }
 
   if (mode === "confirm") {
     return (
-      <li className={`${base} flex-col items-stretch gap-1.5 bg-card p-2.5`}>
-        <p className="text-xs text-ink-2">
-          Delete <span className="font-semibold text-ink">{c.title || "Untitled"}</span>? This cannot be undone.
+      <li className={`${base} flex-col items-stretch gap-2 bg-card p-3`}>
+        <p className="text-sm text-ink-2">
+          Delete <span className="font-medium text-ink">{c.title || "Untitled"}</span>? This can&rsquo;t be undone.
         </p>
-        {problem && <p className="text-xs text-danger" role="alert">{problem}</p>}
-        <div className="flex gap-1.5">
+        <div className="flex gap-2">
           <button
             onClick={() => void confirmDelete()}
-            disabled={busy}
-            className="flex-1 rounded-md bg-danger py-1 text-xs font-semibold text-white disabled:opacity-60"
+            className="h-7 flex-1 rounded-md bg-danger text-sm font-medium text-accent-fg disabled:opacity-60"
             autoFocus
           >
             Delete
           </button>
-          <button onClick={() => (setMode("view"), setProblem(null))} className="flex-1 rounded-md border border-line py-1 text-xs">
+          <button onClick={() => setMode("view")} className="h-7 flex-1 rounded-md border border-field text-sm">
             Keep
           </button>
         </div>
@@ -275,22 +282,22 @@ function Item({
     <li className={base}>
       <button
         onClick={onSelect}
-        className="min-w-0 flex-1 truncate px-3 py-2 text-left"
+        className="h-8 min-w-0 flex-1 truncate px-2 text-left"
         aria-current={active ? "page" : undefined}
         title={c.title || "Untitled"}
       >
-        {c.title || <span className="text-muted italic">Untitled</span>}
+        {c.title || <span className="text-muted">Untitled</span>}
       </button>
       <span className="absolute right-1 hidden items-center gap-0.5 rounded-md bg-inherit group-focus-within/item:flex group-hover/item:flex">
         <button
-          onClick={() => (setTitle(c.title), setProblem(null), setMode("rename"))}
+          onClick={() => ((editing.current = true), setTitle(c.title), setMode("rename"))}
           className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-paper-2 hover:text-ink"
           aria-label={`Rename ${c.title || "Untitled"}`}
         >
           <Pencil className="h-3.5 w-3.5" aria-hidden />
         </button>
         <button
-          onClick={() => (setProblem(null), setMode("confirm"))}
+          onClick={() => setMode("confirm")}
           className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-paper-2 hover:text-danger"
           aria-label={`Delete ${c.title || "Untitled"}`}
         >

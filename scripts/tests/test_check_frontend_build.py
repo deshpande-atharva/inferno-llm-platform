@@ -38,3 +38,27 @@ def test_brand_and_fonts_and_config(tmp_path):
 def test_missing_build(tmp_path):
     (tmp_path / "src").mkdir()
     assert any("missing" in p for p in cfb.check(tmp_path))
+
+
+def test_js_budget_counts_module_scripts_only(tmp_path):
+    import os
+
+    root = tmp_path
+    (root / "src").mkdir()
+    out = root / "out"
+    (out / "chat").mkdir(parents=True)
+    (out / "_next").mkdir()
+    (out / "fonts.woff2").write_bytes(b"x")
+    (out / "config.json").write_text(json.dumps({k: "" for k in cfb.CONFIG_KEYS}))
+    big = os.urandom(150 * 1024)  # incompressible
+    (out / "_next" / "app.js").write_bytes(big)
+    (out / "_next" / "legacy.js").write_bytes(big)
+    (out / "chat" / "index.html").write_text(
+        '<script src="/_next/app.js" async=""></script><script src="/_next/legacy.js" noModule=""></script>'
+    )
+    assert 145 < cfb.page_js_gz_kb(out, "chat") < 160
+    assert cfb.check(root) == []
+    (out / "_next" / "app2.js").write_bytes(os.urandom(80 * 1024))
+    page = '<script src="/_next/app.js"></script><script src="/_next/app2.js"></script>'
+    (out / "chat" / "index.html").write_text(page)
+    assert any("budget 200 KB" in p for p in cfb.check(root))

@@ -2,13 +2,12 @@
 
 /**
  * The designed state for every gateway error (lib/errors.ts ErrorKind).
- * One card shape: a colored left rule (ember = wait, danger = change
- * something, ink = connection), a plain-language title, one line of what
- * happened and what to do, the technical code in mono, one primary action,
- * and a countdown ring when the gateway said how long to wait (Retry-After).
+ * One neutral card: what happened (title), what to do (one sentence), ONE
+ * action, and the seconds left when the gateway said how long to wait
+ * (Retry-After). The technical code stays small and last, for support.
  */
 
-import { Clock, Hourglass, Pencil, RefreshCw, ShieldAlert, SlidersHorizontal, WifiOff, X } from "lucide-react";
+import { Clock, Hourglass, Pencil, ShieldAlert, SlidersHorizontal, WifiOff, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { GatewayError } from "@/lib/errors";
@@ -46,7 +45,7 @@ export function copyFor(e: GatewayError): NoticeCopy {
       return {
         tone: "wait",
         title: "Inferno is at capacity",
-        body: "Every model slot is busy right now, so your message was not queued. It will go through once a slot frees up.",
+        body: "Every model slot is busy, so your message wasn't queued. Resend when the timer ends.",
       };
     case "rate_limited": {
       const w = LIMIT_WORDS[e.limit ?? ""] ?? { name: "usage limit", unit: "usage" };
@@ -55,15 +54,15 @@ export function copyFor(e: GatewayError): NoticeCopy {
         title: e.midStream ? "Your output limit ran out mid-answer" : `You've reached your ${w.name} limit`,
         body:
           e.limit === "concurrency"
-            ? `The ${e.tier ?? "current"} tier allows a limited number of answers at once. Wait for one to finish, or stop it.`
-            : `The ${e.tier ?? "current"} tier refills ${w.unit} continuously; this resets on its own.`,
+            ? `The ${e.tier ?? "current"} tier allows a few answers at once. Wait for one to finish.`
+            : `The ${e.tier ?? "current"} tier refills ${w.unit} continuously. Resend when the timer ends.`,
       };
     }
     case "busy":
       return {
         tone: "wait",
         title: "This conversation is still answering",
-        body: "Another tab or device is in the middle of a reply here. One answer at a time keeps the history in order.",
+        body: "Another tab is still answering here. Resend when it's done.",
       };
     case "unavailable":
       return {
@@ -71,7 +70,7 @@ export function copyFor(e: GatewayError): NoticeCopy {
         title: "A service Inferno depends on is unavailable",
         body:
           e.code === "store_unavailable"
-            ? "The conversation store didn't answer. Nothing was lost; try again shortly."
+            ? "The conversation store didn't answer. Nothing was lost. Try again shortly."
             : e.code === "auth_unavailable"
               ? "Sign-in checks are temporarily unavailable. Try again shortly."
               : "Usage limits can't be checked right now, so requests are paused briefly.",
@@ -117,7 +116,7 @@ export function copyFor(e: GatewayError): NoticeCopy {
       return {
         tone: "connection",
         title: "Can't reach Inferno",
-        body: "The connection dropped or you're offline. What already arrived is kept.",
+        body: "The connection dropped. What already arrived is kept.",
       };
     case "upstream":
       return {
@@ -125,8 +124,8 @@ export function copyFor(e: GatewayError): NoticeCopy {
         title: e.status === 504 ? "The answer took too long" : "The model didn't respond",
         body:
           e.status === 504
-            ? "A proxy closed the connection while the model was still working. Long answers stream fine; try again."
-            : "Inference had a problem with this request. Trying again usually works.",
+            ? "The connection closed before the first token. Try again."
+            : "The model had a problem with this request. Try again.",
       };
     case "unauthorized":
       return { tone: "connection", title: "Your session ended", body: "Sign in again to continue." };
@@ -163,36 +162,6 @@ export function useCountdown(e: GatewayError): number | null {
   return left;
 }
 
-export function CountdownRing({ left, total }: { left: number; total: number }) {
-  const r = 15;
-  const c = 2 * Math.PI * r;
-  const frac = total > 0 ? left / total : 0;
-  return (
-    <span className="relative grid h-11 w-11 shrink-0 place-items-center" role="timer" aria-live="off" aria-label={`${left} seconds`}>
-      <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90" aria-hidden>
-        <circle cx="18" cy="18" r={r} fill="none" stroke="var(--line)" strokeWidth="2.5" />
-        <circle
-          cx="18"
-          cy="18"
-          r={r}
-          fill="none"
-          stroke="var(--ember)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c * (1 - frac)}
-          style={{ transition: "stroke-dashoffset 250ms linear" }}
-        />
-      </svg>
-      <span className="num text-[13px] font-semibold" data-testid="countdown">
-        {left}
-      </span>
-    </span>
-  );
-}
-
-const TONE_RULE: Record<Tone, string> = { wait: "bg-ember", edit: "bg-danger", connection: "bg-ink-2" };
-
 function iconFor(e: GatewayError) {
   switch (e.kind) {
     case "overloaded":
@@ -224,6 +193,9 @@ export interface ErrorNoticeProps {
   onDismiss: () => void;
 }
 
+const BUTTON =
+  "inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md px-3 text-base font-medium transition-opacity disabled:cursor-not-allowed";
+
 export function ErrorNotice({ error, hasDraft, canRetry, onRetry, onEdit, onDismiss }: ErrorNoticeProps) {
   const copy = copyFor(error);
   const left = useCountdown(error);
@@ -232,62 +204,60 @@ export function ErrorNotice({ error, hasDraft, canRetry, onRetry, onEdit, onDism
   const code = [error.status || null, error.code, error.limit && error.kind === "rate_limited" ? `limit=${error.limit}` : null, error.layer ? `layer=${error.layer}` : null]
     .filter(Boolean)
     .join("  ");
+  const seconds = (n: number) => (
+    <span className="num" data-testid="countdown" role="timer" aria-live="off">
+      {n}
+    </span>
+  );
+
+  // Exactly one action.
+  let action: React.ReactNode = null;
+  if (copy.settingsLink) {
+    action = (
+      <Link href="/settings/" className={`${BUTTON} bg-accent text-accent-fg hover:opacity-90`}>
+        Open Settings
+      </Link>
+    );
+  } else if (canRetry && hasDraft) {
+    action = (
+      <button
+        onClick={onRetry}
+        disabled={waiting}
+        className={`${BUTTON} ${waiting ? "bg-paper-2 text-muted" : "bg-accent text-accent-fg hover:opacity-90"}`}
+        data-testid="notice-retry"
+      >
+        {waiting ? <span>Resend in {seconds(left)}s</span> : "Resend now"}
+      </button>
+    );
+  } else if (hasDraft && copy.editLabel) {
+    action = (
+      <button onClick={onEdit} className={`${BUTTON} bg-accent text-accent-fg hover:opacity-90`} data-testid="notice-edit">
+        {copy.editLabel}
+      </button>
+    );
+  }
 
   return (
     <div
       role="alert"
       data-testid="notice"
       data-kind={error.kind}
-      className="relative flex animate-rise overflow-hidden rounded-2xl border border-line bg-card shadow-card"
+      className="relative max-w-[70ch] animate-fade rounded-xl border border-line bg-card p-4 pr-12"
     >
-      <span className={`w-1 shrink-0 ${TONE_RULE[copy.tone]}`} aria-hidden />
-      <div className="flex flex-1 gap-3.5 p-4 pr-10 sm:p-5 sm:pr-12">
-        {waiting && error.retryAfterS ? (
-          <CountdownRing left={left} total={error.retryAfterS} />
-        ) : (
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-paper-2 text-ink-2">
-            <Icon className="h-5 w-5" aria-hidden />
-          </span>
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold text-ink">{copy.title}</p>
-          <p className="mt-1 text-sm leading-relaxed text-ink-2">{copy.body}</p>
-          {waiting && (
-            <p className="mt-1 text-sm text-ink-2">
-              {canRetry && hasDraft ? "Ready to resend in " : "Try again in "}
-              <span className="num font-semibold text-ink">{formatWait(left)}</span>.
-            </p>
-          )}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {canRetry && hasDraft && (
-              <button
-                onClick={onRetry}
-                disabled={waiting}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3.5 py-1.5 text-sm font-semibold text-paper transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-                data-testid="notice-retry"
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-                {waiting ? "Resend" : "Resend now"}
-              </button>
-            )}
-            {hasDraft && (copy.editLabel || canRetry) && (
-              <button
-                onClick={onEdit}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-3.5 py-1.5 text-sm font-medium text-ink transition hover:border-ink-2"
-                data-testid="notice-edit"
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden /> {copy.editLabel ?? "Edit message"}
-              </button>
-            )}
-            {copy.settingsLink && (
-              <Link href="/settings/" className="text-sm font-semibold text-ember-ink underline underline-offset-4">
-                Open Settings
-              </Link>
-            )}
-            {code && <span className="num ml-auto text-[11px] text-muted">{code}</span>}
-          </div>
+      <p className="flex items-center gap-2 text-base font-medium text-ink">
+        <Icon className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+        {copy.title}
+      </p>
+      <p className="mt-1 pl-6 text-base text-ink-2">
+        {copy.body}
+        {waiting && !(canRetry && hasDraft) && <> Try again in{" "}{seconds(left)}s.</>}
+      </p>
+      {(action || code) && (
+        <div className="mt-3 flex items-center gap-3 pl-6">
+          {action}
+          {code && <span className="num ml-auto text-xs text-muted">{code}</span>}
         </div>
-      </div>
+      )}
       <button
         onClick={onDismiss}
         className="absolute top-3 right-3 grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-paper-2 hover:text-ink"
