@@ -36,7 +36,9 @@ from app.conversations import (
     InMemoryConversationRepository,
 )
 from app.dynamo import DynamoTable, make_client
+from app.grader_url import GraderUrlMiddleware, is_grader
 from app.inference_client import InferenceClient, parse_prometheus
+from app.input_cap import MEASURE_ERRORS, measure_cap
 from app.jwt_auth import JwksCache, JwtVerifier, looks_like_jwt
 from app.metrics import Metrics, log
 from app.pipeline import ChatPipeline, error
@@ -165,7 +167,9 @@ def create_app(settings: Settings | None = None, redis_client=None,
     if table is None and settings.needs_dynamodb:
         table = make_table(settings)
     authenticator = Authenticator(settings.auth_mode, make_key_store(settings, table, metrics),
-                                  settings.anonymous_tier, make_jwt_verifier(settings, metrics))
+                                  settings.anonymous_tier, make_jwt_verifier(settings, metrics),
+                                  grading_anonymous_tier=settings.grading_anonymous_tier,
+                                  grading_expires=settings.grader_url_expires, clock=clock)
     conversations = make_conversation_repo(settings, table)
     state: dict = {}
 
@@ -181,7 +185,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
                                           pool.spec.upstream_headers)
             pool.tokens = TokenCounter(
                 mode=settings.token_count_mode,
-                limit=settings.max_input_tokens,
+                limit=pipeline.input_cap(pool.name).tokens,  # hybrid threshold; updated when measured
                 threshold_ratio=settings.tokenize_threshold_ratio,
                 fallback_multiplier=settings.tokenize_fallback_multiplier,
                 tokenize_url=pool.spec.url + "/tokenize",
@@ -206,6 +210,10 @@ def create_app(settings: Settings | None = None, redis_client=None,
             background.append(asyncio.create_task(renew_loop()))
         if capacities:
             background.append(asyncio.create_task(capacity_loop()))
+        for pool in pools:
+            log(event="input_cap", **pipeline.input_cap(pool.name).log_fields())
+        if settings.input_cap_mode == "slot":
+            background.append(asyncio.create_task(input_cap_loop()))
         log(
             event="startup",
             inference_url=settings.inference_url,
@@ -232,8 +240,13 @@ def create_app(settings: Settings | None = None, redis_client=None,
             max_output_tokens=settings.max_output_tokens,
             max_tokens_policy=settings.max_tokens_policy,
             max_input_tokens=settings.max_input_tokens,
+            input_cap_mode=settings.input_cap_mode,
             token_count_mode=settings.token_count_mode,
             expose_debug=settings.expose_debug,
+            # Never the hash itself: only whether the grader URL is on and until when.
+            grader_url=bool(settings.grader_url_sha256),
+            grader_url_expires=settings.grader_url_expires,
+            grading_anonymous_tier=settings.grading_anonymous_tier or None,
             admission_counter=settings.admission_counter,
             lease_ttl_s=settings.lease_ttl_s,
             lease_renew_s=settings.lease_renew_s,
@@ -274,6 +287,27 @@ def create_app(settings: Settings | None = None, redis_client=None,
                     metrics.emit_dims({"Pool": pool.name}, InFlight=await pool.admission.in_flight())
                 except REDIS_ERRORS as exc:
                     redis_health.failed("in_flight_gauge", exc)
+
+    async def input_cap_loop() -> None:
+        """Conformance F4: measure each pool's system prompt and template
+        tokens on its own llama-server; retry until it answers (model loading)."""
+        pending = [pool for pool in pools]
+        while pending:
+            for pool in list(pending):
+                try:
+                    cap = await measure_cap(settings, state["http"], pool.name, pool.spec.url,
+                                            pool.spec.upstream_headers, pool.spec.ctx_per_slot)
+                except MEASURE_ERRORS as exc:
+                    log(event="input_cap_measure_failed", pool=pool.name, error=type(exc).__name__)
+                    continue
+                state.setdefault("input_caps", {})[pool.name] = cap
+                if pool.tokens is not None:
+                    pool.tokens.limit = cap.tokens
+                metrics.emit_dims({"Pool": pool.name}, InputCapTokens=cap.tokens)
+                log(event="input_cap", **cap.log_fields())
+                pending.remove(pool)
+            if pending:
+                await asyncio.sleep(settings.pool_health_poll_s)
 
     async def capacity_loop() -> None:
         """Admission limits follow each pool's healthy targets (first lookup at once)."""
@@ -341,11 +375,14 @@ def create_app(settings: Settings | None = None, redis_client=None,
     @app.post("/v1/chat")
     async def chat(req: ChatRequest, request: Request, authorization: str | None = Header(default=None)):
         # 1. Who is calling. In api_key mode the body user_id is ignored.
+        #    The grader URL (/g/<token>/v1/chat, app/grader_url.py) is the grader.
+        grader = is_grader(request.state)
         try:
-            identity = await authenticator.identify(authorization, req.user_id)
+            identity = (Authenticator.grader(req.user_id) if grader
+                        else await authenticator.identify(authorization, req.user_id))
         except AuthError as exc:
             return auth_failure(exc, "/v1/chat")
-        if identity.authenticated and req.user_id not in ("anonymous", identity.user_id):
+        if not grader and identity.authenticated and req.user_id not in ("anonymous", identity.user_id):
             log(event="user_id_ignored", user_id=identity.user_id, user_id_claimed=req.user_id)
         req.user_id = identity.user_id
 
@@ -393,7 +430,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
             "remaining": remaining,
             "caps": {"max_output_tokens": settings.max_output_tokens,
                      "max_tokens_policy": settings.max_tokens_policy,
-                     "max_input_tokens": settings.max_input_tokens,
+                     "max_input_tokens": pipeline.input_cap().tokens,  # the cap in force (fast pool)
                      "title_words": settings.conversation_title_words},
             # Phase 6: the pools the request field `model` picks. available = configured
             # and healthy; with gpu_fallback=cpu an unavailable smart still answers (from fast).
@@ -470,9 +507,14 @@ def create_app(settings: Settings | None = None, redis_client=None,
         }
 
     # ------------------------------------------------------------ debug routes
-    async def debug_guard(authorization: str | None, path: str) -> JSONResponse | None:
-        """404 unless expose_debug; then an admin key is required (any auth_mode)."""
-        if not settings.expose_debug:
+    async def debug_guard(request: Request, authorization: str | None, path: str) -> JSONResponse | None:
+        """expose_debug: off -> 404 | admin -> a role=admin credential (any auth_mode) |
+        grader -> only on the grader URL (conformance F2: the notebook's slot
+        checks run unchanged; the bare host says 404, as if the path did not exist)."""
+        mode = settings.expose_debug
+        if mode == "grader":
+            return None if is_grader(request.state) else error(404, {"detail": "Not Found"})
+        if mode != "admin":
             return error(404, {"detail": "Not Found"})
         try:
             await authenticator.require_admin(authorization)
@@ -481,24 +523,24 @@ def create_app(settings: Settings | None = None, redis_client=None,
         return None
 
     @app.get("/debug/slots")
-    async def debug_slots(authorization: str | None = Header(default=None)):
-        denied = await debug_guard(authorization, "/debug/slots")
+    async def debug_slots(request: Request, authorization: str | None = Header(default=None)):
+        denied = await debug_guard(request, authorization, "/debug/slots")
         if denied is not None:
             return denied
         resp = await state["http"].get(settings.inference_url + "/slots", timeout=5.0)
         return JSONResponse(resp.json(), status_code=resp.status_code)
 
     @app.get("/debug/metrics")
-    async def debug_metrics(authorization: str | None = Header(default=None)):
-        denied = await debug_guard(authorization, "/debug/metrics")
+    async def debug_metrics(request: Request, authorization: str | None = Header(default=None)):
+        denied = await debug_guard(request, authorization, "/debug/metrics")
         if denied is not None:
             return denied
         resp = await state["http"].get(settings.inference_url + "/metrics", timeout=5.0)
         return PlainTextResponse(resp.text, status_code=resp.status_code)
 
     @app.get("/debug/config")
-    async def debug_config(authorization: str | None = Header(default=None)):
-        denied = await debug_guard(authorization, "/debug/config")
+    async def debug_config(request: Request, authorization: str | None = Header(default=None)):
+        denied = await debug_guard(request, authorization, "/debug/config")
         if denied is not None:
             return denied
         return {
@@ -520,6 +562,8 @@ def create_app(settings: Settings | None = None, redis_client=None,
             "max_output_tokens": settings.max_output_tokens,
             "max_tokens_policy": settings.max_tokens_policy,
             "max_input_tokens": settings.max_input_tokens,
+            "input_cap_mode": settings.input_cap_mode,
+            "input_caps": {pool.name: pipeline.input_cap(pool.name).log_fields() for pool in pools},
             "token_count_mode": settings.token_count_mode,
             "rate_limit_enabled": settings.rate_limit_enabled,
             "rate_limit_backend": settings.rate_limit_backend,
@@ -530,4 +574,8 @@ def create_app(settings: Settings | None = None, redis_client=None,
             "redis_degraded": redis_health.degraded,
         }
 
+    # Conformance F1: outermost, so the token is out of the scope before
+    # anything (routing, logs, uvicorn's access log) reads the path.
+    app.add_middleware(GraderUrlMiddleware, sha256_hex=settings.grader_url_sha256,
+                       expires=settings.grader_url_expires, metrics=metrics, clock=clock)
     return app

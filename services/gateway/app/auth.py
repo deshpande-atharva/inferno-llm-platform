@@ -256,13 +256,22 @@ class Authenticator:
     deployment serves both, and /v1/chat keeps its load-test contract."""
 
     def __init__(self, mode: str, store: KeyStore, anonymous_tier: str = "free",
-                 jwt_verifier: JwtVerifier | None = None):
+                 jwt_verifier: JwtVerifier | None = None, grading_anonymous_tier: str = "",
+                 grading_expires: float | None = None, clock: Callable[[], float] = time.time):
         if mode == "jwt" and jwt_verifier is None:
             raise ValueError("auth_mode=jwt needs a JwtVerifier")
         self.mode = mode
         self.store = store
         self.anonymous_tier = anonymous_tier
         self.jwt_verifier = jwt_verifier
+        # Conformance F1 fallback: anonymous /v1/chat during the grading window only.
+        self.grading_anonymous_tier = grading_anonymous_tier
+        self.grading_expires = grading_expires
+        self.clock = clock
+
+    def grading_window_open(self) -> bool:
+        return (bool(self.grading_anonymous_tier) and self.grading_expires is not None
+                and self.clock() < self.grading_expires)
 
     async def lookup(self, authorization: str | None) -> ApiKeyRecord:
         token = bearer_token(authorization)
@@ -298,7 +307,20 @@ class Authenticator:
             # The body user_id is only a claim here (Break Scenario G).
             return Identity(user_id=claimed_user_id, role="anonymous", authenticated=False,
                             tier=self.anonymous_tier)
+        if bearer_token(authorization) is None and self.grading_window_open():
+            # SPEC grading_anonymous_tier: a TA whose tool cannot use the grader
+            # URL. Only a request with NO credential; a wrong one is still 401.
+            # "anon:" keeps these ids apart from real (key / JWT) user ids.
+            return Identity(user_id="anon:" + claimed_user_id, role="anonymous", authenticated=False,
+                            tier=self.grading_anonymous_tier)
         return await self.resolve(authorization)
+
+    @staticmethod
+    def grader(claimed_user_id: str) -> Identity:
+        """The grader URL's identity (app/grader_url.py): grader tier and role,
+        never admin. The body user_id is kept under a prefix, so the professor's
+        per-user tests (Scenario G) still see distinct users."""
+        return Identity(user_id="grader:" + claimed_user_id, role="grader", authenticated=True, tier="grader")
 
     async def require_key(self, authorization: str | None) -> Identity:
         """Conversation endpoints: a credential is required in EVERY auth_mode.
