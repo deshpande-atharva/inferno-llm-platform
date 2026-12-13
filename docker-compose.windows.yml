@@ -32,6 +32,18 @@ services:
       # container turns healthy as soon as /health returns 200.
       start_period: "${HEALTH_GRACE_S:-240}s"
 
+  # Phase 6 (profile smart): the smart pool, same Fargate-like limits. It shares
+  # the host's CPUs with `inference` (on AWS each pool is its own task).
+  inference-smart:
+    cpus: "${LOCAL_INFERENCE_CPUS_SMART:-4}"
+    mem_limit: "${INFERENCE_MEMORY_SMART:-6144}m"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: "${HEALTH_GRACE_S:-240}s"
+
   gateway:
     environment:
       INFERENCE_URL: "http://internal-alb:8080"

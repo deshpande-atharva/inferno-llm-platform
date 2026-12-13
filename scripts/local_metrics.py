@@ -8,7 +8,10 @@ Follows the local stack's logs and prints a terminal dashboard every few seconds
     Phase 3b: RateLimited429 by LimitType, InFlight (what the admission counter
     believes is running; it stays up after a gateway dies with the naive
     counter, Scenario H), AdmissionLeasesExpired, RateLimiterDegraded;
-    Phase 3c: ClientHistoryRejected and the conversation-store counters
+    Phase 3c: ClientHistoryRejected and the conversation-store counters;
+    Phase 6: the Pool dimension. Gauges (SlotsBusy, RequestsQueued, InFlight)
+    in the main rows are the FAST pool's (each pool is its own server); once
+    another pool shows up, per-pool rows follow, plus PoolFallbacks
   - gateway request_complete log events (status as the GATEWAY saw it)
   - "alb" / "internal-alb" nginx JSON access logs (status as the CLIENT saw it):
     2xx, 429, 5xx, 504. ALB 504s never appear in the gateway's own logs, which
@@ -61,8 +64,9 @@ COUNTER_METRICS = {
 LIMIT_TYPES = ("rpm", "itpm", "otpm", "concurrency", "overloaded")
 EMF_METRICS = (
     "TTFTms", "OutputTokensPerSecond", "SlotsBusy", "RequestsQueued", "SafetyBlocks", "UpstreamErrors",
-    "RateLimited429", "InFlight", *COUNTER_METRICS,
+    "RateLimited429", "InFlight", "PoolFallbacks", *COUNTER_METRICS,
 )
+POOL_GAUGES = ("SlotsBusy", "RequestsQueued", "InFlight")
 
 # Services whose logs the dashboard follows, per machine (mac has no ALB containers).
 SERVICES = {
@@ -98,6 +102,7 @@ def parse_line(line: str) -> Event | None:
             return None
         if "RateLimited429" in values:
             values["LimitType"] = str(obj.get("LimitType", "unknown"))
+        values["Pool"] = str(obj.get("Pool", "fast"))  # Phase 6; older lines = fast
         return Event("emf", aws["Timestamp"] / 1000.0, values)
     component = obj.get("component")
     if component == "gateway" and obj.get("event") == "request_complete":
@@ -135,9 +140,20 @@ def summarize(events: list[Event], now: float | None, window_s: float | None) ->
     counters: Counter = Counter()
     limited: Counter = Counter()
     public, internal, gateway = Counter(), Counter(), Counter()
+    pools: dict[str, dict[str, list[float]]] = {}
+    fallbacks = 0
     for e in sorted(events, key=lambda ev: ev.ts):
         if e.kind == "emf":
             d = e.data
+            pool = d.get("Pool", "fast")
+            per = pools.setdefault(pool, {"ttft": [], "tps": [], "slots": [], "queued": [], "in_flight": []})
+            for key, name in (("ttft", "TTFTms"), ("tps", "OutputTokensPerSecond"), ("slots", "SlotsBusy"),
+                              ("queued", "RequestsQueued"), ("in_flight", "InFlight")):
+                if name in d:
+                    per[key].append(float(d[name]))
+            fallbacks += int(d.get("PoolFallbacks", 0))
+            if pool != "fast" and any(name in d for name in POOL_GAUGES):
+                continue  # the main gauge rows are the fast pool's
             if "TTFTms" in d:
                 ttft.append(float(d["TTFTms"]))
             if "OutputTokensPerSecond" in d:
@@ -185,6 +201,20 @@ def summarize(events: list[Event], now: float | None, window_s: float | None) ->
         "public": dict(public),
         "internal": dict(internal),
         "gateway": dict(gateway),
+        "pools": {name: pool_summary(per) for name, per in sorted(pools.items())},
+        "fallbacks": fallbacks,
+    }
+
+
+def pool_summary(per: dict[str, list[float]]) -> dict:
+    return {
+        "ttft_p50": percentile(per["ttft"], 50),
+        "ttft_p99": percentile(per["ttft"], 99),
+        "tps_avg": sum(per["tps"]) / len(per["tps"]) if per["tps"] else None,
+        "requests": len(per["ttft"]),
+        "slots_now": per["slots"][-1] if per["slots"] else None,
+        "queued_now": per["queued"][-1] if per["queued"] else None,
+        "in_flight_now": per["in_flight"][-1] if per["in_flight"] else None,
     }
 
 
@@ -230,6 +260,19 @@ def render(win: dict, tot: dict, window_s: float, source: str, now: float) -> st
         ("InFlight (admission) now / max", "{} / {}".format(fmt(win["in_flight_now"]), fmt(win["in_flight_max"])),
          "max {}".format(fmt(tot["in_flight_max"]))),
     ]
+    pools = sorted(set(win.get("pools", {})) | set(tot.get("pools", {})))
+    if any(p != "fast" for p in pools):
+        empty = pool_summary({"ttft": [], "tps": [], "slots": [], "queued": [], "in_flight": []})
+        for name in pools:
+            w, t = win["pools"].get(name, empty), tot["pools"].get(name, empty)
+            rows += [
+                ("[{}] requests / TTFT p50".format(name), "{} / {}".format(w["requests"], fmt(w["ttft_p50"])),
+                 "{} / {}".format(t["requests"], fmt(t["ttft_p50"]))),
+                ("[{}] tokens/s per request".format(name), fmt(w["tps_avg"], 1), fmt(t["tps_avg"], 1)),
+                ("[{}] slots / queued / in-flight".format(name),
+                 "{}/{}/{}".format(fmt(w["slots_now"]), fmt(w["queued_now"]), fmt(w["in_flight_now"])), ""),
+            ]
+        rows.append(("Smart -> fast fallbacks", win["fallbacks"], tot["fallbacks"]))
     header = "Inferno LOCAL dashboard   {}   source: {}".format(time.strftime("%H:%M:%S", time.localtime(now)), source)
     lines = [header, "-" * len(header)]
     for label, w, t in rows:
