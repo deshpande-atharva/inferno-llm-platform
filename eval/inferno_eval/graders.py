@@ -23,7 +23,7 @@ from typing import Any, Protocol
 
 from inferno_eval.questions import Question
 
-NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
+NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?:\s*/\s*\d+(?!\.\d))?")
 ANSWER_LINE = re.compile(r"answer\s*(?:is)?\s*[:=]\s*(.+)", re.IGNORECASE)
 BULLET = re.compile(r"^\s*(?:[-*+\u2022]|\d+[.)])\s+")
 MARKUP = re.compile(r"\*\*|__|`|\\boxed\{|\$")
@@ -57,7 +57,12 @@ def words(text: str) -> list[str]:
 
 
 def to_number(token: str) -> float:
-    return float(token.replace(",", ""))
+    """'1,651' -> 1651.0; a fraction '25/4' -> 6.25 (a time like 14:35 is two numbers)."""
+    token = token.replace(",", "").replace(" ", "")
+    if "/" in token:
+        num, den = token.split("/")
+        return float(num) / float(den) if float(den) else float("nan")
+    return float(token)
 
 
 def answer_line(text: str) -> str | None:
