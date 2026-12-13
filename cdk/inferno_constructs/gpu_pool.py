@@ -86,6 +86,9 @@ class GpuPool(Construct):
                 v_cpu_count_min=instance_vcpus,
                 memory_min=Size.gibibytes(instance_memory_gib),
                 accelerator_count_min=1,
+                # ECS rejects a non-zero accelerator count without accelerator
+                # types (CreateCapacityProvider 400; cdk synth cannot see it).
+                accelerator_types=[ec2.AcceleratorType.GPU],
                 accelerator_manufacturers=[ec2.AcceleratorManufacturer.NVIDIA],
             ),
         )
