@@ -176,7 +176,8 @@ def keys_file(tmp_path):
     from app.auth import hash_key
 
     path = tmp_path / "keys.json"
-    path.write_text(json.dumps({"keys": {hash_key("sk-alice"): {"user_id": "alice", "role": "user", "tier": "free"}}}))
+    path.write_text(json.dumps({"keys": {hash_key("sk-alice"): {"user_id": "alice", "role": "user", "tier": "free"},
+                                          hash_key("sk-admin"): {"user_id": "ops", "role": "admin", "tier": "admin"}}}))
     return str(path)
 
 
@@ -418,3 +419,60 @@ async def test_conversation_budget_fits_both_pools_under_fallback(keys_file, ups
                 await client.post(url, json={"content": "q {}".format(i), "model": "smart"}, headers=AUTH)
             last = (await client.post(url, json={"content": "q 2", "model": "smart"}, headers=AUTH)).json()
         assert (last["history_trimmed"] > 0) is trimmed, fallback
+
+
+# ---------------------------------------------- stored model, /v1/me, admin
+async def test_answer_model_is_stored_with_the_message(keys_file, upstream):
+    upstream.post(SMART_URL + "/tokenize").mock(return_value=httpx.Response(200, json={"tokens": [1]}))
+    upstream.post(INFERENCE_URL + "/tokenize").mock(return_value=httpx.Response(200, json={"tokens": [1]}))
+    upstream.post(SMART_CHAT).mock(return_value=text_stream("smart", usage_tokens=1))
+    upstream.post(CHAT_URL).mock(return_value=text_stream("fast", usage_tokens=1))
+    async with running(conv_app(keys_file)) as client:
+        cid = (await client.post("/v1/conversations", json={}, headers=AUTH)).json()["id"]
+        url = "/v1/conversations/{}/messages".format(cid)
+        await client.post(url, json={"content": "a", "model": "smart"}, headers=AUTH)
+        await client.post(url, json={"content": "b"}, headers=AUTH)
+        msgs = (await client.get("/v1/conversations/" + cid, headers=AUTH)).json()["messages"]
+    assert [(m["role"], m["model"]) for m in msgs] == [
+        ("user", None), ("assistant", "smart"), ("user", None), ("assistant", "fast")]
+
+
+async def test_dynamo_message_keeps_the_model(dynamo_table):
+    from app.conversations import DynamoConversationRepository, Message
+
+    repo = DynamoConversationRepository(dynamo_table, ttl_days=0)
+    conv = await repo.create("alice")
+    await repo.append_turn("alice", conv.id, [Message("01A", "user", "q", 2, 1.0),
+                                              Message("01B", "assistant", "a", 2, 1.0, model="smart")])
+    assert [m.model for m in await repo.messages(conv.id)] == [None, "smart"]
+
+
+async def test_me_lists_pool_availability(keys_file, upstream):
+    async with running(conv_app(keys_file)) as client:
+        app_pools = client._transport.app.state.pools  # type: ignore[attr-defined]
+        up = (await client.get("/v1/me", headers=AUTH)).json()
+        app_pools["smart"].health.mark_down("health_503")
+        down = (await client.get("/v1/me", headers=AUTH)).json()
+    assert up["models"] == [{"id": "fast", "available": True, "reason": None, "slots": 4},
+                            {"id": "smart", "available": True, "reason": None, "slots": 2}]
+    assert up["gpu_fallback"] == "cpu"
+    assert down["models"][1] == {"id": "smart", "available": False, "reason": "health_503", "slots": 2}
+
+
+async def test_me_without_smart_pool(keys_file, upstream):
+    async with running(conv_app(keys_file, INFERENCE_URL_SMART="")) as client:
+        me = (await client.get("/v1/me", headers=AUTH)).json()
+    assert me["models"][1] == {"id": "smart", "available": False, "reason": "not_configured", "slots": 0}
+
+
+async def test_admin_stats_live_per_pool(keys_file, upstream):
+    prom = "llamacpp:requests_processing 1\nllamacpp:requests_deferred 0\n"
+    upstream.get(INFERENCE_URL + "/metrics").mock(return_value=httpx.Response(200, text=prom))
+    smart_metrics = upstream.get(SMART_URL + "/metrics").mock(side_effect=httpx.ConnectError("down"))
+    async with running(conv_app(keys_file)) as client:
+        live = (await client.get("/v1/admin/stats", headers={"Authorization": "Bearer sk-admin"})).json()["live"]
+    assert live["slots_busy"] == 1 and live["slots_total"] == 4  # top level = fast, as before
+    assert live["pools"]["fast"]["inference_up"] is True
+    smart = live["pools"]["smart"]
+    assert smart["inference_up"] is False and smart["slots_total"] == 2 and smart["admission_limit"] == 4
+    assert smart_metrics.calls.last.request.headers["X-Model-Pool"] == "smart"
