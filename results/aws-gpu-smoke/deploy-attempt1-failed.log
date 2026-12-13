@@ -1,0 +1,394 @@
+AI agent detected
+[WARNING] aws-cdk-lib.aws_ecs.ClusterProps#containerInsights is deprecated, and will be removed in the next major release.
+  See {@link containerInsightsV2 }
+/tmp/tmpp_19xknp/lib/program.js:1:64029
+WARNING Enable the 'circuitBreaker' property to trigger a quicker deployment failure if tasks are failing to start up (without this setting deployments may take up to 3 hours to fail). (Construct Annotations)
+   LlmServingStack/InferenceService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:shouldUseCircuitBreaker'
+
+/tmp/tmpp_19xknp/lib/program.js:1:64029
+WARNING Enable the 'circuitBreaker' property to trigger a quicker deployment failure if tasks are failing to start up (without this setting deployments may take up to 3 hours to fail). (Construct Annotations)
+   LlmServingStack/GatewayService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:shouldUseCircuitBreaker'
+
+/tmp/tmpp_19xknp/lib/program.js:1:64029
+WARNING Enable the 'circuitBreaker' property to trigger a quicker deployment failure if tasks are failing to start up (without this setting deployments may take up to 3 hours to fail). (Construct Annotations)
+   LlmServingStack/GpuPool/Service
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:shouldUseCircuitBreaker'
+
+/tmp/tmpp_19xknp/lib/program.js:1:64029
+WARNING minHealthyPercent has not been configured so the default value of 50% is used. The number of running tasks will decrease below the desired count during deployments etc. See https://github.com/aws/aws-cdk/issues/31705 (Construct Annotations)
+   LlmServingStack/InferenceService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:minHealthyPercent'
+
+/tmp/tmpp_19xknp/lib/program.js:1:64029
+WARNING minHealthyPercent has not been configured so the default value of 50% is used. The number of running tasks will decrease below the desired count during deployments etc. See https://github.com/aws/aws-cdk/issues/31705 (Construct Annotations)
+   LlmServingStack/GatewayService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:minHealthyPercent'
+
+*  Synthesis time: 15.64s
+
+LlmServingStack: start: Building LlmServingStack Template
+LlmServingStack: success: Built LlmServingStack Template
+LlmServingStack: start: Building InferenceTask/ModelFetcher/AssetImage
+LlmServingStack: start: Publishing LlmServingStack Template (<account-id>-us-east-1-ec5c86b3)
+LlmServingStack: success: Published LlmServingStack Template (<account-id>-us-east-1-ec5c86b3)
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 216B done
+#1 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 1)
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.12-slim
+#2 ...
+
+#3 [auth] library/python:pull token for registry-1.docker.io
+#3 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.12-slim
+#2 DONE 0.5s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 2B done
+#4 DONE 0.0s
+
+#5 [1/5] FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#5 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.0s done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 1.89kB done
+#6 DONE 0.0s
+
+#7 [2/5] WORKDIR /app
+#7 CACHED
+
+#8 [3/5] COPY requirements.txt .
+#8 DONE 0.0s
+
+#9 [4/5] RUN pip install --no-cache-dir -r requirements.txt
+#9 2.935 Collecting boto3>=1.34 (from -r requirements.txt (line 1))
+#9 3.087   Downloading boto3-1.44.23-py3-none-any.whl.metadata (7.6 kB)
+#9 3.507 Collecting botocore<1.45.0,>=1.44.23 (from boto3>=1.34->-r requirements.txt (line 1))
+#9 3.531   Downloading botocore-1.44.23-py3-none-any.whl.metadata (5.6 kB)
+#9 3.567 Collecting jmespath<2.0.0,>=0.7.1 (from boto3>=1.34->-r requirements.txt (line 1))
+#9 3.597   Downloading jmespath-1.1.0-py3-none-any.whl.metadata (7.6 kB)
+#9 3.635 Collecting s3transfer<0.20.0,>=0.19.0 (from boto3>=1.34->-r requirements.txt (line 1))
+#9 3.661   Downloading s3transfer-0.19.3-py3-none-any.whl.metadata (1.7 kB)
+#9 3.703 Collecting python-dateutil<3.0.0,>=2.1 (from botocore<1.45.0,>=1.44.23->boto3>=1.34->-r requirements.txt (line 1))
+#9 3.731   Downloading python_dateutil-2.9.0.post0-py2.py3-none-any.whl.metadata (8.4 kB)
+#9 3.782 Collecting urllib3!=2.2.0,<3,>=1.25.4 (from botocore<1.45.0,>=1.44.23->boto3>=1.34->-r requirements.txt (line 1))
+#9 3.812   Downloading urllib3-2.8.0-py3-none-any.whl.metadata (7.4 kB)
+#9 4.044 Collecting six>=1.5 (from python-dateutil<3.0.0,>=2.1->botocore<1.45.0,>=1.44.23->boto3>=1.34->-r requirements.txt (line 1))
+#9 4.074   Downloading six-1.17.0-py2.py3-none-any.whl.metadata (1.7 kB)
+#9 4.108 Downloading boto3-1.44.23-py3-none-any.whl (140 kB)
+#9 4.167 Downloading botocore-1.44.23-py3-none-any.whl (17.6 MB)
+#9 4.999    ---------------------------------------- 17.6/17.6 MB 21.5 MB/s eta 0:00:00
+#9 5.029 Downloading jmespath-1.1.0-py3-none-any.whl (20 kB)
+#9 5.066 Downloading s3transfer-0.19.3-py3-none-any.whl (90 kB)
+#9 5.099 Downloading python_dateutil-2.9.0.post0-py2.py3-none-any.whl (229 kB)
+#9 5.172 Downloading urllib3-2.8.0-py3-none-any.whl (135 kB)
+#9 5.217 Downloading six-1.17.0-py2.py3-none-any.whl (11 kB)
+#9 5.300 Installing collected packages: urllib3, six, jmespath, python-dateutil, botocore, s3transfer, boto3
+#9 7.053 Successfully installed boto3-1.44.23 botocore-1.44.23 jmespath-1.1.0 python-dateutil-2.9.0.post0 s3transfer-0.19.3 six-1.17.0 urllib3-2.8.0
+#9 7.054 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+#9 7.216 
+#9 7.216 [notice] A new release of pip is available: 25.0.1 -> 26.3.1
+#9 7.216 [notice] To update, run: pip install --upgrade pip
+#9 DONE 7.5s
+
+#10 [5/5] COPY fetch.py .
+#10 DONE 0.1s
+
+#11 exporting to image
+#11 exporting layers
+#11 exporting layers 2.1s done
+#11 exporting manifest sha256:240ae3bb0a1406159494cb2120c94acd490266a812834ff3e6bbf776ddd97317 0.0s done
+#11 exporting config sha256:6bc0bd7642dc188605fc52663d8e0e3c9ec0cc0cdbf5676dbecab152260d4896 0.0s done
+#11 naming to docker.io/library/cdkasset-064b371e35d66ee918318351313e8bfe77dced74792174eb0d2e63bbbb7a20ef:latest done
+#11 unpacking to docker.io/library/cdkasset-064b371e35d66ee918318351313e8bfe77dced74792174eb0d2e63bbbb7a20ef:latest
+#11 unpacking to docker.io/library/cdkasset-064b371e35d66ee918318351313e8bfe77dced74792174eb0d2e63bbbb7a20ef:latest 1.2s done
+#11 DONE 3.4s
+
+ [33m1 warning found (use docker --debug to expand):
+[0m - FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 1)
+LlmServingStack: success: Built InferenceTask/ModelFetcher/AssetImage
+LlmServingStack: start: Publishing InferenceTask/ModelFetcher/AssetImage (<account-id>-us-east-1-e5e8b290)
+LlmServingStack: start: Building InferenceTask/Inference/AssetImage
+The push refers to repository [<account-id>.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-<account-id>-us-east-1]
+30cf67d7101c: Waiting
+e3e428093f5e: Waiting
+40748add9f4f: Waiting
+286d8c291daa: Waiting
+286d8c291daa: Waiting
+30cf67d7101c: Waiting
+e3e428093f5e: Waiting
+40748add9f4f: Waiting
+286d8c291daa: Waiting
+30cf67d7101c: Waiting
+e3e428093f5e: Waiting
+40748add9f4f: Waiting
+5fb17ec19541: Waiting
+ac6922c7027c: Waiting
+286d8c291daa: Pushed
+5fb17ec19541: Waiting
+ac6922c7027c: Waiting
+ac6922c7027c: Pushed
+fa59a48d4c77: Waiting
+7f3de24afedd: Waiting
+fa59a48d4c77: Waiting
+30cf67d7101c: Pushed
+5fb17ec19541: Pushed
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 DONE 0.0s
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile:
+7f3de24afedd: Pushed
+#1 transferring dockerfile: 540B 0.0s done
+#1 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 6)
+#1 DONE 0.2s
+
+#2 [internal] load metadata for ghcr.io/ggml-org/llama.cpp:server-b12973
+#2 DONE 0.2s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B 0.0s done
+#3 DONE 0.1s
+
+#4 [internal] load build context
+#4 DONE 0.0s
+
+#5 [1/3] FROM ghcr.io/ggml-org/llama.cpp:server-b12973@sha256:e386dd5d4767f6494e321f8c8091264c38521ba8f13077c701b3e1c9623a5e60
+#5 resolve ghcr.io/ggml-org/llama.cpp:server-b12973@sha256:e386dd5d4767f6494e321f8c8091264c38521ba8f13077c701b3e1c9623a5e60 0.1s done
+#5 DONE 0.1s
+
+#4 [internal] load build context
+#4 transferring context: 1.50kB 0.0s done
+#4 DONE 0.1s
+
+#6 [2/3] COPY entrypoint.sh /entrypoint.sh
+#6 CACHED
+
+#7 [3/3] RUN chmod +x /entrypoint.sh
+#7 CACHED
+
+#8 exporting to image
+#8 exporting layers 0.0s done
+#8 exporting manifest sha256:793f2ee131672cc399e75e3305c3144296d293c19260617b7024e1f27810ec3e done
+#8 exporting config sha256:1e65f29f396e85b211edd4541b913c1742e85d93886a10352b46caf3f331d6e7 done
+#8 naming to docker.io/library/cdkasset-54150c8176af7907bd26bb07202f6be981a6899854efd057c3a6a3c62e1aaf28:latest done
+#8 unpacking to docker.io/library/cdkasset-54150c8176af7907bd26bb07202f6be981a6899854efd057c3a6a3c62e1aaf28:latest 0.0s done
+#8 DONE 0.1s
+e3e428093f5e: Pushed
+
+ [33m1 warning found (use docker --debug to expand):
+[0m - FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 6)
+LlmServingStack: success: Built InferenceTask/Inference/AssetImage
+LlmServingStack: start: Publishing InferenceTask/Inference/AssetImage (<account-id>-us-east-1-cc2a1c08)
+LlmServingStack: start: Building GpuPool/Task/InferenceGpu/AssetImage
+The push refers to repository [<account-id>.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-<account-id>-us-east-1]
+07873f573b71: Waiting
+e00ef8e18a98: Waiting
+061e132f6062: Waiting
+fa59a48d4c77: Pushed
+e00ef8e18a98: Waiting
+061e132f6062: Waiting
+07873f573b71: Waiting
+061e132f6062: Waiting
+07873f573b71: Waiting
+e00ef8e18a98: Waiting
+061e132f6062: Waiting
+07873f573b71: Waiting
+442f0db0bd90: Waiting
+061e132f6062: Pushed
+442f0db0bd90: Waiting
+47142d734c90: Waiting
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 581B 0.0s done
+#1 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 6)
+#1 DONE 0.1s
+
+#2 [internal] load metadata for ghcr.io/ggml-org/llama.cpp:server-cuda12-b12973
+4f4fb700ef54: Waiting
+47142d734c90: Pushed
+0f39540db10c: Waiting
+40748add9f4f: Pushed
+4f4fb700ef54: Waiting
+0f39540db10c: Waiting
+#2 DONE 0.7s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM ghcr.io/ggml-org/llama.cpp:server-cuda12-b12973@sha256:aeea46f3c9140f5d63c15a17a3386499980b60ad993b683a562a48417b037085
+#4 resolve ghcr.io/ggml-org/llama.cpp:server-cuda12-b12973@sha256:aeea46f3c9140f5d63c15a17a3386499980b60ad993b683a562a48417b037085 0.0s done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+0f39540db10c: Pushed
+4f4fb700ef54: Pushed
+#5 transferring context: 1.87kB done
+#5 DONE 0.1s
+
+#6 [2/3] COPY entrypoint.sh /entrypoint.sh
+#6 CACHED
+
+#7 [3/3] RUN chmod +x /entrypoint.sh
+#7 CACHED
+
+#8 exporting to image
+#8 exporting layers 0.0s done
+#8 exporting manifest sha256:784dc6f963cd7ca8e2e2d89c1ea9d805e1d65faca64edad85c49de0a333ff3b2 done
+#8 exporting config sha256:78696e2f557790fa8bbfbe2032ad61fa70ca9f8827c2942f60e61373ea4f8882 done
+#8 naming to docker.io/library/cdkasset-22e46bc5963bf47b9dae53c9c2a5fe8af3e51136e1c4b5b67072bc0f625896e2:latest done
+#8 unpacking to docker.io/library/cdkasset-22e46bc5963bf47b9dae53c9c2a5fe8af3e51136e1c4b5b67072bc0f625896e2:latest 0.1s done
+#8 DONE 0.1s
+
+ [33m1 warning found (use docker --debug to expand):
+[0m - FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 6)
+064b371e35d66ee918318351313e8bfe77dced74792174eb0d2e63bbbb7a20ef: digest: sha256:240ae3bb0a1406159494cb2120c94acd490266a812834ff3e6bbf776ddd97317 size: 1812
+LlmServingStack: success: Published InferenceTask/ModelFetcher/AssetImage (<account-id>-us-east-1-e5e8b290)
+LlmServingStack: success: Built GpuPool/Task/InferenceGpu/AssetImage
+LlmServingStack: start: Publishing GpuPool/Task/InferenceGpu/AssetImage (<account-id>-us-east-1-dc5c04e5)
+LlmServingStack: start: Building GatewayTask/Gateway/AssetImage
+The push refers to repository [<account-id>.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-<account-id>-us-east-1]
+5a7813e071bf: Waiting
+5a7813e071bf: Waiting
+5a7813e071bf: Waiting
+a102f36d092c: Waiting
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 535B done
+#1 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 1)
+#1 DONE 0.1s
+
+#2 [internal] load metadata for docker.io/library/python:3.12-slim
+#2 DONE 0.3s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/6] FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#4 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.0s done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 610.92kB 0.0s done
+#5 DONE 0.1s
+
+#6 [2/6] WORKDIR /app
+#6 CACHED
+
+#7 [3/6] COPY requirements.txt .
+#7 CACHED
+
+#8 [4/6] RUN pip install --no-cache-dir -r requirements.txt
+#8 CACHED
+
+#9 [5/6] COPY main.py .
+#9 CACHED
+
+#10 [6/6] COPY app/ app/
+#10 CACHED
+
+#11 exporting to image
+#11 exporting layers done
+#11 exporting manifest sha256:1d44e4e2fd5a7f2049793c107b20a8827f2588bb36f208f604e6577157c56dba 0.0s done
+#11 exporting config sha256:4326e3616682ffa86e7f602c37098034ceeeb6b191852d6b78d9024f942c781e 0.0s done
+#11 naming to docker.io/library/cdkasset-3685d4bc01bd372405cf37ccbc9493bffdbf6cbe95a902d5201a762a9c6063bc:latest done
+#11 unpacking to docker.io/library/cdkasset-3685d4bc01bd372405cf37ccbc9493bffdbf6cbe95a902d5201a762a9c6063bc:latest done
+#11 DONE 0.1s
+
+ [33m1 warning found (use docker --debug to expand):
+[0m - FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 1)
+LlmServingStack: success: Built GatewayTask/Gateway/AssetImage
+LlmServingStack: start: Publishing GatewayTask/Gateway/AssetImage (<account-id>-us-east-1-91d0535e)
+The push refers to repository [<account-id>.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-<account-id>-us-east-1]
+a102f36d092c: Pushed
+05ec76e31584: Waiting
+398182656c47: Waiting
+442f0db0bd90: Pushed
+398182656c47: Waiting
+398182656c47: Waiting
+398182656c47: Pushed
+73389fbd088f: Waiting
+73389fbd088f: Waiting
+40748add9f4f: Waiting
+73389fbd088f: Pushed
+cbb9175a9bc5: Waiting
+40748add9f4f: Layer already exists
+cbb9175a9bc5: Waiting
+30cf67d7101c: Layer already exists
+5a7813e071bf: Pushed
+3d6ab8c799cd: Waiting
+3d6ab8c799cd: Waiting
+e3e428093f5e: Waiting
+3d6ab8c799cd: Pushed
+e3e428093f5e: Layer already exists
+7209097bfb98: Waiting
+286d8c291daa: Layer already exists
+7209097bfb98: Pushed
+545a3ada5b6b: Waiting
+545a3ada5b6b: Waiting
+5fb17ec19541: Layer already exists
+c7cfc32a7532: Waiting
+545a3ada5b6b: Pushed
+c7cfc32a7532: Waiting
+377ff3b60028: Waiting
+07873f573b71: Pushed
+377ff3b60028: Waiting
+377ff3b60028: Pushed
+fc3f86f82aee: Waiting
+fc3f86f82aee: Waiting
+fc3f86f82aee: Waiting
+2667f2e677b3: Waiting
+05ec76e31584: Pushed
+2667f2e677b3: Waiting
+2667f2e677b3: Pushed
+073ba4954643: Waiting
+073ba4954643: Waiting
+e9fddab9bf54: Waiting
+073ba4954643: Pushed
+e9fddab9bf54: Waiting
+e9fddab9bf54: Pushed
+4f4fb700ef54: Waiting
+10b228a64e10: Waiting
+4f4fb700ef54: Layer already exists
+10b228a64e10: Pushed
+1537734ad963: Waiting
+1537734ad963: Waiting
+1537734ad963: Pushed
+3685d4bc01bd372405cf37ccbc9493bffdbf6cbe95a902d5201a762a9c6063bc: digest: sha256:1d44e4e2fd5a7f2049793c107b20a8827f2588bb36f208f604e6577157c56dba size: 2002
+LlmServingStack: success: Published GatewayTask/Gateway/AssetImage (<account-id>-us-east-1-91d0535e)
+4f4fb700ef54: Layer already exists
+e00ef8e18a98: Pushed
+54150c8176af7907bd26bb07202f6be981a6899854efd057c3a6a3c62e1aaf28: digest: sha256:793f2ee131672cc399e75e3305c3144296d293c19260617b7024e1f27810ec3e size: 1809
+LlmServingStack: success: Published InferenceTask/Inference/AssetImage (<account-id>-us-east-1-cc2a1c08)
+fc3f86f82aee: Pushed
+c7cfc32a7532: Pushed
+cbb9175a9bc5: Pushed
+22e46bc5963bf47b9dae53c9c2a5fe8af3e51136e1c4b5b67072bc0f625896e2: digest: sha256:784dc6f963cd7ca8e2e2d89c1ea9d805e1d65faca64edad85c49de0a333ff3b2 size: 3149
+LlmServingStack: success: Published GpuPool/Task/InferenceGpu/AssetImage (<account-id>-us-east-1-dc5c04e5)
+LlmServingStack: creating CloudFormation changeset...
+LlmServingStack: deploying... [1/1]
+LlmServingStack | CREATE_FAILED | AWS::ECS::CapacityProvider | GpuPool/Capacity/Capacity (GpuPoolCapacity3A959102) Resource handler returned message: "Invalid request provided: CreateCapacityProvider error: Managed Instances capacity provider specifies a non-zero accelerator count but no accelerator types. Specify acceleratorTypes when acceleratorCount minimum is greater than zero. (Service: Ecs, Status Code: 400, Request ID: 79a2a0ba-8a15-4f00-82cb-b6812ce5f992) (SDK Attempt Count: 1)" (RequestToken: d8d81987-43f1-8aba-19f0-a79cddde3d54, HandlerErrorCode: InvalidRequest)
+X  LlmServingStack failed to deploy
+- DeploymentError: Resource updates failed:
+LlmServingStack/GpuPool/Capacity/Capacity  (AWS::ECS::CapacityProvider GpuPoolCapacity3A959102)
+  Resource handler returned message: "Invalid request provided: CreateCapacityProvider error: Managed Instances capacity
+  provider specifies a non-zero accelerator count but no accelerator types. Specify acceleratorTypes when acceleratorCount
+  minimum is greater than zero. (Service: Ecs, Status Code: 400, Request ID: 79a2a0ba-8a15-4f00-82cb-b6812ce5f992) (SDK
+  Attempt Count: 1)" (RequestToken: d8d81987-43f1-8aba-19f0-a79cddde3d54, HandlerErrorCode: InvalidRequest)
+Source Location: ...aws-cdk-lib, jsii runtime, node internals...
+                 (no user code in 10 frames, use --stack-trace-limit to capture more)
+
+   (only the most recent 500 CloudTrail events in the window were checked)

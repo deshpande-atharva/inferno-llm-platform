@@ -1,0 +1,2 @@
+19:18:57 {'model': 'smart', 'fallback': False, 'fallback_reason': None, 'error': None, 'output_tokens': 3}
+19:19:13 {'model': 'fast', 'fallback': True, 'fallback_reason': None, 'error': None, 'output_tokens': 2}

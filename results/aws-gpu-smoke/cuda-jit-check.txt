@@ -1,0 +1,12 @@
+The Session Manager plugin was installed successfully. Use the AWS CLI to start a session.
+Starting session with SessionId: ecs-execute-command-49adfa2tqll8jnnsq8hu2duz78
+HOME=/root
+120M	/root/.nv/ComputeCache
+===
+sm_75 0
+sm_80 0
+sm_86 0
+sm_89 0
+sm_90 0
+compute_75 0
+Cannot perform start session: EOF

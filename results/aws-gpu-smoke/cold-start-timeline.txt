@@ -1,0 +1,43 @@
+GPU smart pool cold-start timeline, 2026-12-13 (UTC), us-east-1, g4dn.xlarge (Tesla T4),
+Qwen3.5-9B Q4_K_M (5,680,522,464 bytes), ECS Managed Instances, on-demand.
+Sources: ECS service events + DescribeTasks, DescribeContainerInstances, EC2 LaunchTime,
+CloudWatch Logs (ModelFetcher JSON events, llama-server log), curl against the public ALB.
+
+Time (UTC)     Event
+19:02:40.9     ECS GPU service created by CloudFormation
+19:03:01.1     GPU task created (placement starts; no instance exists yet)
+19:03:04       EC2 g4dn.xlarge i-0bb40c04cc660bf5b launched by the Managed Instances fleet
+19:04:34.8     first image pull started (instance booted, ECS agent ready)
+19:05:14.1     ModelFetcher started: S3 download begins (its small image pulled first)
+19:06:09.2     ModelFetcher download_complete: 55.1 s at 103.1 MB/s
+19:06:22.9     last image pull finished (the CUDA llama.cpp image, pulled in parallel with the download)
+19:06:37.9     llama-server starting (parallel 4, ctx 16384, n_gpu_layers 99)
+19:06:53.6     target registered in the smart target group
+19:06:56.4     ECS reports the task RUNNING (task-level startedAt lags the container by ~19 s)
+19:07:40.7     llama-server: model loaded, listening on 8080 (load took 62.8 s)
+19:08:34.7     ECS deployment completed / service steady (ALB health checks passed)
+~19:10         first smart request: TTFT 116.2 s, then 37.6 tok/s (one-time CUDA JIT, see below)
+~19:12         warm smart requests: TTFT 79-114 ms, 37.8-38.9 tok/s
+
+Critical path (task created -> healthy = 333 s, 5 min 33 s):
+  placement + instance launch + boot to first pull :  94 s (19:03:01 -> 19:04:35)
+  image pulls (model download overlaps inside)     : 108 s (19:04:35 -> 19:06:23)
+  container start                                  :  15 s (19:06:23 -> 19:06:38)
+  model load into VRAM                             :  63 s (19:06:38 -> 19:07:41)
+  health checks until healthy                      :  54 s (19:07:41 -> 19:08:35)
+Then, before the first answer is fast:
+  first-request CUDA JIT                           : +116 s
+Task created -> first fast answer                  : ~7.5 min
+
+Notes:
+- The model download (55 s) is hidden behind the CUDA image pull (108 s): the ModelFetcher's
+  image is small, so it starts early. Shrinking the CUDA image would move the bottleneck to
+  the download.
+- The 63 s model load is slow for 5.7 GB (~90 MB/s); likely the task volume's EBS read
+  throughput, not PCIe. Not verified.
+- CUDA JIT: after the first request, /root/.nv/ComputeCache held 120 MB. The driver compiled
+  the kernels at runtime on this T4 (sm_75), so the first request waited 116 s. The ALB marks
+  the target healthy BEFORE this happens: a health check does not run a generation. Scenario E
+  impact: a scale-out GPU task takes ~2 min longer than its health status suggests.
+  Fix options (Phase 9): a warm-up generation in the GPU entrypoint before the server reports
+  healthy, a CUDA build that includes sm_75, or a persisted JIT cache.
