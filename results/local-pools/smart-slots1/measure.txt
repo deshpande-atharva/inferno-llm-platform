@@ -1,0 +1,34 @@
+Target: http://127.0.0.1:8080  slots: 1  max_tokens: 200  model: smart
+
+Warming up (first request may include model page-in)...
+Phase 1 - one request at a time:
+  requests ok / failed      : 3 / 0
+  output tokens (median)    : 200
+  TTFT ms (median)          : 480
+  tokens/s per request (med): 6.4
+  seconds per request (med) : 31.5
+
+Phase 2 - 1 requests at once (all slots busy):
+  requests ok / failed      : 1 / 0
+  output tokens (median)    : 200
+  TTFT ms (median)          : 449
+  tokens/s per request (med): 6.2
+  seconds per request (med) : 32.4
+
+Aggregate tokens/s at full load : 6.2
+Single-slot tokens/s            : 6.4
+Scaling efficiency              : 96% of perfect (1 slots x single)
+
+Little's Law with YOUR numbers (seconds per request at full load = 32.4s):
+  max sustainable arrival rate with 1 slots: 0.03 requests/s
+      arrivals/s    slots needed
+            0.10             3.2
+            0.25             8.1
+            0.50            16.2
+            1.00            32.4
+            2.00            64.9
+            5.00           162.2
+
+Caveat: 'slots needed' assumes each slot keeps the full-load speed.
+Adding slots on the same vCPUs makes every request slower, so the
+real number is higher. Re-run with a different inference_slots to see.

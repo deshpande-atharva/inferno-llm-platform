@@ -1,0 +1,3 @@
+final-project-inference-smart-1 2.074GiB / 6GiB 398.47%
+final-project-gateway-1 78.82MiB / 1GiB 2.55%
+final-project-inference-1 3.701GiB / 8GiB 0.18%

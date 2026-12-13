@@ -12,9 +12,16 @@ Then it applies Little's Law to your own numbers:
 Usage (auth_mode=api_key: export API_KEY first; it is sent as Authorization: Bearer):
   python3 scripts/measure_throughput.py --url http://$ALB_DNS --slots 4
   python3 scripts/measure_throughput.py --url http://127.0.0.1:8080 --slots 4   # LOCAL platform
+
+Phase 6 model pools: --model fast|smart sends the request field "model" (left
+out without the flag, so the professor's request is unchanged). A request the
+gateway answered from ANOTHER pool (gpu_fallback, "fallback": true) counts as
+failed, so the smart pool's numbers are never fast's in disguise. --json PATH
+writes the numbers for results/.
 """
 import argparse
 import asyncio
+import json
 import os
 import statistics
 import time
@@ -41,19 +48,23 @@ def auth_headers(env) -> dict:
     return {"Authorization": "Bearer " + key} if key else {}
 
 
-async def one_request(client, url, max_tokens):
+async def one_request(client, url, max_tokens, model=None):
     body = {
         "messages": [{"role": "user", "content": PROMPT}],
         "max_tokens": max_tokens,
         "stream": False,
         "user_id": "measure",
     }
+    if model:
+        body["model"] = model
     start = time.time()
     resp = await client.post(url + "/v1/chat", json=body)
     wall = time.time() - start
     if resp.status_code != 200:
         return {"ok": False, "status": resp.status_code, "wall": wall}
     data = resp.json()
+    if model and (data.get("fallback") or data.get("model", model) != model):
+        return {"ok": False, "status": "fallback to {}".format(data.get("model")), "wall": wall}
     return {
         "ok": True,
         "wall": wall,
@@ -79,6 +90,24 @@ def summarize(label, results):
     return ok
 
 
+def numbers(ok, total) -> dict:
+    """Medians of the successful requests (for --json)."""
+    return {
+        "ok": len(ok), "failed": total - len(ok),
+        "output_tokens": statistics.median(r["tokens"] for r in ok),
+        "ttft_ms": round(statistics.median(r["ttft_ms"] for r in ok), 1),
+        "tps": round(statistics.median(r["tps"] for r in ok), 2),
+        "seconds": round(statistics.median(r["wall"] for r in ok), 2),
+    }
+
+
+def write_json(path, data) -> None:
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
+
+
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default=default_url(os.environ),
@@ -87,24 +116,29 @@ async def main():
     parser.add_argument("--slots", type=int, required=True, help="the inference_slots value you deployed")
     parser.add_argument("--max-tokens", type=int, default=200)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--model", choices=("fast", "smart"), default=None,
+                        help="Phase 6 pool to measure (request field model); default: not sent")
+    parser.add_argument("--json", dest="json_path", default=None, help="also write the numbers here")
     args = parser.parse_args()
     args.url = args.url.rstrip("/")
+    model = args.model
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(300.0), headers=auth_headers(os.environ)) as client:
-        print("Target: {}  slots: {}  max_tokens: {}\n".format(args.url, args.slots, args.max_tokens))
+        print("Target: {}  slots: {}  max_tokens: {}  model: {}\n".format(
+            args.url, args.slots, args.max_tokens, model or "(not sent)"))
 
         print("Warming up (first request may include model page-in)...")
-        await one_request(client, args.url, 16)
+        await one_request(client, args.url, 16, model)
 
         single = []
         for _ in range(args.repeats):
-            single.append(await one_request(client, args.url, args.max_tokens))
+            single.append(await one_request(client, args.url, args.max_tokens, model))
         single_ok = summarize("Phase 1 - one request at a time", single)
 
         print()
         start = time.time()
         full = await asyncio.gather(
-            *[one_request(client, args.url, args.max_tokens) for _ in range(args.slots)]
+            *[one_request(client, args.url, args.max_tokens, model) for _ in range(args.slots)]
         )
         elapsed = time.time() - start
         full_ok = summarize("Phase 2 - {} requests at once (all slots busy)".format(args.slots), full)
@@ -116,6 +150,16 @@ async def main():
     aggregate = total_tokens / elapsed
     single_tps = statistics.median(r["tps"] for r in single_ok)
     t_full = statistics.median(r["wall"] for r in full_ok)
+
+    if args.json_path:
+        write_json(args.json_path, {
+            "model": model, "slots": args.slots, "max_tokens": args.max_tokens, "repeats": args.repeats,
+            "single": numbers(single_ok, len(single)), "full_load": numbers(full_ok, len(full)),
+            "aggregate_tps": round(aggregate, 2), "single_tps": round(single_tps, 2),
+            "scaling_efficiency": round(aggregate / max(single_tps * args.slots, 0.001), 3),
+            "seconds_per_request_full_load": round(t_full, 2),
+            "max_rate_rps": round(args.slots / t_full, 3),
+        })
 
     print("\nAggregate tokens/s at full load : {:.1f}".format(aggregate))
     print("Single-slot tokens/s            : {:.1f}".format(single_tps))
