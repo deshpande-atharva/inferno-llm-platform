@@ -482,6 +482,8 @@ def artillery(ctx: Ctx, test_id: str, yml: str) -> dict[str, Any]:
                cwd=ORIG / "load-test", timeout=ctx.timeout_s)
     ctx.write_log(test_id, "exit {}\n{}".format(proc.returncode, proc.stdout[-6000:] + proc.stderr[-2000:]))
     check(proc.returncode == 0 and report.exists(), "artillery exit {}".format(proc.returncode))
+    # Artillery writes its report itself (target URL in it): redact the token there too.
+    report.write_text(ctx.redact(report.read_text()))
     counters = json.loads(report.read_text())["aggregate"].get("counters", {})
     codes = {int(k.rsplit(".", 1)[1]): v for k, v in counters.items() if k.startswith("http.codes.")}
     errors = {k: v for k, v in counters.items() if k.startswith("errors.")}
