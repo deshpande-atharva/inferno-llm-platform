@@ -18,10 +18,16 @@ const config: NextConfig = {
   ...(process.env.NODE_ENV === "development"
     ? {
         async rewrites() {
-          return [
-            { source: "/v1/:path*", destination: `${GATEWAY}/v1/:path*` },
-            { source: "/idp/:path*", destination: `${ISSUER}/idp/:path*` },
-          ];
+          return {
+            // public/config.json registers the alb origin (127.0.0.1:8080); dev
+            // mode on :3000 has its own registered URIs in config.dev.json.
+            beforeFiles: [{ source: "/config.json", destination: "/config.dev.json" }],
+            afterFiles: [
+              { source: "/v1/:path*", destination: `${GATEWAY}/v1/:path*` },
+              { source: "/idp/:path*", destination: `${ISSUER}/idp/:path*` },
+            ],
+            fallback: [],
+          };
         },
       }
     : {}),
