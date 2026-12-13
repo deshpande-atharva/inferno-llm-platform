@@ -34,6 +34,10 @@ def grade(qid, text, runner=LOCAL):
     ("math-05", "48*37 = 1,776 so 1,776 - 125 = 1,651", True),     # no Answer: line -> last number
     ("math-09", "x = 4\nAnswer: x = 4", True),
     ("math-09", "Answer: -4", False),
+    ("math-09", "Answer: 7/3", False),
+    ("math-04", "Answer: 25/4 cups", True),
+    ("math-04", "Answer: 25 / 4", True),
+    ("math-02", "27/3 = 9 groups, 9 x 2 = 18\nAnswer: 18", True),
     ("reason-07", "Counting forward...\nAnswer: **Friday**.", True),
     ("reason-07", "Answer: Thursday", False),
     ("reason-09", "B) At most 1% ...", True),
