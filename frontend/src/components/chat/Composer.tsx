@@ -86,13 +86,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
   const over = maxInputTokens ? tokens > maxInputTokens : false;
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-3 pb-[max(env(safe-area-inset-bottom),12px)] sm:px-6">
+    <div className="column pb-[max(env(safe-area-inset-bottom),16px)]">
       <form
         onSubmit={(e) => {
           e.preventDefault();
           submit();
         }}
-        className={`flex items-end gap-2 rounded-2xl border bg-card p-2 pl-4 shadow-card transition focus-within:border-line-strong ${over ? "border-danger" : "border-line"}`}
+        className={`flex items-end gap-2 rounded-xl border bg-card p-2 pl-4 shadow-card transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent ${over ? "border-danger" : "border-field"}`}
       >
         <label htmlFor="composer" className="sr-only">
           Message Inferno
@@ -116,14 +116,14 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             }
           }}
           placeholder="Ask anything"
-          className="quiet-scroll max-h-[40vh] min-h-[28px] flex-1 resize-none bg-transparent py-2 text-[15px] leading-relaxed text-ink outline-none placeholder:text-muted disabled:cursor-not-allowed"
+          className="quiet-scroll max-h-[40vh] min-h-6 flex-1 resize-none bg-transparent py-2 text-lg text-ink outline-none focus-visible:outline-none placeholder:text-muted disabled:cursor-not-allowed"
           aria-describedby="composer-hint"
         />
         {busy ? (
           <button
             type="button"
             onClick={onStop}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-ink text-paper transition hover:opacity-90"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-ink text-paper transition-opacity hover:opacity-90"
             aria-label="Stop the answer (Esc)"
             title="Stop (Esc)"
             data-testid="stop"
@@ -134,30 +134,30 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           <button
             type="submit"
             disabled={disabled || !text.trim()}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-ember text-white transition hover:brightness-105 disabled:bg-line-strong disabled:text-paper"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-accent text-accent-fg transition-opacity hover:opacity-90 disabled:bg-paper-2 disabled:text-muted"
             aria-label="Send (Enter)"
             title="Send (Enter)"
             data-testid="send"
           >
-            <ArrowUp className="h-[18px] w-[18px]" aria-hidden />
+            <ArrowUp className="h-4 w-4" aria-hidden />
           </button>
         )}
       </form>
-      <div id="composer-hint" className="mt-1.5 flex justify-between px-2 text-[11px] text-muted">
+      <div id="composer-hint" className="mt-2 flex h-4 justify-between px-1 text-xs text-muted">
         {disabled && disabledReason ? (
-          <span className="text-ember-ink" data-testid="composer-paused">{disabledReason}</span>
+          <span data-testid="composer-paused">{disabledReason}</span>
         ) : (
         <span className="hidden sm:inline">
-          <kbd className="num">Enter</kbd> to send, <kbd className="num">Shift+Enter</kbd> for a new line
+          Enter to send, Shift+Enter for a new line
           {busy && (
             <>
-              , <kbd className="num">Esc</kbd> to stop
+              , Esc to stop
             </>
           )}
         </span>
         )}
         {text.length > 400 && (
-          <span className={`num ${over ? "text-danger" : near ? "text-amber" : ""}`}>
+          <span className={`num ${over ? "text-danger" : near ? "text-ink" : ""}`}>
             ~{tokens.toLocaleString()} {maxInputTokens ? `/ ${maxInputTokens.toLocaleString()} ` : ""}tokens
           </span>
         )}

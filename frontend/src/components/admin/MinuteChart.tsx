@@ -26,7 +26,7 @@ function clock(t: number): string {
   return new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-/** Stacked bars per minute: admitted (slate, bottom) + 429s (ember, top).
+/** Stacked bars per minute: admitted (neutral, bottom) + 429s (danger, top).
  *  Two series only; the 429 breakdown by limit is in the tooltip, the
  *  LimitBars list and the table view. */
 export function MinuteChart({ minutes }: { minutes: AdminMinute[] }) {
@@ -47,9 +47,9 @@ export function MinuteChart({ minutes }: { minutes: AdminMinute[] }) {
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink-2">
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-admitted" aria-hidden />Admitted</span>
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-rejected" aria-hidden />Rejected (429)</span>
-        <button onClick={() => setAsTable((t) => !t)} className="ml-auto text-xs font-medium text-muted underline underline-offset-4 hover:text-ink">
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-admitted" aria-hidden />Admitted</span>
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-rejected" aria-hidden />Rejected (429)</span>
+        <button onClick={() => setAsTable((t) => !t)} className="ml-auto text-xs text-muted underline underline-offset-4 hover:text-ink">
           {asTable ? "Show chart" : "Show as table"}
         </button>
       </div>
@@ -75,7 +75,7 @@ export function MinuteChart({ minutes }: { minutes: AdminMinute[] }) {
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeWidth="1" />
-                <text x={PAD.l - 6} y={y(t) + 3.5} textAnchor="end" className="num" fontSize="10" fill="var(--muted)">{Math.round(t)}</text>
+                <text x={PAD.l - 6} y={y(t) + 3.5} textAnchor="end" className="num" fontSize="11" fill="var(--muted)">{Math.round(t)}</text>
               </g>
             ))}
             {minutes.map((m, i) => {
@@ -92,16 +92,16 @@ export function MinuteChart({ minutes }: { minutes: AdminMinute[] }) {
                   {m.admitted > 0 && <Bar x={cx - bw / 2} y={yA} w={bw} h={y(0) - yA} fill="var(--series-admitted)" roundTop={rej === 0} />}
                   {rej > 0 && <Bar x={cx - bw / 2} y={yT} w={bw} h={yA - yT - gap} fill="var(--series-rejected)" roundTop />}
                   {(i === 0 || i === minutes.length - 1 || i % 5 === 0) && (
-                    <text x={cx} y={H - 6} textAnchor="middle" className="num" fontSize="10" fill="var(--muted)">{clock(m.t)}</text>
+                    <text x={cx} y={H - 6} textAnchor="middle" className="num" fontSize="11" fill="var(--muted)">{clock(m.t)}</text>
                   )}
                 </g>
               );
             })}
           </svg>
           {hm && hover !== null && (
-            <div className="num pointer-events-none absolute top-0 z-10 min-w-40 rounded-lg border border-line bg-card p-2.5 text-[11px] shadow-card"
+            <div className="num pointer-events-none absolute top-0 z-10 min-w-40 rounded-md border border-line bg-card p-2 text-xs shadow-card"
               style={{ left: `${((PAD.l + slot * hover + slot / 2) / W) * 100}%`, transform: `translateX(${hover > n / 2 ? "-105%" : "5%"})` }}>
-              <p className="mb-1 font-semibold text-ink">{clock(hm.t)}</p>
+              <p className="mb-1 font-medium text-ink">{clock(hm.t)}</p>
               <p className="flex justify-between gap-4 text-ink-2"><span>Admitted</span><span>{hm.admitted}</span></p>
               <p className="flex justify-between gap-4 text-ink-2"><span>Rejected</span><span>{rejectedOf(hm)}</span></p>
               {LIMIT_ORDER.filter((l) => hm.rejected[l]).map((l) => (
@@ -134,10 +134,10 @@ export function LimitBars({ rejected }: { rejected: Record<string, number> }) {
           <li key={l} data-testid={`limit-${l}`}>
             <div className="mb-1 flex justify-between text-xs">
               <span className="text-ink-2">{LIMIT_LABEL[l]}</span>
-              <span className={`num ${v ? "font-semibold text-ink" : "text-muted"}`}>{v}</span>
+              <span className={`num ${v ? "text-ink" : "text-muted"}`}>{v}</span>
             </div>
-            <span className="block h-1.5 overflow-hidden rounded-full bg-line">
-              <span className="block h-full rounded-full bg-rejected transition-[width] duration-500" style={{ width: `${(v / max) * 100}%` }} />
+            <span className="block h-1 overflow-hidden rounded-full bg-line">
+              <span className="block h-full rounded-full bg-rejected transition-[width] duration-200" style={{ width: `${(v / max) * 100}%` }} />
             </span>
           </li>
         );

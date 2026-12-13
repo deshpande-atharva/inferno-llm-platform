@@ -12,9 +12,10 @@ const answer = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   ...over,
 });
 
-test("markdown and a highlighted code block with a copy button", () => {
+test("markdown and a highlighted code block with a copy button", async () => {
   render(<MessageView m={answer()} showStats={false} />);
-  expect(screen.getByText("world").tagName).toBe("STRONG");
+  // The renderer is a lazy chunk; plain text shows until it arrives.
+  expect((await screen.findByText("world", undefined, { timeout: 5000 })).tagName).toBe("STRONG");
   expect(screen.getByText("python")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument();
 });
@@ -34,7 +35,7 @@ test.each([
 test("no badge when complete; stats when enabled", () => {
   render(<MessageView m={answer({ meta: { outputTokens: 42, tokensPerSecond: 17.94, ttftMs: 412 } })} showStats />);
   expect(screen.queryByTestId("truncated-badge")).toBeNull();
-  expect(screen.getByText(/42 tok\s+\/\s+17\.9 tok\/s\s+\/\s+first token 0\.41 s/)).toBeInTheDocument();
+  expect(screen.getByText(/42 tok . 17\.9 tok\/s . first token 0\.41 s/)).toBeInTheDocument();
 });
 
 test("blocked answers never show their text", () => {

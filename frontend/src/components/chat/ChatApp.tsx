@@ -6,7 +6,7 @@ import { ShortcutsDialog } from "@/components/ShortcutsDialog";
 import { useInferno } from "@/lib/session";
 import { useSettings } from "@/lib/settings";
 import { useChat } from "@/lib/useChat";
-import { copyText } from "./Markdown";
+import { copyText } from "./CopyButton";
 import { Composer, type ComposerHandle } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { MessageView } from "./MessageView";
@@ -33,6 +33,12 @@ export function ChatApp() {
   const composer = useRef<ComposerHandle>(null);
   const sidebar = useRef<SidebarHandle>(null);
   const name = me ? displayName(auth, me.user_id) : "";
+
+  // The Markdown renderer (with highlight.js) is a separate chunk: fetched
+  // right after first paint, long before most first answers arrive.
+  useEffect(() => {
+    void import("./Markdown");
+  }, []);
 
   // ------------------------------------------------------ auto-scroll
   const scrollToEnd = useCallback((smooth = false) => {
@@ -143,13 +149,13 @@ export function ChatApp() {
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-3 sm:px-4">
           <button
             onClick={() => (window.innerWidth >= 1024 ? setCollapsed((c) => !c) : setDrawer(true))}
-            className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-paper-2 hover:text-ink"
+            className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-paper-2 hover:text-ink"
             aria-label="Toggle the conversation list (Ctrl+B)"
             title="Conversations (Ctrl+B)"
           >
-            <PanelLeft className="h-[18px] w-[18px]" aria-hidden />
+            <PanelLeft className="h-4 w-4" aria-hidden />
           </button>
-          <h2 className="min-w-0 flex-1 truncate text-[15px] font-medium" data-testid="conversation-title">
+          <h2 className="min-w-0 flex-1 truncate text-base font-medium" data-testid="conversation-title">
             {title}
           </h2>
           <HeaderUsage
@@ -157,19 +163,19 @@ export function ChatApp() {
           />
           <button
             onClick={() => setShortcuts(true)}
-            className="hidden h-8 w-8 place-items-center rounded-lg text-muted hover:bg-paper-2 hover:text-ink sm:grid"
+            className="hidden h-8 w-8 place-items-center rounded-md text-muted hover:bg-paper-2 hover:text-ink sm:grid"
             aria-label="Keyboard shortcuts (Ctrl+/)"
             title="Keyboard shortcuts (Ctrl+/)"
           >
-            <Keyboard className="h-[18px] w-[18px]" aria-hidden />
+            <Keyboard className="h-4 w-4" aria-hidden />
           </button>
         </header>
 
         <div ref={scroller} onScroll={onScroll} className="quiet-scroll relative flex flex-1 flex-col overflow-y-auto">
           {showEmpty ? (
-            <EmptyState name={name.split(" ")[0] ?? name} onPick={chat.putInComposer} />
+            <EmptyState onPick={chat.putInComposer} />
           ) : (
-            <div className="mx-auto w-full max-w-3xl flex-1 space-y-7 px-4 pt-8 pb-10 sm:px-8" aria-live="polite">
+            <div className="column flex-1 space-y-6 pt-8 pb-8">
               {chat.convState === "loading" && chat.messages.length === 0 && <TranscriptSkeleton />}
               {typeof chat.convState === "object" && (
                 <ConversationProblem kind={chat.convState.kind} onRetry={() => void chat.reloadConversation()} onNew={chat.newChat} />
@@ -178,9 +184,10 @@ export function ChatApp() {
                 <MessageView key={m.id} m={m} showStats={settings.showStats} />
               ))}
               {chat.phase === "sending" && (
-                <div className="flex gap-3.5" data-testid="sending">
-                  <span className="mt-[7px] h-2.5 w-2.5 shrink-0 rounded-[3px] bg-ember animate-ember" aria-hidden />
+                // Same box as an assistant message that is waiting: no jump when the stream opens.
+                <div data-testid="sending">
                   <SendingLabel />
+                  <div className="mt-2 h-8" />
                 </div>
               )}
               <NoticeSlot chat={chat} />
@@ -189,12 +196,13 @@ export function ChatApp() {
           {!pinned && chat.phase === "streaming" && (
             <button
               onClick={() => (setPinned(true), scrollToEnd(true))}
-              className="sticky bottom-3 mx-auto flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1.5 text-xs shadow-card"
+              className="sticky bottom-4 mx-auto flex h-8 items-center gap-1 rounded-md border border-line bg-card px-3 text-sm shadow-card"
             >
               <ArrowDown className="h-3.5 w-3.5" aria-hidden /> Jump to latest
             </button>
           )}
         </div>
+        <StreamAnnouncer chat={chat} />
 
         <Composer
           ref={composer}
@@ -222,9 +230,9 @@ function SendingLabel() {
     return () => clearInterval(t);
   }, []);
   return (
-    <p className="text-[15px] text-muted">
-      {s < 2 ? "Sending" : "Waiting for a free slot"}
-      <span className="num ml-2 text-xs">{s >= 2 ? `${s}s` : ""}</span>
+    <p className="caret-alone h-[25.6px] text-lg text-muted">
+      {s < 2 ? "" : "Waiting for a free slot "}
+      <span className="num text-sm">{s >= 2 ? `${s}s` : ""}</span>
     </p>
   );
 }
@@ -232,10 +240,10 @@ function SendingLabel() {
 function TranscriptSkeleton() {
   return (
     <div className="space-y-6" aria-label="Loading the conversation">
-      <div className="ml-auto h-10 w-1/2 animate-pulse rounded-2xl bg-line/60" />
-      <div className="space-y-2">
+      <div className="ml-auto h-10 w-1/2 rounded-xl bg-line/60" />
+      <div className="space-y-3">
         {[92, 80, 64].map((w) => (
-          <div key={w} className="h-3.5 animate-pulse rounded bg-line/60" style={{ width: `${w}%` }} />
+          <div key={w} className="h-4 rounded-sm bg-line/60" style={{ width: `${w}%` }} />
         ))}
       </div>
     </div>
@@ -245,17 +253,39 @@ function TranscriptSkeleton() {
 function ConversationProblem({ kind, onRetry, onNew }: { kind: string; onRetry: () => void; onNew: () => void }) {
   const gone = kind === "not_found";
   return (
-    <div className="rounded-2xl border border-line bg-card p-6 text-center shadow-card">
-      <p className="display text-xl">{gone ? "This conversation isn't here" : "Couldn't open this conversation"}</p>
-      <p className="mt-1.5 text-sm text-muted">
-        {gone ? "It may have been deleted, or it belongs to another account." : "The conversation store did not answer."}
+    <div className="rounded-xl border border-line p-6">
+      <p className="text-lg font-medium">{gone ? "This conversation isn't here" : "Couldn't open this conversation"}</p>
+      <p className="mt-1 text-base text-muted">
+        {gone ? "It may have been deleted, or it belongs to another account." : "The conversation store didn't answer."}
       </p>
       <button
         onClick={gone ? onNew : onRetry}
-        className="mt-4 rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-paper hover:opacity-90"
+        className="mt-4 h-8 rounded-md bg-accent px-3 text-base font-medium text-accent-fg hover:opacity-90"
       >
         {gone ? "Start a new chat" : "Try again"}
       </button>
     </div>
   );
 }
+
+/** Screen readers: one polite announcement when an answer starts and the
+ *  whole answer when it ends (token-by-token updates would be noise). */
+function StreamAnnouncer({ chat }: { chat: ReturnType<typeof useChat> }) {
+  const [text, setText] = useState("");
+  const prev = useRef(chat.phase);
+  useEffect(() => {
+    if (prev.current === chat.phase) return;
+    if (chat.phase === "streaming") setText("Inferno is answering.");
+    if (chat.phase === "idle" && prev.current !== "idle") {
+      const last = [...chat.messages].reverse().find((m) => m.role === "assistant");
+      setText(last?.content ? `Answer: ${last.content}` : "");
+    }
+    prev.current = chat.phase;
+  }, [chat.phase, chat.messages]);
+  return (
+    <div className="sr-only" aria-live="polite" aria-atomic="true">
+      {text}
+    </div>
+  );
+}
+

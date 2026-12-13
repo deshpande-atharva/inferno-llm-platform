@@ -28,24 +28,20 @@ export function useLiveUsage(usage: Usage | null): Usage | null {
   };
 }
 
-/** Bar color: ember while plenty is left, amber when low, danger when empty. */
+/** How full a bucket is, for the text (the bar itself never changes color). */
 export function heat(m: Meter): "ok" | "low" | "empty" {
   const f = fraction(m);
   return f <= 0 ? "empty" : f < 0.25 ? "low" : "ok";
 }
 
-const FILL = { ok: "bg-ember", low: "bg-amber", empty: "bg-danger" };
-
-export function Bar({ m, highlight = false, thin = false }: { m: Meter; highlight?: boolean; thin?: boolean }) {
+/** A neutral bar: what is left of one limit. Same color at every level. */
+export function Bar({ m, thin = false }: { m: Meter; highlight?: boolean; thin?: boolean }) {
   const f = fraction(m);
   return (
-    <span
-      className={`relative block overflow-hidden rounded-full bg-line ${thin ? "h-1" : "h-1.5"} ${highlight ? "ring-2 ring-ember/50" : ""}`}
-      aria-hidden
-    >
+    <span className={`relative block overflow-hidden rounded-full bg-line ${thin ? "h-0.5" : "h-1"}`} aria-hidden>
       <span
-        className={`absolute inset-y-0 left-0 rounded-full ${FILL[heat(m)]} transition-[width] duration-700 ease-out`}
-        style={{ width: `${Math.max(f > 0 ? 3 : 0, f * 100)}%` }}
+        className="absolute inset-y-0 left-0 rounded-full bg-ink-2 transition-[width] duration-200 ease-out"
+        style={{ width: `${Math.max(0, f * 100)}%` }}
       />
     </span>
   );
@@ -53,32 +49,31 @@ export function Bar({ m, highlight = false, thin = false }: { m: Meter; highligh
 
 export function UsageDetails({ usage, tier, highlight }: { usage: Usage; tier: string; highlight?: MeterKey | null }) {
   return (
-    <div className="space-y-3.5" data-testid="usage-details">
+    <div className="space-y-4" data-testid="usage-details">
       {METERS.map(({ key, label }) => {
         const m = usage[key];
         const low = heat(m) !== "ok";
         return (
           <div key={key}>
-            <div className="mb-1 flex items-baseline justify-between text-xs">
-              <span className={`font-medium ${highlight === key ? "text-ember-ink" : "text-ink-2"}`}>{label}</span>
-              <span className={`num ${low ? "text-amber" : "text-muted"}`} data-testid={`usage-${key}`}>
+            <div className="mb-2 flex items-baseline justify-between text-sm">
+              <span className={highlight === key ? "font-medium text-ink" : "text-ink-2"}>{label}</span>
+              <span className={`num text-xs ${low ? "text-ink" : "text-muted"}`} data-testid={`usage-${key}`}>
                 {Math.max(0, m.remaining).toLocaleString()} / {m.limit.toLocaleString()}
-                {m.remaining < 0 && <span className="text-danger"> ({m.remaining.toLocaleString()} owed)</span>}
+                {m.remaining < 0 && <span> ({m.remaining.toLocaleString()} owed)</span>}
               </span>
             </div>
-            <Bar m={m} highlight={highlight === key} />
+            <Bar m={m} />
           </div>
         );
       })}
-      <div className="flex items-baseline justify-between text-xs">
-        <span className={`font-medium ${highlight === "concurrency" ? "text-ember-ink" : "text-ink-2"}`}>Answers at once</span>
-        <span className="num text-muted">
+      <div className="flex items-baseline justify-between text-sm">
+        <span className={highlight === "concurrency" ? "font-medium text-ink" : "text-ink-2"}>Answers at once</span>
+        <span className="num text-xs text-muted">
           {usage.concurrency.limit - usage.concurrency.remaining} of {usage.concurrency.limit} in use
         </span>
       </div>
-      <p className="border-t border-line pt-3 text-[11px] leading-relaxed text-muted">
-        <span className="font-semibold text-ink-2">{tier}</span> tier. Limits are per minute and refill continuously, so
-        there is no reset hour. Output is charged while it streams.
+      <p className="border-t border-line pt-3 text-xs text-muted">
+        {tier[0]?.toUpperCase() + tier.slice(1)} tier. Limits refill continuously over a minute.
       </p>
     </div>
   );

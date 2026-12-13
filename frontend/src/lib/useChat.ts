@@ -344,35 +344,49 @@ export function useChat() {
   }, [notice, putInComposer]);
 
   // ----------------------------------------------------- rename / delete
+  // Rename and delete are optimistic: the list changes at once and rolls
+  // back (the caller shows the error) if the gateway refuses.
   const rename = useCallback(
     async (id: string, title: string): Promise<GatewayError | null> => {
+      const before = conversations.find((c) => c.id === id);
+      setConversations((list) => list.map((c) => (c.id === id ? { ...c, title } : c)));
       try {
         const conv = await api.renameConversation(id, title);
         setConversations((list) => list.map((c) => (c.id === id ? conv : c)));
         return null;
       } catch (e) {
+        if (before) setConversations((list) => list.map((c) => (c.id === id ? before : c)));
         if (handleAuth(e)) return null;
         return e instanceof GatewayError ? e : new GatewayError({ kind: "unknown", status: 0 });
       }
     },
-    [api, handleAuth],
+    [api, conversations, handleAuth],
   );
 
   const remove = useCallback(
     async (id: string): Promise<GatewayError | null> => {
+      const index = conversations.findIndex((c) => c.id === id);
+      const before = conversations[index];
+      setConversations((list) => list.filter((c) => c.id !== id));
+      if (currentRef.current === id) select(null);
       try {
         await api.deleteConversation(id);
       } catch (e) {
         if (handleAuth(e)) return null;
         if (!(e instanceof GatewayError && e.kind === "not_found")) {
+          if (before) {
+            setConversations((list) => {
+              const next = list.filter((c) => c.id !== id);
+              next.splice(Math.min(index, next.length), 0, before);
+              return next;
+            });
+          }
           return e instanceof GatewayError ? e : new GatewayError({ kind: "unknown", status: 0 });
         }
       }
-      setConversations((list) => list.filter((c) => c.id !== id));
-      if (currentRef.current === id) select(null);
       return null;
     },
-    [api, handleAuth, select],
+    [api, conversations, handleAuth, select],
   );
 
   return {
