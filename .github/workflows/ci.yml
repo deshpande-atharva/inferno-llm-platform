@@ -77,8 +77,11 @@ jobs:
 
       - name: Install CDK
         run: |
-          pip install -r cdk/requirements.txt
+          pip install -r cdk/requirements.txt pytest
           npm install -g aws-cdk@2
+
+      - name: CDK template tests
+        run: python -m pytest cdk/tests
 
       - name: cdk synth
         working-directory: cdk

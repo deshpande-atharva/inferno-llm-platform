@@ -32,6 +32,7 @@ from aws_cdk import (
 from constructs import Construct
 from inferno_constructs.cache import RedisCache
 from inferno_constructs.store import GatewayStore
+from inferno_constructs.web import WebAuth, WebSite
 
 # Explicit mapping: CDK construct name -> services/ directory.
 # Do not derive directory names with string manipulation (see Week 4 notes).
@@ -41,6 +42,8 @@ SERVICE_DIRS = {
     "ModelFetcher": "model_fetcher",
 }
 SERVICES_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "services")
+# The UI's static export (cd frontend && npm run build). Optional at synth time.
+SITE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend", "out")
 
 METRIC_NAMESPACE = "INFO7375/LLM"
 
@@ -131,6 +134,18 @@ DEFAULTS = {
     # Network / lifecycle
     "alb_idle_timeout_s": "60",       # SPEC: applies to BOTH ALBs
     "health_grace_s": "240",          # SPEC: seconds before ECS trusts health checks
+    # Phase 5: chat UI (Cognito + S3 + CloudFront). inferno_constructs/web.py.
+    "web_enabled": "true",            # SPEC: false = API only (no Cognito, no CloudFront)
+    "cognito_domain_prefix": "",      # SPEC: Hosted UI prefix; empty = inferno-<account id>
+    "cognito_self_signup": "false",   # SPEC: false = an admin creates users (course demo)
+    "cognito_access_token_min": "60",  # SPEC: access/ID token lifetime (the UI refreshes)
+    "cognito_refresh_token_days": "1",  # SPEC: refresh token lifetime = longest session
+    # SPEC: CloudFront's longest wait for origin bytes (max 60 without a quota
+    # increase). Like alb_idle_timeout_s it is a SILENCE limit, so a stream that
+    # keeps sending lives on; a first token slower than this is a 504 (Scenario C).
+    "cloudfront_origin_read_timeout_s": "60",
+    "cloudfront_origin_keepalive_s": "60",  # SPEC: reuse CloudFront -> ALB connections
+    "cloudfront_price_class": "100",  # SPEC: 100 (NA + EU, cheapest) | 200 | all edge locations
 }
 
 
@@ -309,6 +324,17 @@ class LlmServingStack(Stack):
         # Phase 3c: DynamoDB table (keys + conversations), gateway VPC endpoint.
         store = GatewayStore(self, "Store", vpc=vpc, removal=ctx("table_removal"))
 
+        # Phase 5: Cognito before the gateway (it verifies the pool's JWTs).
+        web_enabled = ctx("web_enabled").lower() == "true"
+        web_auth = WebAuth(
+            self,
+            "WebAuth",
+            domain_prefix=ctx("cognito_domain_prefix"),
+            self_signup=ctx("cognito_self_signup").lower() == "true",
+            access_token_min=ctx_int("cognito_access_token_min"),
+            refresh_token_days=ctx_int("cognito_refresh_token_days"),
+        ) if web_enabled else None
+
         gw_task = ecs.FargateTaskDefinition(
             self,
             "GatewayTask",
@@ -316,7 +342,7 @@ class LlmServingStack(Stack):
             memory_limit_mib=ctx_int("gateway_memory"),
             runtime_platform=x86,
         )
-        gw_task.add_container(
+        gw_container = gw_task.add_container(
             "Gateway",
             image=image_for("Gateway"),
             essential=True,
@@ -350,6 +376,9 @@ class LlmServingStack(Stack):
                 "DISCONNECT_POLL_S": ctx("disconnect_poll_s"),
                 # api_key mode looks keys up in the DynamoDB table (Phase 3c).
                 "AUTH_MODE": ctx("auth_mode"),
+                # jwt: the Cognito pool (JWT_AUDIENCE = app client id, added below).
+                "JWT_JWKS_URL": web_auth.jwks_url if web_auth else "",
+                "JWT_ISSUER": web_auth.issuer if web_auth else "",
                 "JWT_JWKS_CACHE_S": ctx("jwt_jwks_cache_s"),
                 "JWT_LEEWAY_S": ctx("jwt_leeway_s"),
                 "JWT_GROUPS_CLAIM": ctx("jwt_groups_claim"),
@@ -422,6 +451,20 @@ class LlmServingStack(Stack):
             health_check=elbv2.HealthCheck(path="/health", interval=Duration.seconds(15)),
             deregistration_delay=Duration.seconds(30),
         )
+
+        # Phase 5: the UI. CloudFront: / from S3, /v1/* to the public ALB.
+        if web_auth is not None:
+            site = WebSite(
+                self,
+                "WebSite",
+                auth=web_auth,
+                alb=public_alb,
+                origin_read_timeout_s=ctx_int("cloudfront_origin_read_timeout_s"),
+                origin_keepalive_s=ctx_int("cloudfront_origin_keepalive_s"),
+                price_class=ctx("cloudfront_price_class"),
+                site_dir=SITE_DIR,
+            )
+            gw_container.add_environment("JWT_AUDIENCE", site.client.user_pool_client_id)
 
         # ------------------------------------------------------------------
         # Dashboard
