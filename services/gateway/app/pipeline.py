@@ -55,6 +55,11 @@ from app.safety import Block, SafetyFilter, StreamGuard
 from app.stats import NoopStatsRecorder, StatsRecorder
 from app.tokens import TokenCount, TokenCounter, estimate_tokens
 
+# Upstream statuses that mean "this pool cannot take the request right now"
+# (connection refused/unreachable, ALB with no healthy target, llama-server
+# still loading): before the first token the request may move to fast.
+POOL_DOWN_STATUSES = (502, 503)
+
 # Status logged when the client went away before the answer was complete
 # (nginx convention; never sent, the client is gone).
 CLIENT_CLOSED = 499
@@ -297,7 +302,7 @@ class ChatPipeline:
         gen_s = max((total_ms - (stats["ttft_ms"] or 0)) / 1000, 0.001)
         tps = stats["output_tokens"] / gen_s if stats["output_tokens"] else 0.0
         stats["tokens_per_second"] = round(tps, 2)
-        values = {"TotalMs": total_ms, "OutputTokens": stats["output_tokens"]}
+        values: dict[str, float] = {"TotalMs": total_ms, "OutputTokens": stats["output_tokens"]}
         if stats["ttft_ms"] is not None:
             values["TTFTms"] = stats["ttft_ms"]
             values["OutputTokensPerSecond"] = tps
@@ -305,7 +310,7 @@ class ChatPipeline:
             values["UpstreamErrors"] = 1
         if status == CLIENT_CLOSED:
             values["ClientDisconnects"] = 1
-        self.metrics.emit(**values)
+        self.metrics.emit_dims({"Pool": stats.get("model_served") or FAST}, **values)
         count: TokenCount | None = stats.get("input_count")
         log(
             event="request_complete",
@@ -347,6 +352,12 @@ class ChatPipeline:
         """Which pool serves `model`. Raises PoolUnavailable."""
         return self.pools.route(model)
 
+    def note_fallback(self, identity: Identity, route: Route, status: int | None = None) -> None:
+        self.metrics.emit_dims({"Pool": route.requested, "Reason": route.fallback_reason or "unknown"},
+                               PoolFallbacks=1)
+        log(event="pool_fallback", user_id=identity.user_id, model=route.requested, served=route.served,
+            reason=route.fallback_reason, upstream_status=status)
+
     def pool_unavailable(self, identity: Identity, exc: PoolUnavailable) -> JSONResponse:
         self.metrics.emit_dims({"Pool": exc.requested}, PoolUnavailable=1)
         log(event="pool_unavailable", user_id=identity.user_id, model=exc.requested, reason=exc.reason)
@@ -386,8 +397,7 @@ class ChatPipeline:
                 route = self.route(model or FAST)
             except PoolUnavailable as exc:
                 return await self.rejected_unavailable(identity, exc, hooks)
-        pool_name = route.served
-        pool_fields = {} if model is None else {"model": route.served, "fallback": route.fallback}
+        pool_name = route.served  # the pool that counts tokens (same tokenizer family across pools)
         pool_headers = {"x-model-pool": route.served}
 
         async def rejected(resp: Response) -> Response:
@@ -458,13 +468,19 @@ class ChatPipeline:
         admission = route.pool.admission
         t0 = time.perf_counter()
         lease = await admission.try_acquire()
+        if lease is None and self.pools.can_fall_back(route):
+            # gpu_fallback=cpu: the smart pool is full, the fast pool may have room.
+            fast = self.pools[FAST]
+            lease = await fast.admission.try_acquire()
+            if lease is not None:
+                route, admission = Route(fast, route.requested, "full"), fast.admission
         timing["admission"] = time.perf_counter() - t0
         if lease is None:
             # Not the user's fault: refund the input charge, free the user's lease.
             with anyio.CancelScope(shield=True):
                 if rate_limiter.enabled and not decision.degraded:
                     await rate_limiter.settle(identity.user_id, decision, -input_charge, 0)
-            metrics.emit(AdmissionRejected=1)
+            metrics.emit_dims({"Pool": route.requested}, AdmissionRejected=1)
             metrics.emit_dims({"LimitType": "overloaded"}, RateLimited429=1)
             self.stats.record(identity.user_id, identity.tier, **{"429:overloaded": 1})
             log(event="admission_rejected", user_id=identity.user_id, pool=pool_name, limit=admission.limit,
@@ -480,16 +496,50 @@ class ChatPipeline:
         self.stats.record(identity.user_id, identity.tier, admitted=1)
         stats = new_stats(identity.user_id, stream)
         stats["input_count"] = count
-        stats["model_requested"], stats["model_served"] = route.requested, route.served
-        stats["fallback_reason"] = route.fallback_reason
-        stats["client"] = self.client(pool_name)
+        held = {"admission": admission, "lease": lease}
+        result = TurnResult(admitted=True, status=200)
+
+        def apply_route(r: Route) -> None:
+            """Where the answer comes from: stats, result, the pool fields and header."""
+            stats["model_requested"], stats["model_served"] = r.requested, r.served
+            stats["fallback_reason"] = r.fallback_reason
+            stats["client"] = self.client(r.served)
+            result.model = r.served
+            pool_headers["x-model-pool"] = r.served
+            if model is not None:
+                hooks.extra.update({"model": r.served, "fallback": r.fallback})
+
+        apply_route(route)
+        if route.fallback:
+            self.note_fallback(identity, route)
+
+        async def on_pool_error(exc: UpstreamError) -> InferenceClient | None:
+            """The pool failed before the first token (502/503: unreachable,
+            no healthy target, loading). Mark it down; with gpu_fallback=cpu move
+            a smart request to fast ONCE, if fast has room."""
+            nonlocal route
+            route.pool.health.mark_down("upstream_{}".format(exc.status))
+            if not self.pools.can_fall_back(route):
+                return None
+            fast = self.pools[FAST]
+            new_lease = await fast.admission.try_acquire()
+            if new_lease is None:
+                return None
+            old_admission, old_lease = held["admission"], held["lease"]
+            held.update(admission=fast.admission, lease=new_lease)
+            with anyio.CancelScope(shield=True):
+                await old_admission.release(old_lease)
+            route = Route(fast, route.requested, "upstream_error")
+            apply_route(route)
+            self.note_fallback(identity, route, exc.status)
+            return fast.client
+
+        stats["on_pool_error"] = on_pool_error
         meter = None
         if rate_limiter.enabled and not decision.degraded:
             meter = OutputMeter(rate_limiter, identity.user_id, limits, settings.otpm_charge_every_n,
                                 settings.otpm_exhaustion_policy)
         headers = {**ratelimit_headers(decision), **pool_headers}
-        result = TurnResult(admitted=True, status=200, model=route.served)
-        hooks.extra = {**pool_fields, **hooks.extra}
 
         finished = False
 
@@ -508,7 +558,7 @@ class ChatPipeline:
             finally:
                 t1 = time.perf_counter()
                 try:
-                    await admission.release(lease)
+                    await held["admission"].release(held["lease"])
                 finally:
                     timing["settle"], timing["release"] = t1 - t0, time.perf_counter() - t1
                     self.log_redis_timing(identity, timing, meter)
@@ -563,28 +613,40 @@ class ChatPipeline:
             return text
 
         client: InferenceClient = stats.get("client") or self.inference()
-        events = client.generate(upstream, max_tokens, self.settings.enable_thinking, stats, meter)
-        async with aclosing(events):
-            try:
-                async for kind, value in events:
-                    if kind == "delta":
-                        out, block = guard.feed(value)
-                        if block:
-                            yield ("blocked", block)
+        while True:
+            retry_client: InferenceClient | None = None
+            events = client.generate(upstream, max_tokens, self.settings.enable_thinking, stats, meter)
+            async with aclosing(events):
+                try:
+                    async for kind, value in events:
+                        if kind == "delta":
+                            out, block = guard.feed(value)
+                            if block:
+                                yield ("blocked", block)
+                                return
+                            if out:
+                                yield ("delta", released(out))
+                        elif kind == "rate_limited":
+                            rest = guard.finish()
+                            if rest:
+                                yield ("delta", released(rest))
+                            yield (kind, value)
                             return
-                        if out:
-                            yield ("delta", released(out))
-                    elif kind == "rate_limited":
+                except UpstreamError as exc:
+                    # Phase 6: nothing generated yet and the pool looks down ->
+                    # the pipeline may move the request to fast (once).
+                    on_error = stats.get("on_pool_error")
+                    if on_error is not None and stats["ttft_ms"] is None and exc.status in POOL_DOWN_STATUSES:
+                        stats["on_pool_error"] = None
+                        retry_client = await on_error(exc)
+                    if retry_client is None:
                         rest = guard.finish()
                         if rest:
                             yield ("delta", released(rest))
-                        yield (kind, value)
-                        return
-            except UpstreamError:
-                rest = guard.finish()
-                if rest:
-                    yield ("delta", released(rest))
-                raise
+                        raise
+            if retry_client is None:
+                break
+            client = retry_client
         rest = guard.finish()
         if rest:
             yield ("delta", released(rest))

@@ -34,6 +34,7 @@ SAFETY_MODES = ("off", "input", "input_output", "layered")
 SYSTEM_PROMPT_MODES = ("legacy", "no_secret")
 CLASSIFIER_MODES = ("off", "stub")
 RESERVED_TOKENS_MODES = ("model", "fallback")
+GPU_FALLBACKS = ("none", "cpu")
 
 # The professor's prompt: the secret sits in the context of every request
 # (Break Scenario D). no_secret: same assistant, no staff note at all.
@@ -92,6 +93,10 @@ class Settings:
     inference_slots_smart: int = 2
     inference_count_smart: int = 1
     inference_ctx_smart: int = 8192
+    # smart pool missing, down, full, or failing before the first token:
+    # cpu = the fast pool answers (response says fallback: true) | none = 503 / 429
+    gpu_fallback: str = "cpu"
+    pool_health_poll_s: float = 5.0  # GET /health per pool; a failed poll marks the pool down
     admission_retry_after_s: int = 20
 
     # Phase 3a: authentication
@@ -203,6 +208,8 @@ class Settings:
             inference_slots_smart=int(env.get("INFERENCE_SLOTS_SMART", "2")),
             inference_count_smart=int(env.get("INFERENCE_COUNT_SMART", "1")),
             inference_ctx_smart=int(env.get("INFERENCE_CTX_SMART", "8192")),
+            gpu_fallback=_choice("GPU_FALLBACK", env.get("GPU_FALLBACK", "cpu"), GPU_FALLBACKS),
+            pool_health_poll_s=float(env.get("POOL_HEALTH_POLL_S", "5")),
             inference_read_timeout_s=float(env.get("INFERENCE_READ_TIMEOUT_S", "60")),
             safety_mode=_choice("SAFETY_MODE", env.get("SAFETY_MODE", cls.safety_mode), SAFETY_MODES),
             enable_thinking=_bool(env.get("ENABLE_THINKING", "false")),

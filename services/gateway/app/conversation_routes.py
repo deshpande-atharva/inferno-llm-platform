@@ -225,7 +225,12 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
             new_msg = {"role": "user", "content": body.content}
             new_tokens = await count_message(new_msg, pool)
             answer_tokens = min(body.max_tokens, settings.max_output_tokens)
-            budget = history_budget(settings.max_input_tokens, route.pool.spec.ctx_per_slot,
+            # gpu_fallback=cpu may move a smart turn to fast after this point
+            # (smart full or failing): the history must fit either pool.
+            ctx_per_slot = route.pool.spec.ctx_per_slot
+            if pipeline.pools.can_fall_back(route):
+                ctx_per_slot = min(ctx_per_slot, pipeline.pools["fast"].spec.ctx_per_slot)
+            budget = history_budget(settings.max_input_tokens, ctx_per_slot,
                                     await pipeline.system_prompt_tokens(pool), answer_tokens)
             history = build_history(stored, new_msg, new_tokens, budget)
             if history is None:
