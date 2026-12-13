@@ -15,13 +15,13 @@ select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["UP032"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["stack", "main", "app", "_gw", "issuer"]
+known-first-party = ["stack", "main", "app", "_gw", "issuer", "inferno_eval"]
 combine-as-imports = true
 
 [tool.pytest.ini_options]
 # Each component keeps its tests next to its code (services/<name>/tests,
 # scripts/tests, cdk/tests). "No tests collected" (exit 5) is treated as a
 # pass by `make test` and CI until the first tests land in Phase 3a.
-testpaths = ["services", "scripts", "cdk"]
+testpaths = ["services", "scripts", "cdk", "eval"]
 norecursedirs = ["cdk.out", "node_modules", ".venv", "models"]
 addopts = "-q --import-mode=importlib"

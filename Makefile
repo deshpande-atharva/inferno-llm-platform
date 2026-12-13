@@ -8,6 +8,7 @@
 #   make measure  measure_throughput -> results/$(RESULTS)/measure.txt
 #   make load-containment / load-collapse   Artillery -> results/$(RESULTS)/*.json + summary.txt
 #                 EXPECT_PROFILE=hardened|professor refuses to start on the wrong stack
+#   make eval-models  Phase 7a eval harness (eval/cli.py): models, platforms, prices
 #
 # The local stack depends on the machine (scripts/local_stack.py):
 #   MACHINE=windows (default off macOS): docker-compose.windows.yml + --profile full,
@@ -59,13 +60,13 @@ READY_TIMEOUT_S ?= 600
 # Extra cdk synth args, e.g. SYNTH_ARGS="-c model_bucket=ci-placeholder"
 SYNTH_ARGS ?=
 
-LINT_PATHS := services scripts cdk
+LINT_PATHS := services scripts cdk eval
 RESULTS_DIR := results/$(RESULTS)
 
-.PHONY: web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
+.PHONY: eval-models web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
 
 help:
-	@sed -n '2,14p' Makefile
+	@sed -n '2,15p' Makefile
 
 check: ascii lint test
 
@@ -187,3 +188,9 @@ load-collapse: verify-profile
 	set -o pipefail; cd load-test && artillery run --output ../$(RESULTS_DIR)/collapse.json \
 	  --target $(URL) $(if $(OVERRIDES),--overrides "$$(cat ../$(OVERRIDES))") load-test.yml | tee ../$(RESULTS_DIR)/collapse.txt
 	$(PYTHON) scripts/summarize_artillery.py $(RESULTS_DIR)/collapse.json --name collapse
+
+# ---- Phase 7a: evaluation harness (eval/cli.py) ----
+EVAL := $(PYTHON) eval/cli.py
+
+eval-models:
+	$(EVAL) models

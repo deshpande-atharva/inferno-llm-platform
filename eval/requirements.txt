@@ -1,0 +1,4 @@
+# Phase 7a evaluation harness (eval/). Runtime deps; dev tools are in requirements-dev.txt.
+httpx>=0.27
+PyYAML>=6.0
+matplotlib>=3.8
