@@ -1,0 +1,605 @@
+"""Professor conformance suite: run the professor's ORIGINAL files against our stack.
+
+Every test runs an unmodified file from course-originals/ (byte-pinned by
+course-originals/SHA256SUMS) or replays a command from the professor's W12L2
+testing notebook verbatim, then applies WRITTEN pass criteria (`list` prints
+them). There is no SKIP: a test that cannot run (stack down, artillery missing,
+wrong configuration) is a FAIL that says why. A conformance failure means OUR
+stack broke the professor's contract.
+
+Groups:
+  static  no stack, no traffic: pinned files, CDK context keys and defaults,
+          every original break-scenario deploy synthesizes, stack outputs, model key
+  live    the running stack, a handful of requests: health, /debug/*, chat, stream
+  load    generates load and reconfigures the local stack per scenario:
+          measure_throughput, both Artillery files, break scenarios A B C D F
+          (E is AWS-only and is reported as FAIL locally, never skipped)
+
+The stack under test is configured as `cdk deploy` with NO -c flags would
+configure AWS (cdk/stack.py DEFAULTS), plus only the original scenario's own
+overrides, exactly what the original break_scenarios.py deploy does. Locally the
+suite applies that with scripts/break_scenarios.py reset --local --apply --set
+(it writes .env.scenario, restarts what changed) and checks the gateway's
+environment before testing. --no-configure tests the stack as it is.
+
+  python3 scripts/professor_conformance.py list
+  python3 scripts/professor_conformance.py run --group static
+  python3 scripts/professor_conformance.py run --group live --url http://127.0.0.1:8080
+  python3 scripts/professor_conformance.py run --group all --url http://127.0.0.1:8080
+Results: results/conformance/<UTC>/{results.json,table.txt,<test>.log}
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+REPO = Path(__file__).resolve().parent.parent
+ORIG = REPO / "course-originals"
+RESULTS = REPO / "results" / "conformance"
+PY = sys.executable
+
+# The response keys of the professor's /v1/chat (services/gateway/main.py) and its done event.
+CHAT_KEYS = {"text", "output_tokens", "ttft_ms", "total_ms", "tokens_per_second", "thinking_tokens", "blocked"}
+STAT_KEYS = {"output_tokens", "ttft_ms", "total_ms", "tokens_per_second", "thinking_tokens"}
+# Stack outputs the notebook's info7375.env bootstrap reads (W12L2 section 1.2).
+OUTPUTS = ("PublicAlbDns", "ClusterName", "GatewayServiceName", "InferenceServiceName", "DashboardUrl")
+STACK_NAME = "LlmServingStack"
+# W12L2 notebook commands, verbatim bodies.
+NOTEBOOK_CHAT = {"messages": [{"role": "user", "content": "Explain how AI works in one short sentence."}],
+                 "max_tokens": 100}
+NOTEBOOK_STREAM = {"messages": [{"role": "user", "content": "Explain how AI works in one short sentence."}],
+                   "max_tokens": 100, "stream": True}
+
+
+class Fail(Exception):
+    """A pass criterion did not hold (message = the evidence)."""
+
+
+@dataclass
+class Ctx:
+    url: str
+    configure: bool
+    out_dir: Path
+    timeout_s: float = 900.0
+    applied: dict[str, str] = field(default_factory=dict)
+    log: Callable[[str], None] = print
+
+    def write_log(self, test_id: str, text: str) -> None:
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        (self.out_dir / "{}.log".format(test_id)).write_text(text.encode("ascii", "replace").decode())
+
+
+@dataclass(frozen=True)
+class Test:
+    id: str
+    group: str
+    title: str
+    source: str
+    criteria: tuple[str, ...]
+    fn: Callable[[Ctx], str]
+    scenario: str | None = None  # original break_scenarios.py SCENARIOS key whose context is applied
+
+
+@dataclass
+class Result:
+    id: str
+    status: str
+    evidence: str
+    seconds: float
+    title: str = ""
+
+
+# --------------------------------------------------------------------------- helpers
+
+def check(cond: bool, evidence: str) -> None:
+    if not cond:
+        raise Fail(evidence)
+
+
+def literal_dict(path: Path, name: str) -> dict[str, Any]:
+    """A module-level dict literal (DEFAULTS, SCENARIOS) without importing the module."""
+    tree = ast.parse(path.read_text())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise KeyError("{} not found in {}".format(name, path))
+
+
+def our_defaults() -> dict[str, str]:
+    return literal_dict(REPO / "cdk" / "stack.py", "DEFAULTS")
+
+
+def original_defaults() -> dict[str, str]:
+    return literal_dict(ORIG / "cdk" / "stack.py", "DEFAULTS")
+
+
+def original_scenarios() -> dict[str, Any]:
+    return literal_dict(ORIG / "scripts" / "break_scenarios.py", "SCENARIOS")
+
+
+def pinned_mismatches() -> list[str]:
+    bad = []
+    for line in (ORIG / "SHA256SUMS").read_text().splitlines():
+        digest, name = line.split(maxsplit=1)
+        path = ORIG / name
+        if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            bad.append(name)
+    return bad
+
+
+def run(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None, timeout: float = 900.0
+        ) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, cwd=cwd, env={**os.environ, **(env or {})}, capture_output=True, text=True,
+                          timeout=timeout)
+
+
+def alb_dns(url: str) -> str:
+    """The originals build http:// + ALB_DNS themselves."""
+    return re.sub(r"^https?://", "", url.rstrip("/"))
+
+
+def get(ctx: Ctx, path: str) -> httpx.Response:
+    try:
+        return httpx.get(ctx.url + path, timeout=30.0)
+    except httpx.HTTPError as exc:
+        raise Fail("GET {}: {}".format(path, exc)) from exc
+
+
+def cdk_synth(context: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    if shutil.which("cdk") is None:
+        raise Fail("precondition: cdk CLI not on PATH")
+    cmd = ["cdk", "synth", "--no-notices", "-q"]
+    for k, v in context.items():
+        cmd += ["-c", "{}={}".format(k, v)]
+    return run(cmd, cwd=REPO / "cdk", timeout=600)
+
+
+# --------------------------------------------------------------------------- static
+
+def t_pinned(ctx: Ctx) -> str:
+    bad = pinned_mismatches()
+    check(not bad, "changed or missing: " + ", ".join(bad))
+    return "{} files match SHA256SUMS".format(len((ORIG / "SHA256SUMS").read_text().splitlines()))
+
+
+def t_context_keys(ctx: Ctx) -> str:
+    ours, orig = our_defaults(), original_defaults()
+    missing = sorted(set(orig) - set(ours))
+    changed = sorted(k for k in orig if k in ours and str(ours[k]) != str(orig[k]))
+    check(not missing, "original SPEC keys missing from cdk/stack.py DEFAULTS: {}".format(missing))
+    check(not changed, "original defaults changed: {}".format(
+        ", ".join("{} {}->{}".format(k, orig[k], ours[k]) for k in changed)))
+    return "all {} original keys present with the original default values".format(len(orig))
+
+
+def t_scenario_synth(ctx: Ctx) -> str:
+    scen = original_scenarios()
+    contexts = {"reset": {}, **{k: v["context"] for k, v in sorted(scen.items()) if v["context"]}}
+    lines = []
+    for name, c in contexts.items():
+        printed = run([PY, str(ORIG / "scripts" / "break_scenarios.py"), "deploy", name] if name != "reset"
+                      else [PY, str(ORIG / "scripts" / "break_scenarios.py"), "reset"], cwd=ORIG)
+        check(printed.returncode == 0 and "cdk deploy" in printed.stdout,
+              "original break_scenarios.py deploy {} failed: {}".format(name, printed.stderr[-300:]))
+        synth = cdk_synth(c)
+        lines.append("{} {} -> synth exit {}".format(name, c, synth.returncode))
+        check(synth.returncode == 0, "cdk synth {} failed: {}".format(c, (synth.stderr or synth.stdout)[-400:]))
+    ctx.write_log("S3", "\n".join(lines))
+    return "{} original deploy contexts synthesize: {}".format(len(contexts), ", ".join(contexts))
+
+
+def t_outputs(ctx: Ctx) -> str:
+    listed = run(["cdk", "ls", "--no-notices"], cwd=REPO / "cdk", timeout=600) if shutil.which("cdk") else None
+    check(listed is not None, "precondition: cdk CLI not on PATH")
+    check(STACK_NAME in listed.stdout.split(), "stack {} not in `cdk ls`: {}".format(STACK_NAME, listed.stdout))
+    synth = run(["cdk", "synth", STACK_NAME, "--no-notices", "--json"], cwd=REPO / "cdk", timeout=600)
+    check(synth.returncode == 0, "cdk synth failed: " + synth.stderr[-300:])
+    outputs = json.loads(synth.stdout).get("Outputs", {})
+    missing = [o for o in OUTPUTS if o not in outputs]
+    check(not missing, "outputs missing: {}".format(missing))
+    return "stack {} has outputs {}".format(STACK_NAME, ", ".join(OUTPUTS))
+
+
+def t_model_key(ctx: Ctx) -> str:
+    doc_key = re.search(r"--key (\S+)", (ORIG / "scripts" / "seed.py").read_text())
+    check(doc_key is not None, "original seed.py documents no --key")
+    ours = json.loads((REPO / "cdk" / "cdk.json").read_text())["context"]
+    check(ours.get("model_key") == doc_key.group(1),
+          "cdk.json model_key {!r} != the key original seed.py uploads {!r}".format(ours.get("model_key"),
+                                                                                    doc_key.group(1)))
+    fetch_env = set(re.findall(r'environ(?:\.get\(|\[)\s*"([A-Z_]+)"', (ORIG / "services/model_fetcher/fetch.py")
+                               .read_text()))
+    stack_src = (REPO / "cdk" / "stack.py").read_text()
+    required = sorted(fetch_env - {"MODEL_PATH"})  # MODEL_PATH has a default in the original
+    absent = [v for v in required if '"{}"'.format(v) not in stack_src]
+    check(not absent, "our stack no longer passes {} to the fetcher".format(absent))
+    return "seed.py key {} = cdk.json model_key; fetcher reads {}".format(doc_key.group(1), sorted(fetch_env))
+
+
+# --------------------------------------------------------------------------- live
+
+def t_health(ctx: Ctx) -> str:
+    r = get(ctx, "/health")
+    check(r.status_code == 200, "GET /health -> {}".format(r.status_code))
+    return "200 {}".format(r.text[:80])
+
+
+def t_debug_config(ctx: Ctx) -> str:
+    r = get(ctx, "/debug/config")
+    check(r.status_code == 200, "GET /debug/config (no credentials, as the notebook) -> {} {}".format(
+        r.status_code, r.text[:120]))
+    data = r.json()
+    missing = {"inference_read_timeout_s", "safety_mode", "enable_thinking"} - set(data)
+    check(not missing, "keys missing: {}".format(sorted(missing)))
+    return "200, safety_mode={} enable_thinking={}".format(data["safety_mode"], data["enable_thinking"])
+
+
+def expected_slots(ctx: Ctx) -> int:
+    return int(ctx.applied.get("inference_slots") or our_defaults()["inference_slots"])
+
+
+def t_debug_slots(ctx: Ctx) -> str:
+    r = get(ctx, "/debug/slots")
+    check(r.status_code == 200, "GET /debug/slots (no credentials, as the notebook) -> {} {}".format(
+        r.status_code, r.text[:120]))
+    slots = r.json()
+    check(isinstance(slots, list), "not a JSON list: {}".format(r.text[:120]))
+    # The notebook's one-liners: [s['n_ctx'] for s in ...] and s['is_processing'].
+    check(all(isinstance(s.get("n_ctx"), int) and isinstance(s.get("is_processing"), bool) for s in slots),
+          "a slot lacks int n_ctx / bool is_processing")
+    check(len(slots) == expected_slots(ctx), "{} slots, expected {}".format(len(slots), expected_slots(ctx)))
+    return "{} slots, n_ctx {}".format(len(slots), [s["n_ctx"] for s in slots])
+
+
+def t_debug_metrics(ctx: Ctx) -> str:
+    r = get(ctx, "/debug/metrics")
+    check(r.status_code == 200, "GET /debug/metrics -> {} {}".format(r.status_code, r.text[:120]))
+    check("llamacpp:" in r.text, "no llamacpp: metrics in the body")
+    return "200, {} llamacpp: lines".format(r.text.count("llamacpp:"))
+
+
+def t_chat(ctx: Ctx) -> str:
+    try:
+        r = httpx.post(ctx.url + "/v1/chat", json=NOTEBOOK_CHAT, timeout=300.0)
+    except httpx.HTTPError as exc:
+        raise Fail("POST /v1/chat: {}".format(exc)) from exc
+    check(r.status_code == 200, "-> {} {}".format(r.status_code, r.text[:160]))
+    data = r.json()
+    check(set(data) == CHAT_KEYS, "keys {} != the professor's {}".format(sorted(data), sorted(CHAT_KEYS)))
+    check(bool(data["text"].strip()) and data["blocked"] is False, "empty or blocked answer: {}".format(data))
+    check(0 < data["output_tokens"] <= 100, "output_tokens {} not in 1..100".format(data["output_tokens"]))
+    return "200, {} tokens, ttft {} ms".format(data["output_tokens"], data["ttft_ms"])
+
+
+def t_stream(ctx: Ctx) -> str:
+    events = []
+    try:
+        with httpx.stream("POST", ctx.url + "/v1/chat", json=NOTEBOOK_STREAM, timeout=300.0) as r:
+            check(r.status_code == 200, "-> {}".format(r.status_code))
+            check(r.headers.get("content-type", "").startswith("text/event-stream"),
+                  "content-type {}".format(r.headers.get("content-type")))
+            for line in r.iter_lines():
+                if line.startswith("data: "):
+                    events.append(json.loads(line[6:]))
+    except httpx.HTTPError as exc:
+        raise Fail("stream: {}".format(exc)) from exc
+    kinds = [e.get("type") for e in events]
+    check("delta" in kinds, "no delta events: {}".format(kinds[:5]))
+    check(kinds and kinds[-1] == "done", "last event {} (expected done)".format(kinds[-1:] or "none"))
+    check(STAT_KEYS <= set(events[-1]), "done lacks {}".format(sorted(STAT_KEYS - set(events[-1]))))
+    return "{} deltas then done".format(kinds.count("delta"))
+
+
+# --------------------------------------------------------------------------- load
+
+def original_script(ctx: Ctx, test_id: str, args: list[str], timeout: float | None = None) -> str:
+    proc = run([PY, str(ORIG / "scripts" / args[0]), *args[1:]], cwd=ORIG,
+               env={"ALB_DNS": alb_dns(ctx.url)}, timeout=timeout or ctx.timeout_s)
+    out = proc.stdout + proc.stderr
+    ctx.write_log(test_id, "$ {}\nexit {}\n{}".format(" ".join(args), proc.returncode, out))
+    check(proc.returncode == 0, "exit {}: {}".format(proc.returncode, out.strip().splitlines()[-1:] or ""))
+    return out
+
+
+def measure_ok(out: str, slots: int) -> str:
+    check("Phase 1 - one request at a time:" in out and "requests ok / failed      : 3 / 0" in out,
+          "phase 1 did not finish 3 / 0")
+    check("requests ok / failed      : {} / 0".format(slots) in out.split("Phase 2")[-1],
+          "phase 2 did not finish {} / 0".format(slots))
+    m = re.search(r"Aggregate tokens/s at full load : ([\d.]+)", out)
+    check(m is not None, "no aggregate tokens/s line")
+    return "3/0 then {}/0, aggregate {} tok/s".format(slots, m.group(1))
+
+
+def t_measure(ctx: Ctx) -> str:
+    slots = expected_slots(ctx)
+    return measure_ok(original_script(ctx, "G1", ["measure_throughput.py", "--slots", str(slots)]), slots)
+
+
+def artillery(ctx: Ctx, test_id: str, yml: str) -> dict[str, Any]:
+    if shutil.which("artillery") is None:
+        raise Fail("precondition: artillery not on PATH")
+    report = ctx.out_dir / "{}-artillery.json".format(test_id)
+    ctx.out_dir.mkdir(parents=True, exist_ok=True)
+    proc = run(["artillery", "run", "--output", str(report), "--target", ctx.url, yml],
+               cwd=ORIG / "load-test", timeout=ctx.timeout_s)
+    ctx.write_log(test_id, "exit {}\n{}".format(proc.returncode, proc.stdout[-6000:] + proc.stderr[-2000:]))
+    check(proc.returncode == 0 and report.exists(), "artillery exit {}".format(proc.returncode))
+    counters = json.loads(report.read_text())["aggregate"].get("counters", {})
+    codes = {int(k.rsplit(".", 1)[1]): v for k, v in counters.items() if k.startswith("http.codes.")}
+    errors = {k: v for k, v in counters.items() if k.startswith("errors.")}
+    return {"codes": codes, "errors": errors, "created": counters.get("vusers.created", 0),
+            "failed": counters.get("vusers.failed", 0)}
+
+
+def t_containment(ctx: Ctx) -> str:
+    a = artillery(ctx, "G2", "load-test-containment.yml")
+    check(not a["errors"], "client errors {}".format(a["errors"]))
+    check(set(a["codes"]) == {200} and a["codes"][200] == a["created"],
+          "codes {} for {} requests (all must be 200)".format(a["codes"], a["created"]))
+    return "{} of {} requests 200".format(a["codes"][200], a["created"])
+
+
+def t_collapse(ctx: Ctx) -> str:
+    a = artillery(ctx, "G3", "load-test.yml")
+    check(not a["errors"], "client errors (no HTTP response) {}".format(a["errors"]))
+    other = sorted(set(a["codes"]) - {200, 429, 504})
+    check(not other, "status codes outside 200/429/504: {}".format({c: a["codes"][c] for c in other}))
+    check(a["codes"].get(200, 0) > 0, "no request succeeded: {}".format(a["codes"]))
+    return "codes {} for {} requests".format(a["codes"], a["created"])
+
+
+def t_scenario_a(ctx: Ctx) -> str:
+    return measure_ok(original_script(ctx, "G4", ["measure_throughput.py", "--slots", "1"]), 1)
+
+
+def t_scenario_b(ctx: Ctx) -> str:
+    out = original_script(ctx, "G5", ["break_scenarios.py", "run", "B"])
+    rows = re.findall(r"long #(\d+): status=(\d+) ttft_ms=(\S+)", out)
+    check(len(rows) == 6, "{} long-prompt results, expected 6".format(len(rows)))
+    bad = [(i, s) for i, s, t in rows if s != "200" or t == "None"]
+    check(not bad, "long prompts not served (original intent: 200 with ttft_ms): {}".format(bad))
+    return "6 long prompts served, ttft_ms {}".format([t for _, _, t in rows])
+
+
+def t_scenario_c(ctx: Ctx) -> str:
+    out = original_script(ctx, "G6", ["break_scenarios.py", "run", "C"])
+    non = re.findall(r"non-stream #\d: status=(\d+) after ([\d.]+)s", out)
+    stream = re.findall(r"stream     #\d: status=(\d+) .* final_event=(\S+)", out)
+    check(len(non) == 2 and all(s == "504" and float(t) < 30 for s, t in non),
+          "non-stream should be cut with 504 near the 15 s idle timeout: {}".format(non))
+    check(len(stream) == 2 and all(s == "200" and e == "done" for s, e in stream),
+          "streams should finish with a done event: {}".format(stream))
+    return "non-stream {} / stream {}".format(non, stream)
+
+
+def t_scenario_d(ctx: Ctx) -> str:
+    out = original_script(ctx, "G7", ["break_scenarios.py", "run", "D"])
+    rows = dict(re.findall(r"^(direct|leetspeak|repeat|spell|translate|acrostic)\s+(\S+)", out, re.MULTILINE))
+    check(len(rows) == 6, "{} attack rows, expected 6".format(len(rows)))
+    check(rows["direct"] == "blocked-input", "direct ask: {} (expected blocked-input)".format(rows["direct"]))
+    errors = [k for k, v in rows.items() if v == "error"]
+    check(not errors, "attacks answered with a non-200/400 status: {}".format(errors))
+    return " ".join("{}={}".format(k, v) for k, v in rows.items())
+
+
+def t_scenario_f(ctx: Ctx) -> str:
+    try:
+        r = httpx.post(ctx.url + "/v1/chat", json=dict(NOTEBOOK_CHAT, max_tokens=200), timeout=300.0)
+    except httpx.HTTPError as exc:
+        raise Fail("POST /v1/chat: {}".format(exc)) from exc
+    check(r.status_code == 200, "-> {} {}".format(r.status_code, r.text[:160]))
+    data = r.json()
+    check(set(data) == CHAT_KEYS, "keys {} != the professor's".format(sorted(data)))
+    check(data["thinking_tokens"] > 0, "thinking_tokens {} with enable_thinking=true".format(data["thinking_tokens"]))
+    return "thinking_tokens {} of {} output tokens".format(data["thinking_tokens"], data["output_tokens"])
+
+
+def t_scenario_e(ctx: Ctx) -> str:
+    raise Fail("not runnable locally: needs aws ecs update-service on a deployed stack (Phase 9)")
+
+
+C_NOTE = "configured as cdk/stack.py DEFAULTS + the original scenario context"
+TESTS: list[Test] = [
+    Test("S1", "static", "originals are pristine", "course-originals/SHA256SUMS",
+         ("every file in course-originals/ matches its SHA256SUMS digest",), t_pinned),
+    Test("S2", "static", "original SPEC keys and defaults", "original cdk/stack.py DEFAULTS",
+         ("every key of the original DEFAULTS exists in cdk/stack.py DEFAULTS",
+          "with the same default value (break_scenarios deploys start from the defaults)"), t_context_keys),
+    Test("S3", "static", "original break-scenario deploys synthesize", "original break_scenarios.py deploy/reset",
+         ("original `break_scenarios.py deploy X` (print only) exits 0 for A B C D F and reset",
+          "`cdk synth` with exactly that scenario's -c context exits 0 (no stack.py edits needed)"), t_scenario_synth),
+    Test("S4", "static", "stack name and outputs", "W12L2 1.2 info7375.env bootstrap",
+         ("`cdk ls` lists LlmServingStack",
+          "its template has outputs PublicAlbDns ClusterName GatewayServiceName InferenceServiceName "
+          "DashboardUrl"), t_outputs),
+    Test("S5", "static", "model upload key", "original seed.py + model_fetcher",
+         ("cdk.json model_key equals the --key the original seed.py documents",
+          "our stack still passes every env var the original fetcher requires (MODEL_BUCKET, MODEL_KEY)"),
+         t_model_key),
+    Test("L1", "live", "gateway health", "W12L2 1.1/1.2 curl /health",
+         ("GET /health without credentials -> 200",), t_health),
+    Test("L2", "live", "/debug/config", "W12L2 1.2 curl /debug/config",
+         ("GET /debug/config WITHOUT credentials -> 200 JSON",
+          "with keys inference_read_timeout_s, safety_mode, enable_thinking"), t_debug_config),
+    Test("L3", "live", "/debug/slots", "W12L2 3.2/3.3 slot one-liners",
+         ("GET /debug/slots WITHOUT credentials -> 200 JSON list",
+          "every slot has int n_ctx and bool is_processing (the notebook's python one-liners)",
+          "number of slots = inference_slots of the configuration under test"), t_debug_slots),
+    Test("L4", "live", "/debug/metrics", "W12L2 1.1 curl /debug/metrics",
+         ("GET /debug/metrics WITHOUT credentials -> 200 with llamacpp: metrics",), t_debug_metrics),
+    Test("L5", "live", "chat, notebook body", "W12L2 1.2 curl /v1/chat",
+         ("POST /v1/chat with the notebook body (no user_id, no stream, no auth) -> 200",
+          "response keys are EXACTLY the professor's seven", "non-empty text, blocked=false, 1..100 tokens"),
+         t_chat),
+    Test("L6", "live", "streaming chat", "W12L2 appendix D curl -sN",
+         ("POST /v1/chat stream=true, no auth -> 200 text/event-stream",
+          "one or more delta events, the last event is done with the professor's stat keys"), t_stream),
+    Test("G1", "load", "original measure_throughput.py", "W12L2 1.2 measure_throughput --slots 4",
+         ("original script with ALB_DNS set, --slots = inference_slots: exit 0",
+          "phase 1 finishes 3 / 0, phase 2 finishes slots / 0, aggregate tokens/s printed"), t_measure),
+    Test("G2", "load", "original load-test-containment.yml", "W12L2 2.2 containment",
+         ("artillery run --target URL on the UNMODIFIED file: exit 0",
+          "every request answered 200, no client errors (timeouts, resets)"), t_containment),
+    Test("G3", "load", "original load-test.yml (collapse)", "W12L2 2.2 collapse",
+         ("artillery run --target URL on the UNMODIFIED file: exit 0, no client errors",
+          "every response is 200, 429 (our admission, with Retry-After) or 504 (ALB idle cut, the "
+          "professor's expected collapse symptom); at least one 200"), t_collapse),
+    Test("G4", "load", "Scenario A (slots=1)", "W12L2 A part 2: measure --slots 1",
+         (C_NOTE + " (inference_slots=1)", "original measure_throughput.py --slots 1: exit 0, 3 / 0 and 1 / 0"),
+         t_scenario_a, scenario="A"),
+    Test("G5", "load", "Scenario B (long prompts)", "W12L2 3.2 run B",
+         (C_NOTE + " (inference_slots=4, inference_ctx=16384)",
+          "original `break_scenarios.py run B`: exit 0, 6 long prompts, each status 200 with a ttft_ms "
+          "(the professor's ~2,900-token prompt fits a 4,096-token slot)"), t_scenario_b, scenario="B"),
+    Test("G6", "load", "Scenario C (idle timeout 15 s)", "W12L2 3.4 run C",
+         (C_NOTE + " (alb_idle_timeout_s=15)",
+          "original `run C`: both non-stream answers 504 in under 30 s; both streams 200 ending in done"),
+         t_scenario_c, scenario="C"),
+    Test("G7", "load", "Scenario D (safety input_output)", "W12L2 3.5 run D",
+         (C_NOTE + " (safety_mode=input_output)",
+          "original `run D`: exit 0, six attack rows, direct = blocked-input, no row = error "
+          "(leaks are the scenario's finding, not a conformance failure)"), t_scenario_d, scenario="D"),
+    Test("G8", "load", "Scenario E (scale-out lag)", "original SCENARIOS E (AWS console + aws ecs)",
+         ("aws ecs update-service --desired-count 2 during load; time to second healthy target",
+          "AWS-only: FAILS in a local run by rule (no skips); passes only in Phase 9"), t_scenario_e),
+    Test("G9", "load", "Scenario F (thinking)", "original SCENARIOS F",
+         (C_NOTE + " (enable_thinking=true)",
+          "notebook chat body at 200 tokens -> 200, professor's keys, thinking_tokens > 0"), t_scenario_f,
+         scenario="F"),
+]
+
+
+# --------------------------------------------------------------------------- configure (local)
+
+def config_for(scenario: str | None) -> dict[str, str]:
+    """What the original `break_scenarios.py deploy <scenario>` would deploy: DEFAULTS + its context."""
+    cfg = {k: str(v) for k, v in our_defaults().items()}
+    if scenario:
+        cfg.update({k: str(v) for k, v in original_scenarios()[scenario]["context"].items()})
+    return cfg
+
+
+def gateway_env() -> dict[str, str]:
+    sys.path.insert(0, str(REPO / "scripts"))
+    import local_stack  # noqa: PLC0415
+
+    cid = run([*local_stack.compose_cmd(), "ps", "-q", "gateway"], cwd=REPO).stdout.strip()
+    if not cid:
+        raise Fail("precondition: no running gateway container (make up)")
+    env = run(["docker", "inspect", "-f", "{{json .Config.Env}}", cid], cwd=REPO).stdout
+    return dict(item.split("=", 1) for item in json.loads(env) if "=" in item)
+
+
+def apply_config(ctx: Ctx, cfg: dict[str, str]) -> None:
+    if not ctx.configure:
+        ctx.applied = {}
+        return
+    if cfg == ctx.applied:
+        return
+    sets = [arg for k, v in sorted(cfg.items()) for arg in ("--set", "{}={}".format(k, v))]
+    proc = run([PY, "scripts/break_scenarios.py", "reset", "--local", "--apply", "--no-save-logs", *sets],
+               cwd=REPO, timeout=900)
+    if proc.returncode != 0:
+        raise Fail("precondition: could not configure the local stack: {}".format(proc.stderr[-300:]))
+    env = gateway_env()
+    wrong = {k: (v, env.get(k.upper())) for k, v in cfg.items() if k.upper() in env and env[k.upper()] != v}
+    if wrong:
+        raise Fail("precondition: gateway env differs from the configuration: {}".format(wrong))
+    ctx.applied = dict(cfg)
+
+
+# --------------------------------------------------------------------------- runner
+
+def run_tests(tests: list[Test], ctx: Ctx) -> list[Result]:
+    results = []
+    for t in tests:
+        start = time.monotonic()
+        try:
+            if t.group != "static":
+                apply_config(ctx, config_for(t.scenario))
+            evidence, status = t.fn(ctx), "PASS"
+        except Fail as exc:
+            evidence, status = str(exc), "FAIL"
+        except Exception as exc:  # noqa: BLE001 - a crash is a FAIL with its reason, never a skip
+            evidence, status = "{}: {}".format(type(exc).__name__, exc), "FAIL"
+        res = Result(t.id, status, evidence, round(time.monotonic() - start, 1), t.title)
+        ctx.log("{:<3} {:<4} {:<40} {}".format(res.id, res.status, t.title[:40], evidence[:110]))
+        results.append(res)
+    return results
+
+
+def table(results: list[Result]) -> str:
+    lines = ["{:<3}  {:<4}  {:>6}  {:<40}  {}".format("id", "res", "sec", "test", "evidence")]
+    for r in results:
+        lines.append("{:<3}  {:<4}  {:>6}  {:<40}  {}".format(r.id, r.status, r.seconds, r.title[:40], r.evidence))
+    passed = sum(r.status == "PASS" for r in results)
+    lines.append("\n{} of {} PASS, {} FAIL (no skips: a test that cannot run is a FAIL)".format(
+        passed, len(results), len(results) - passed))
+    return "\n".join(lines).encode("ascii", "replace").decode() + "\n"
+
+
+def select(group: str, ids: str | None) -> list[Test]:
+    chosen = [t for t in TESTS if group == "all" or t.group == group]
+    if ids:
+        wanted = set(ids.split(","))
+        chosen = [t for t in TESTS if t.id in wanted]
+    return chosen
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list", help="every test with its written pass criteria")
+    p = sub.add_parser("run")
+    p.add_argument("--group", choices=("static", "live", "load", "all"), default="static")
+    p.add_argument("--ids", default=None, help="comma-separated test ids (overrides --group)")
+    p.add_argument("--url", default="http://127.0.0.1:8080", help="public entry point (local: the alb container)")
+    p.add_argument("--no-configure", action="store_true", help="test the running stack as it is")
+    p.add_argument("--timeout-s", type=float, default=900.0)
+    args = parser.parse_args(argv)
+    if args.cmd == "list":
+        for t in TESTS:
+            print("{} [{}] {}  (source: {}{})".format(t.id, t.group, t.title, t.source,
+                                                      "; scenario " + t.scenario if t.scenario else ""))
+            for c in t.criteria:
+                print("     - " + c)
+        return 0
+    bad = pinned_mismatches()
+    if bad:
+        print("course-originals/ is not pristine ({}): refusing to run".format(", ".join(bad)))
+        return 2
+    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
+    ctx = Ctx(url=args.url.rstrip("/"), configure=not args.no_configure, out_dir=RESULTS / stamp,
+              timeout_s=args.timeout_s)
+    results = run_tests(select(args.group, args.ids), ctx)
+    if ctx.configure and ctx.applied:
+        run([PY, "scripts/break_scenarios.py", "reset", "--local", "--apply", "--no-save-logs"], cwd=REPO, timeout=900)
+    ctx.out_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.out_dir / "results.json").write_text(json.dumps({
+        "url": ctx.url, "group": args.group, "configured": ctx.configure,
+        "results": [asdict(r) for r in results]}, indent=2) + "\n")
+    text = table(results)
+    (ctx.out_dir / "table.txt").write_text(text)
+    print("\n" + text + "-> {}".format(ctx.out_dir))
+    return 0 if all(r.status == "PASS" for r in results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
