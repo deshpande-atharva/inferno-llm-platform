@@ -57,10 +57,13 @@ def new_stats(user_id: str, stream: bool) -> dict:
 
 
 class InferenceClient:
-    def __init__(self, base_url: str, read_timeout_s: float, http: httpx.AsyncClient):
+    def __init__(self, base_url: str, read_timeout_s: float, http: httpx.AsyncClient,
+                 headers: dict[str, str] | None = None):
         self.base_url = base_url
         self.read_timeout_s = read_timeout_s
         self.http = http
+        # Phase 6: X-Model-Pool, so the internal ALB routes to the right pool.
+        self.headers = dict(headers or {})
 
     async def generate(
         self,
@@ -97,7 +100,8 @@ class InferenceClient:
         exact_tokens = None
 
         request = self.http.build_request(
-            "POST", self.base_url + "/v1/chat/completions", json=payload, timeout=timeout
+            "POST", self.base_url + "/v1/chat/completions", json=payload, timeout=timeout,
+            headers=self.headers,
         )
         resp: httpx.Response | None = None
         try:
@@ -184,7 +188,7 @@ class InferenceClient:
             await asyncio.sleep(interval_s)
             values = {}
             try:
-                resp = await self.http.get(self.base_url + "/metrics", timeout=3.0)
+                resp = await self.http.get(self.base_url + "/metrics", timeout=3.0, headers=self.headers)
                 if resp.status_code == 200:
                     prom = parse_prometheus(resp.text)
                     if "llamacpp:requests_processing" in prom:
