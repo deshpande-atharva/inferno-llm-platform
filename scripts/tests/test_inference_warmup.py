@@ -51,6 +51,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         note(event="generate", path=self.path, max_tokens=body.get("max_tokens"))
+        time.sleep(float(os.environ.get("FAKE_GEN_DELAY_S", "0")))
         if mode == "gen_fail":
             self.reply(500, {"error": "boom"})
         else:
@@ -145,3 +146,40 @@ def test_spec_values_true_false_work(fake, value, warm):
     proc, events, _ = run(ENTRYPOINTS[0], fake, LLAMA_WARMUP=value)
     assert proc.returncode == 0
     assert any(e["host"] == "127.0.0.1" for e in events if e["event"] == "start") is warm
+
+
+def warmup_done(out: list[dict]) -> dict:
+    return next(o for o in out if o.get("event") == "warmup_done")
+
+
+@pytest.mark.parametrize("entrypoint", ENTRYPOINTS, ids=["cpu", "gpu"])
+@pytest.mark.parametrize("delay_s", [0.0, 1.3], ids=["instant", "delayed"])
+def test_warmup_durations_are_consistent(entrypoint, fake, delay_s):
+    """CI regression: generate_s was -0.8 when the fake answered instantly (uutils
+    date %3N bug). Durations come from one monotonic clock, so they are never
+    negative, the parts add up to the total, and a known delay is measured."""
+    proc, _, out = run(entrypoint, fake, FAKE_GEN_DELAY_S=str(delay_s))
+    assert proc.returncode == 0, proc.stderr
+    done = warmup_done(out)
+    assert done["generate_s"] >= 0 and done["load_s"] >= 0
+    assert done["total_s"] >= done["generate_s"]
+    assert abs(done["load_s"] + done["generate_s"] - done["total_s"]) <= 0.1 + 1e-9  # 1-decimal rounding
+    assert done["generate_s"] >= delay_s - 0.05  # rounding of e.g. 1.30x to 1.3
+    if delay_s == 0.0:
+        assert done["generate_s"] < 1.0
+
+
+@pytest.mark.parametrize("entrypoint", ENTRYPOINTS, ids=["cpu", "gpu"])
+def test_timing_does_not_use_date(entrypoint, fake, tmp_path):
+    """A `date` that prints garbage (like uutils %3N for a leading-zero nanosecond)
+    must not change any duration: warm-up timing never calls date."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "date").write_text("#!/bin/sh\necho 999999999999999\n")
+    (bin_dir / "date").chmod(0o755)
+    proc, _, out = run(entrypoint, fake, PATH="{}:{}".format(bin_dir, os.environ["PATH"]))
+    assert proc.returncode == 0, proc.stderr
+    done = warmup_done(out)
+    assert 0 <= done["generate_s"] <= done["total_s"] < 30
+    emf = next(o for o in out if "_aws" in o)
+    assert emf["_aws"]["Timestamp"] != 999999999999999  # wall clock from python, not date
