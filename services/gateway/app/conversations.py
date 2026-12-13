@@ -51,6 +51,7 @@ class Message:
     truncated: bool = False
     truncated_reason: str | None = None
     blocked: bool = False
+    model: str | None = None  # Phase 6: the pool that answered (assistant messages); None before Phase 6
 
     def public(self) -> dict:
         return asdict(self)
@@ -273,7 +274,8 @@ class DynamoConversationRepository(ConversationRepository):
         return Message(id=item["SK"][len("MSG#"):], role=item["role"], content=item.get("content", ""),
                        tokens=int(item.get("tokens", 0)), created_at=float(item["created_at"]),
                        truncated=bool(item.get("truncated", False)),
-                       truncated_reason=item.get("truncated_reason"), blocked=bool(item.get("blocked", False)))
+                       truncated_reason=item.get("truncated_reason"), blocked=bool(item.get("blocked", False)),
+                       model=item.get("model"))
 
     async def create(self, user_id: str, title: str = "") -> Conversation:
         now = self.clock()
@@ -321,7 +323,7 @@ class DynamoConversationRepository(ConversationRepository):
             await self.table.put({"PK": conv_pk(conv_id), "SK": msg_sk(m.id), "role": m.role,
                                   "content": m.content, "tokens": m.tokens, "created_at": m.created_at,
                                   "truncated": m.truncated, "truncated_reason": m.truncated_reason,
-                                  "blocked": m.blocked, TTL_ATTRIBUTE: expires})
+                                  "blocked": m.blocked, "model": m.model, TTL_ATTRIBUTE: expires})
         return True
 
     async def delete(self, user_id: str, conv_id: str) -> bool:
