@@ -12,7 +12,7 @@
 #   make eval-collect MODEL=qwen35-2b [EVAL_URL=http://$$ALB_DNS]  answers -> results/eval/answers/
 #   make eval-grade [MODEL=..]  programmatic grades + saved judge verdicts -> results/eval/grades/
 #   make eval-judge-server / eval-judge [MODEL=..] / eval-judge-stop   9B judge (stack down first)
-#   make eval-human-export / eval-judge-agreement   blind hand-grading of 10 items; judge agreement
+#   make eval-blind-export / eval-judge-agreement   10 blind items (reference grader); judge agreement
 #   make eval-speed MODEL=.. SLOTS=N / eval-cost   measure_throughput per model; $ per 1,000 answers
 #   make eval-report   regrade + judge agreement + cost + CSV/charts/SUMMARY.txt -> results/eval/
 #
@@ -69,7 +69,7 @@ SYNTH_ARGS ?=
 LINT_PATHS := services scripts cdk eval
 RESULTS_DIR := results/$(RESULTS)
 
-.PHONY: eval-models eval-validate eval-collect eval-grade eval-judge eval-judge-server eval-judge-stop eval-human-export eval-judge-agreement eval-speed eval-cost eval-report web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
+.PHONY: eval-models eval-validate eval-collect eval-grade eval-judge eval-judge-server eval-judge-stop eval-blind-export eval-judge-agreement eval-speed eval-cost eval-report web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
 
 help:
 	@sed -n '2,21p' Makefile
@@ -224,7 +224,7 @@ eval-judge:
 	$(EVAL) judge $(if $(MODEL),--model $(MODEL),)
 	$(EVAL) grade $(if $(MODEL),--model $(MODEL),)
 
-eval-human-export:
+eval-blind-export:
 	$(EVAL) judge-validate export
 
 eval-judge-agreement:

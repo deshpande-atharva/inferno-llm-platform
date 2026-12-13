@@ -5,7 +5,7 @@
   python3 eval/cli.py collect --model qwen35-2b    answers -> results/eval/answers/ (API_KEY env if auth is on)
   python3 eval/cli.py grade --model qwen35-2b      programmatic grades (+ judge verdicts) -> results/eval/grades/
   python3 eval/cli.py judge --model qwen35-2b      LLM judge verdicts -> results/eval/judge/ (judge server up)
-  python3 eval/cli.py judge-validate export|report  10 blind items for a human; agreement numbers
+  python3 eval/cli.py judge-validate export|report  10 blind items for the reference grader; agreement numbers
   python3 eval/cli.py speed --model qwen35-2b --slots 4   measure_throughput -> results/eval/speed/
   python3 eval/cli.py cost                         cost per 1,000 answers -> results/eval/cost.csv
   python3 eval/cli.py report                       CSV + charts + SUMMARY.txt -> results/eval/
@@ -154,15 +154,16 @@ def cmd_judge_validate(args: argparse.Namespace) -> int:
         cfg.model(k)
     if args.action == "export":
         out = jv.export(questions.load(), keys)
-        print("grade the items in {}/to_grade.txt, fill {}/human_scores.csv, then: "
-              "python3 eval/cli.py judge-validate report".format(out, out))
+        print("blind items in {}/to_grade.txt; scores go to {} (item,reference_score,notes), then: "
+              "python3 eval/cli.py judge-validate report".format(out, jv.reference_path()))
         return 0
     data = jv.report(keys)
-    h, g = data["human"], data["ground_truth"]
-    print("human vs judge: {} of {} items compared".format(h.get("compared", 0), h.get("items", 0)), end="")
+    h, g = data["reference_grader"], data["ground_truth"]
+    print("judge vs {}: {} of {} items compared".format(h["label"], h.get("compared", 0), h.get("items", 0)),
+          end="")
     if h.get("compared"):
-        print(": exact {exact}, within 1 {within_1}, mean |diff| {mean_abs_diff}, "
-              "judge-human {judge_minus_human_mean:+}, pass/fail agree {pass_agree}, kappa {pass_kappa}".format(**h))
+        print(": exact {exact}, within 1 {within_1}, mean |diff| {mean_abs_diff}, judge-reference "
+              "{judge_minus_reference_mean:+}, pass/fail agree {pass_agree}, kappa {pass_kappa}".format(**h))
     else:
         print(" ({})".format(h.get("status")))
     if g.get("n"):
@@ -249,7 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="programmatic items per category judged blind to validate the judge (default 4)")
     p.add_argument("--timeout-s", type=float, default=900.0)
     p.set_defaults(func=cmd_judge)
-    p = sub.add_parser("judge-validate", help="human + ground-truth checks of the judge")
+    p = sub.add_parser("judge-validate", help="reference-grader + ground-truth checks of the judge")
     p.add_argument("action", choices=("export", "report"))
     p.add_argument("--models", default=None, help="comma-separated (default: the local models with answers)")
     p.set_defaults(func=cmd_judge_validate)

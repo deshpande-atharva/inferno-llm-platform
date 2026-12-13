@@ -8,7 +8,7 @@ Two purposes, kept apart in results/eval/judge/<model>.jsonl:
   score       the judge-graded items (summaries): these verdicts ARE the grade.
   validation  a fixed sample of programmatically graded items, judged blind. Agreement
               with the programmatic result measures the judge (judge_validation.py),
-              next to the 10 items a human grades by hand.
+              next to 10 blind items scored by a reference grader (a stronger model, not human).
 Every verdict stores the prompt's sha256: editing the prompt invalidates old verdicts
 (they are re-asked, never mixed).
 """

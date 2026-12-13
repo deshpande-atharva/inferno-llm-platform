@@ -1,11 +1,10 @@
-"""Validate the judge two ways.
+"""Validate the judge two ways. There is NO human validation in this project.
 
-1. Human: export HUMAN_ITEMS judge-graded answers (summaries, run 0) for a person to
-   score with the same rubric, blind: items are coded H01..H10, no model name, no judge
-   score. results/eval/human/
-     to_grade.txt        the items, readable (task, reference, key points, answer)
-     human_scores.csv    item,human_score,notes   <- the person fills human_score (1-5)
-     key.json            item -> (model, question id); not shown to the grader
+1. Reference grader (REFERENCE_LABEL): BLIND_ITEMS judge-graded answers (summaries,
+   run 0), exported blind (coded H01..H10, no model name, no judge score) to
+   results/eval/blind/{to_grade.txt, key.json}. A stronger model scored them with the
+   same rubric, before any judge verdict was read, into
+   results/eval/reference/reference_scores.csv (item,reference_score,notes).
 2. Ground truth: the judge's blind verdicts on programmatic items (purpose
    "validation") against the programmatic pass/fail.
 
@@ -26,11 +25,18 @@ from inferno_eval.grade import grades_path, judge_path
 from inferno_eval.judge import PASS_SCORE
 from inferno_eval.questions import Question
 
-HUMAN_ITEMS = 10
+BLIND_ITEMS = 10
+# Exact wording for every report and doc (user decision 2026-12-13): never "human".
+REFERENCE_LABEL = "reference grader: Claude (a stronger model), not human"
+LIMITATION = "no human validation; judge checked against ground truth + a stronger model"
 
 
-def human_dir(results: Path = RESULTS_DIR) -> Path:
-    return results / "human"
+def blind_dir(results: Path = RESULTS_DIR) -> Path:
+    return results / "blind"
+
+
+def reference_path(results: Path = RESULTS_DIR) -> Path:
+    return results / "reference" / "reference_scores.csv"
 
 
 def pick_items(qs: list[Question], model_keys: list[str], results: Path = RESULTS_DIR) -> list[tuple[str, str]]:
@@ -38,7 +44,7 @@ def pick_items(qs: list[Question], model_keys: list[str], results: Path = RESULT
     question appears once and each model gets an equal share."""
     judged = [q.id for q in qs if q.grader_type == "judge"]
     picks: list[tuple[str, str]] = []
-    for i, qid in enumerate(judged[:HUMAN_ITEMS]):
+    for i, qid in enumerate(judged[:BLIND_ITEMS]):
         model = model_keys[i % len(model_keys)]
         a = latest_by_key(read_jsonl(answers_path(model, results))).get((qid, 0))
         if a is None or a.get("error"):
@@ -48,16 +54,17 @@ def pick_items(qs: list[Question], model_keys: list[str], results: Path = RESULT
 
 
 def export(qs: list[Question], model_keys: list[str], results: Path = RESULTS_DIR) -> Path:
-    out = human_dir(results)
+    out = blind_dir(results)
     out.mkdir(parents=True, exist_ok=True)
-    scores = out / "human_scores.csv"
-    if scores.exists() and any(r.get("human_score") for r in csv.DictReader(scores.open())):
-        raise FileExistsError("{} already has scores; not overwriting".format(scores))
+    if reference_path(results).exists():
+        raise FileExistsError("{} exists: the blind items were already graded; not re-exporting".format(
+            reference_path(results)))
     by_id = {q.id: q for q in qs}
     picks = pick_items(qs, model_keys, results)
     key: dict[str, dict[str, str]] = {}
-    blocks = ["Phase 7a judge validation: score each answer 1-5 with the rubric below, then fill",
-              "human_scores.csv (column human_score). Do not look at results/eval/judge/ first.", "",
+    blocks = ["Phase 7a judge validation: score each answer 1-5 with the rubric below into",
+              "results/eval/reference/reference_scores.csv (item,reference_score,notes).",
+              "Do not look at results/eval/judge/ or key.json first.", "",
               "5 = every key point, no errors, follows the length rule",
               "4 = key points with at most one minor omission or slight length deviation; no errors",
               "3 = misses one key point, or clearly breaks the length rule, or one small error",
@@ -73,11 +80,6 @@ def export(qs: list[Question], model_keys: list[str], results: Path = RESULTS_DI
                    "LENGTH RULE: " + str(q.grader["length_rule"]), "", "ANSWER:", a["text"].strip(), ""]
     (out / "to_grade.txt").write_text("\n".join(blocks).encode("ascii", "replace").decode() + "\n")
     (out / "key.json").write_text(json.dumps(key, indent=2) + "\n")
-    with scores.open("w", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(["item", "human_score", "notes"])
-        for item in key:
-            w.writerow([item, "", ""])
     return out
 
 
@@ -91,33 +93,37 @@ def cohen_kappa(a: list[bool], b: list[bool]) -> float | None:
     return None if pe == 1 else round((po - pe) / (1 - pe), 3)
 
 
-def human_agreement(results: Path = RESULTS_DIR) -> dict[str, Any]:
-    d = human_dir(results)
+def reference_agreement(results: Path = RESULTS_DIR) -> dict[str, Any]:
+    d = blind_dir(results)
     if not (d / "key.json").exists():
-        return {"status": "not exported"}
+        return {"label": REFERENCE_LABEL, "status": "not exported"}
+    if not reference_path(results).exists():
+        return {"label": REFERENCE_LABEL, "status": "not graded"}
     key = json.loads((d / "key.json").read_text())
-    filled = {r["item"]: r for r in csv.DictReader((d / "human_scores.csv").open()) if r.get("human_score", "").strip()}
+    filled = {r["item"]: r for r in csv.DictReader(reference_path(results).open())
+              if r.get("reference_score", "").strip()}
     pairs = []
     for item, k in key.items():
         if item not in filled:
             continue
-        human = int(filled[item]["human_score"])
-        if not 1 <= human <= 5:
-            raise ValueError("{}: human_score must be 1-5".format(item))
+        ref = int(filled[item]["reference_score"])
+        if not 1 <= ref <= 5:
+            raise ValueError("{}: reference_score must be 1-5".format(item))
         v = latest_by_key([r for r in read_jsonl(judge_path(k["model"], results)) if r.get("purpose") == "score"
                            and r.get("score") is not None]).get((k["id"], 0))
-        pairs.append({"item": item, "model": k["model"], "id": k["id"], "human": human,
+        pairs.append({"item": item, "model": k["model"], "id": k["id"], "reference": ref,
                       "judge": v["score"] if v else None, "notes": filled[item].get("notes", "")})
     both = [p for p in pairs if p["judge"] is not None]
-    out: dict[str, Any] = {"status": "ok" if len(both) == len(key) else "partial", "items": len(key),
-                           "human_filled": len(pairs), "compared": len(both), "pairs": pairs}
+    out: dict[str, Any] = {"label": REFERENCE_LABEL, "status": "ok" if len(both) == len(key) else "partial",
+                           "items": len(key), "reference_filled": len(pairs), "compared": len(both),
+                           "pairs": pairs}
     if both:
-        diffs = [abs(p["human"] - p["judge"]) for p in both]
-        hp = [p["human"] >= PASS_SCORE for p in both]
+        diffs = [abs(p["reference"] - p["judge"]) for p in both]
+        hp = [p["reference"] >= PASS_SCORE for p in both]
         jp = [p["judge"] >= PASS_SCORE for p in both]
         out.update(exact=sum(d == 0 for d in diffs), within_1=sum(d <= 1 for d in diffs),
                    mean_abs_diff=round(sum(diffs) / len(diffs), 2),
-                   judge_minus_human_mean=round(sum(p["judge"] - p["human"] for p in both) / len(both), 2),
+                   judge_minus_reference_mean=round(sum(p["judge"] - p["reference"] for p in both) / len(both), 2),
                    pass_agree=sum(x == y for x, y in zip(hp, jp, strict=True)), pass_kappa=cohen_kappa(hp, jp))
     return out
 
@@ -155,7 +161,8 @@ def ground_truth_agreement(model_keys: list[str], results: Path = RESULTS_DIR) -
 
 
 def report(model_keys: list[str], results: Path = RESULTS_DIR) -> dict[str, Any]:
-    data = {"pass_score": PASS_SCORE, "human": human_agreement(results),
+    data = {"pass_score": PASS_SCORE, "limitation": LIMITATION,
+            "reference_grader": reference_agreement(results),
             "ground_truth": ground_truth_agreement(model_keys, results)}
     (results / "judge_agreement.json").write_text(json.dumps(data, indent=2) + "\n")
     return data

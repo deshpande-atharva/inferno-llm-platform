@@ -1,6 +1,5 @@
-"""Judge validation: blind human export and agreement numbers."""
+"""Judge validation: blind export, reference-grader and ground-truth agreement (no human grading)."""
 
-import csv
 import json
 
 import pytest
@@ -39,27 +38,42 @@ def test_export_is_blind_and_balanced(results):
     assert sum(k["model"] == "alpha-xx" for k in key.values()) == 5
     text = (out / "to_grade.txt").read_text()
     assert "H10" in text and "alpha-xx" not in text and "beta-yy" not in text and '"score"' not in text
-    rows = list(csv.DictReader((out / "human_scores.csv").open()))
-    assert [r["item"] for r in rows] == ["H{:02d}".format(i) for i in range(1, 11)]
+    assert out == results / "blind"
+    assert "reference_scores.csv" in text and "human" not in text.lower()
 
 
-def test_export_never_overwrites_filled_scores(results):
-    out = jv.export(QS, ["alpha-xx", "beta-yy"], results)
-    path = out / "human_scores.csv"
-    path.write_text("item,human_score,notes\nH01,3,\n")
+def write_reference(results, scores):
+    path = jv.reference_path(results)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = ["item,reference_score,notes"] + ["H{:02d},{},".format(i, s) for i, s in
+                                              zip(range(1, len(scores) + 1), scores, strict=True)]
+    path.write_text("\n".join(rows) + "\n")
+
+
+def test_export_refuses_once_graded(results):
+    jv.export(QS, ["alpha-xx", "beta-yy"], results)
+    write_reference(results, [3])
     with pytest.raises(FileExistsError):
         jv.export(QS, ["alpha-xx", "beta-yy"], results)
 
 
-def test_human_agreement_numbers(results):
-    out = jv.export(QS, ["alpha-xx", "beta-yy"], results)
-    rows = ["item,human_score,notes"] + ["H{:02d},{},".format(i, s) for i, s in
-                                          zip(range(1, 11), [4, 4, 5, 3, 4, 2, 4, 4, 4, ""], strict=True)]
-    (out / "human_scores.csv").write_text("\n".join(rows) + "\n")
-    h = jv.human_agreement(results)
+def test_reference_agreement_numbers_and_label(results):
+    jv.export(QS, ["alpha-xx", "beta-yy"], results)
+    assert jv.reference_agreement(results)["status"] == "not graded"
+    write_reference(results, [4, 4, 5, 3, 4, 2, 4, 4, 4, ""])
+    h = jv.reference_agreement(results)
+    assert h["label"] == "reference grader: Claude (a stronger model), not human"
     assert h["status"] == "partial" and h["compared"] == 9
     assert h["exact"] == 6 and h["within_1"] == 8 and h["mean_abs_diff"] == pytest.approx(4 / 9, abs=0.01)
-    assert h["pass_agree"] == 7  # human 3 and 2 fail, the judge passed all
+    assert h["pass_agree"] == 7  # reference 3 and 2 fail, the judge passed all
+    assert h["judge_minus_reference_mean"] == pytest.approx(2 / 9, abs=0.01)
+
+
+def test_report_states_the_limitation(results):
+    jv.export(QS, ["alpha-xx", "beta-yy"], results)
+    data = jv.report(["alpha-xx", "beta-yy"], results)
+    assert data["limitation"] == "no human validation; judge checked against ground truth + a stronger model"
+    assert "human" not in data and "reference_grader" in data
 
 
 def test_ground_truth_agreement(results):

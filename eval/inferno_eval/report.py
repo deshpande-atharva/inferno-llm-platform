@@ -259,22 +259,25 @@ def summary_text(cfg: EvalConfig, summaries: list[dict[str, Any]], prs: list[dic
             v["model"], v["items"], v["runs"], v["pass_per_run"], v["items_that_flip"], v["flip_ids"] or "-"))
     L += ["", "2. Judge validation", ""]
     if agreement:
-        h, g = agreement.get("human", {}), agreement.get("ground_truth", {})
-        if h.get("compared"):
-            L.append("  Human vs judge ({} items): exact {}, within 1: {}, mean |diff| {}, judge - human {:+}, "
-                     "pass/fail agree {}/{}, kappa {}".format(h["compared"], h["exact"], h["within_1"],
-                                                              h["mean_abs_diff"], h["judge_minus_human_mean"],
-                                                              h["pass_agree"], h["compared"], h["pass_kappa"]))
-        else:
-            L.append("  Human vs judge: {}".format(h.get("status", "not done")))
+        h, g = agreement.get("reference_grader", {}), agreement.get("ground_truth", {})
         if g.get("n"):
-            L.append("  Judge vs programmatic truth ({} items, blind): agree {}, kappa {}, false passes {}, "
+            L.append("  (1) Judge vs programmatic ground truth ({} items, blind): agree {}, kappa {}, false passes {}, "
                      "false fails {}".format(g["n"], g["agree"], g["kappa"], g["judge_pass_when_wrong"],
                                              g["judge_fail_when_right"]))
             L.append("    by category: " + ", ".join("{} {}/{}".format(k, v["agree"], v["n"])
                                                      for k, v in g["by_category"].items()))
         else:
-            L.append("  Judge vs programmatic truth: {}".format(g.get("status", "not done")))
+            L.append("  (1) Judge vs programmatic ground truth: {}".format(g.get("status", "not done")))
+        label = h.get("label", "reference grader")
+        if h.get("compared"):
+            L.append("  (2) Judge vs {} ({} summaries, blind): exact {}, within 1: {}, mean |diff| {}, "
+                     "judge - reference {:+}, pass/fail agree {}/{}, kappa {}".format(
+                         label, h["compared"], h["exact"], h["within_1"], h["mean_abs_diff"],
+                         h["judge_minus_reference_mean"], h["pass_agree"], h["compared"], h["pass_kappa"]))
+        else:
+            L.append("  (2) Judge vs {}: {}".format(label, h.get("status", "not done")))
+        if agreement.get("limitation"):
+            L.append("  Limitation: {}.".format(agreement["limitation"]))
     else:
         L.append("  not run")
     L += ["", "3. Speed", "", "  measure_throughput (200-token answers; TTFT/tok-s medians):"]
