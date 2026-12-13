@@ -111,6 +111,7 @@ class Settings:
     conversation_ttl_days: float = 30.0  # DynamoDB TTL; 0 = keep forever
     conversation_turn_ttl_s: float = 30.0  # turn lock lease; a dead gateway frees it after this
     conversation_turn_renew_s: float = 10.0  # live turns renew their lock this often
+    conversation_title_words: int = 6  # auto-title from the first message's first N words; 0 = off
     inference_ctx: int = 8192  # llama-server --ctx-size (total): history budget = ctx / slots
     # /v1/chat: allow (professor's contract) | reject_assistant_turns (400: no fake history)
     client_history_policy: str = "allow"
@@ -152,6 +153,8 @@ class Settings:
             raise ValueError("ADMIN_STATS_WINDOW_MIN must be 1..120 (counters are kept 2 h)")
         if self.auth_mode == "jwt" and not (self.jwt_jwks_url and self.jwt_issuer):
             raise ValueError("AUTH_MODE=jwt needs JWT_JWKS_URL and JWT_ISSUER")
+        if self.conversation_title_words < 0:
+            raise ValueError("CONVERSATION_TITLE_WORDS must be >= 0")
         if self.conversation_turn_renew_s >= self.conversation_turn_ttl_s:
             raise ValueError("CONVERSATION_TURN_RENEW_S must be < CONVERSATION_TURN_TTL_S")
 
@@ -235,6 +238,7 @@ class Settings:
             conversation_ttl_days=float(env.get("CONVERSATION_TTL_DAYS", "30")),
             conversation_turn_ttl_s=float(env.get("CONVERSATION_TURN_TTL_S", "30")),
             conversation_turn_renew_s=float(env.get("CONVERSATION_TURN_RENEW_S", "10")),
+            conversation_title_words=int(env.get("CONVERSATION_TITLE_WORDS", "6")),
             inference_ctx=int(env.get("INFERENCE_CTX", "8192")),
             client_history_policy=_choice(
                 "CLIENT_HISTORY_POLICY", env.get("CLIENT_HISTORY_POLICY", "allow"), CLIENT_HISTORY_POLICIES

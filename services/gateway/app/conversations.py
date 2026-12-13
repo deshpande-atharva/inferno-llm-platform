@@ -29,6 +29,7 @@ Each message expires that long after it was written; the metadata that long
 after the conversation's last turn. 0 = keep forever.
 """
 
+import re
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
@@ -74,6 +75,33 @@ def title_from(content: str) -> str:
     return text if len(text) <= MAX_TITLE_CHARS else text[:MAX_TITLE_CHARS - 3] + "..."
 
 
+# Markdown and quoting that make a poor title start: "# Heading", "> quote",
+# "- item", "```py", "**bold**".
+_TITLE_NOISE = re.compile(r"[`*_#>~\[\]]+")
+_TRAILING_PUNCT = ",;:.-([{\"'"
+
+
+def auto_title(content: str, words: int = 6) -> str:
+    """A title from the first `words` words of a message, no model call.
+
+    Markdown marks are dropped, trailing punctuation trimmed, and "..." marks a
+    cut. Empty when nothing usable is left (the conversation stays untitled)."""
+    if words <= 0:
+        return ""
+    tokens = _TITLE_NOISE.sub(" ", content).split()
+    kept = tokens[:words]
+    if not kept:
+        return ""
+    cut = len(tokens) > words
+    kept[-1] = kept[-1].rstrip(_TRAILING_PUNCT) or kept[-1]
+    title = " ".join(kept).strip()
+    if title and title[0].islower():
+        title = title[0].upper() + title[1:]
+    if cut and not title.endswith(("?", "!")):
+        title += "..."
+    return title_from(title)
+
+
 class ConversationRepository(ABC):
     """Every method raises DYNAMO_ERRORS (or nothing, in memory) when the
     store fails; the routes turn that into 503 store_unavailable."""
@@ -112,6 +140,11 @@ class ConversationRepository(ABC):
     @abstractmethod
     async def rename(self, user_id: str, conv_id: str, title: str) -> Conversation | None:
         """Set the title (Phase 5, the UI's rename). None when it does not exist."""
+
+    @abstractmethod
+    async def set_title_if_untitled(self, user_id: str, conv_id: str, title: str) -> bool:
+        """Auto-title: set the title only while it is still empty, atomically,
+        so a rename (before or during the first answer) always wins. True if set."""
 
     @abstractmethod
     async def acquire_turn(self, user_id: str, conv_id: str, lock_id: str, ttl_s: float) -> bool:
@@ -178,6 +211,13 @@ class InMemoryConversationRepository(ConversationRepository):
             return None
         c.conv = replace(c.conv, title=title)
         return c.conv
+
+    async def set_title_if_untitled(self, user_id: str, conv_id: str, title: str) -> bool:
+        c = self._convs.get((user_id, conv_id))
+        if c is None or c.conv.title or not title:
+            return False
+        c.conv = replace(c.conv, title=title)
+        return True
 
     async def acquire_turn(self, user_id: str, conv_id: str, lock_id: str, ttl_s: float) -> bool:
         c = self._convs.get((user_id, conv_id))
@@ -309,6 +349,20 @@ class DynamoConversationRepository(ConversationRepository):
                 return None
             raise
         return await self.get(user_id, conv_id)
+
+    async def set_title_if_untitled(self, user_id: str, conv_id: str, title: str) -> bool:
+        """One conditional write: exists AND (no title OR title = ""). updated_at untouched."""
+        if not title:
+            return False
+        try:
+            await self.table.update(
+                user_pk(user_id), conv_sk(conv_id), "SET title = :title", {":title": title, ":empty": ""},
+                condition="attribute_exists(PK) AND (attribute_not_exists(title) OR title = :empty)")
+        except Exception as exc:
+            if is_conditional_failure(exc):
+                return False
+            raise
+        return True
 
     async def acquire_turn(self, user_id: str, conv_id: str, lock_id: str, ttl_s: float) -> bool:
         now = self.clock()
