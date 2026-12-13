@@ -99,7 +99,7 @@ demo-seed:
 	$(PYTHON) scripts/seed_demo.py
 
 # Design screenshots on the demo account, then re-seed so it stays clean.
-SHOTS_ROUND ?= round3
+SHOTS_ROUND ?= round4
 shots: demo-seed
 	@curl -sf -o /dev/null --max-time 3 http://localhost:8080/login/ || { echo "UI not up on :8080: make up"; exit 1; }
 	docker run --rm --network host --ipc=host --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e CI=1 \
