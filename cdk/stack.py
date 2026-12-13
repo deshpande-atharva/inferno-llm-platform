@@ -260,9 +260,13 @@ DEFAULTS = {
     "pool_health_poll_s": "5",        # SPEC: gateway GET /health per pool
     "admission_targets_refresh_s": "30",  # SPEC: admission limit from HEALTHY targets every N s
     # Phase 6 autoscaling (inferno_constructs/scaling.py). inference_count / _smart = the
-    # count at deploy; autoscaling moves it between min and max. Break scenarios A-C on
-    # AWS pass -c inference_autoscaling=false to keep capacity fixed.
-    "inference_autoscaling": "true",  # SPEC: step scaling on RequestsQueued / SlotsBusy
+    # count at deploy; autoscaling moves it between min and max. Conformance S8: OFF by
+    # default, like the professor's fixed-count stack, so the ORIGINAL break_scenarios.py
+    # deploy A / B (which pass only their own -c) keep fixed capacity. Our deploys go
+    # through scripts/aws_up.sh: --profile production passes true, and
+    # `aws_up.sh verify --profile production` fails on AWS when autoscaling is off.
+    # The GPU scale-to-zero schedule exists only with autoscaling on.
+    "inference_autoscaling": "false",  # SPEC: step scaling on RequestsQueued / SlotsBusy
     "inference_min_count": "1",       # SPEC: fast pool floor (also the admission fallback count)
     "inference_max_count": "3",       # SPEC: fast pool ceiling (3 x 4 vCPU Fargate)
     "inference_min_count_smart": "1",  # SPEC: GPU floor while the schedule is "up"
@@ -533,6 +537,7 @@ class LlmServingStack(Stack):
                 add_scale_to_zero(gpu_scaling, down_cron=ctx("gpu_schedule_down"), up_cron=ctx("gpu_schedule_up"),
                                   min_count=ctx_int("inference_min_count_smart"),
                                   max_count=ctx_int("inference_max_count_smart"))
+            CfnOutput(self, "SmartServiceName", value=gpu_pool.service.service_name)
             CfnOutput(self, "SmartModel", value="{} ({} GB, ~{} GB VRAM of {} on {})".format(
                 plan["key"], plan["size_gb"], plan["vram_needed_gb"], plan["vram_gib"], ctx("gpu_instance_type")))
 
