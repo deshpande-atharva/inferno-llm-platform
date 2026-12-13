@@ -3,6 +3,7 @@
   python3 eval/cli.py models                       list models, platforms and prices
   python3 eval/cli.py validate                     check eval/questions.jsonl
   python3 eval/cli.py collect --model qwen35-2b    answers -> results/eval/answers/ (API_KEY env if auth is on)
+  python3 eval/cli.py grade --model qwen35-2b      programmatic grades (+ judge verdicts) -> results/eval/grades/
   (later steps add: grade, judge-validate, speed, cost, report)
 
 The Makefile wraps these as make eval-* targets.
@@ -76,10 +77,34 @@ def cmd_collect(args: argparse.Namespace) -> int:
     timeout = httpx.Timeout(connect=10.0, read=args.timeout_s, write=30.0, pool=10.0)
     with httpx.Client(timeout=timeout, headers=headers) as client:
         target = targets.make_target(model.target.kind, client, url, model.target.pool)
-        out = collect.collect(model, target, url, qs, repeats=args.repeats)
+        try:
+            out = collect.collect(model, target, url, qs, repeats=args.repeats, fresh=args.fresh)
+        except collect.StaleAnswers as exc:
+            print(exc)
+            return 2
     rows = collect.latest_by_key(collect.read_jsonl(out)).values()
     bad = [r for r in rows if r.get("error")]
     return 1 if bad else 0
+
+
+def cmd_grade(args: argparse.Namespace) -> int:
+    from inferno_eval import grade, graders
+
+    cfg = config.load()
+    keys = [args.model] if args.model else [k for k, m in cfg.models.items() if not m.quality_from]
+    try:
+        runner: graders.CodeRunner | None = graders.DockerRunner()
+    except graders.SandboxUnavailable as exc:
+        print("code sandbox unavailable ({}): code items stay ungraded".format(exc))
+        runner = None
+    qs = questions.load()
+    for key in keys:
+        cfg.model(key)
+        try:
+            grade.grade_model(key, qs, runner)
+        except FileNotFoundError as exc:
+            print("skip {}: {}".format(key, exc))
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -93,8 +118,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--repeats", type=int, default=3,
                    help="runs of the 12-item variance subset (run 0 = every question); default 3")
     p.add_argument("--ids", default=None, help="comma-separated question ids (default: all)")
+    p.add_argument("--fresh", action="store_true", help="start over if the question set changed")
     p.add_argument("--timeout-s", type=float, default=600.0, help="read timeout per request")
     p.set_defaults(func=cmd_collect)
+    p = sub.add_parser("grade", help="grade saved answers (programmatic + saved judge verdicts)")
+    p.add_argument("--model", default=None, help="one model (default: every model with answers)")
+    p.set_defaults(func=cmd_grade)
     return parser
 
 
