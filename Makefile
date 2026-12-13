@@ -8,7 +8,7 @@
 #   make measure  measure_throughput -> results/$(RESULTS)/measure.txt
 #   make load-containment / load-collapse   Artillery -> results/$(RESULTS)/*.json + summary.txt
 #                 EXPECT_PROFILE=hardened|professor refuses to start on the wrong stack
-#   make eval-models  Phase 7a eval harness (eval/cli.py): models, platforms, prices
+#   make eval-models / eval-validate  Phase 7a eval harness (eval/cli.py)
 #
 # The local stack depends on the machine (scripts/local_stack.py):
 #   MACHINE=windows (default off macOS): docker-compose.windows.yml + --profile full,
@@ -63,7 +63,7 @@ SYNTH_ARGS ?=
 LINT_PATHS := services scripts cdk eval
 RESULTS_DIR := results/$(RESULTS)
 
-.PHONY: eval-models web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
+.PHONY: eval-models eval-validate web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
 
 help:
 	@sed -n '2,15p' Makefile
@@ -194,3 +194,6 @@ EVAL := $(PYTHON) eval/cli.py
 
 eval-models:
 	$(EVAL) models
+
+eval-validate:
+	$(EVAL) validate

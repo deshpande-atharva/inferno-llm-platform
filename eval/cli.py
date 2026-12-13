@@ -1,7 +1,8 @@
 """Inferno evaluation harness CLI (Phase 7a). Run from the repo root:
 
   python3 eval/cli.py models                       list models, platforms and prices
-  (later steps add: validate, collect, grade, judge-validate, speed, cost, report)
+  python3 eval/cli.py validate                     check eval/questions.jsonl
+  (later steps add: collect, grade, judge-validate, speed, cost, report)
 
 The Makefile wraps these as make eval-* targets.
 """
@@ -14,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from inferno_eval import config  # noqa: E402
+from inferno_eval import config, questions  # noqa: E402
 
 
 def cmd_models(args: argparse.Namespace) -> int:
@@ -36,10 +37,24 @@ def cmd_models(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_validate(args: argparse.Namespace) -> int:
+    from collections import Counter
+
+    qs = questions.load()
+    cats = Counter(q.category for q in qs)
+    types = Counter(q.grader_type for q in qs)
+    prog = sum(q.programmatic for q in qs)
+    print("{} questions OK ({} graded in code, {} by the judge)".format(len(qs), prog, len(qs) - prog))
+    print("  categories: " + ", ".join("{} {}".format(k, v) for k, v in sorted(cats.items())))
+    print("  graders:    " + ", ".join("{} {}".format(k, v) for k, v in sorted(types.items())))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("models", help="list models, platforms and prices").set_defaults(func=cmd_models)
+    sub.add_parser("validate", help="check eval/questions.jsonl").set_defaults(func=cmd_validate)
     return parser
 
 
