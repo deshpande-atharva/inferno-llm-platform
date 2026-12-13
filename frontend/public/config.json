@@ -1,10 +1,12 @@
 {
-  "_comment": "Runtime config, read by the UI at startup. LOCAL values (dev issuer through the alb). On AWS the CDK stack overwrites this file with the Cognito values.",
+  "_comment": "Runtime config, read by the UI at startup. LOCAL values (make up: dev issuer through the alb). redirectUri / logoutRedirectUri are THE registered URIs: the UI sends exactly these, the dev issuer's allow-list is read from this file, and on AWS the CDK stack writes this file and the Cognito callback URLs from one value. Opened on any other origin, the UI first moves to this one.",
   "authority": "/idp",
   "authorizeUrl": "/idp/authorize",
   "tokenUrl": "/idp/token",
   "logoutUrl": "/idp/logout",
   "clientId": "inferno-web",
+  "redirectUri": "http://127.0.0.1:8080/callback/",
+  "logoutRedirectUri": "http://127.0.0.1:8080/login/",
   "scope": "openid email profile",
   "apiBase": "",
   "providerName": "Inferno ID"

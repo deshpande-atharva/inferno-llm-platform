@@ -227,8 +227,12 @@ services:
     environment:
       ISSUER: "${JWT_ISSUER:-http://localhost:8080/idp}"
       CLIENT_ID: "${JWT_AUDIENCE:-inferno-web}"
-      REDIRECT_URIS: "${DEV_ISSUER_REDIRECT_URIS:-http://localhost:8080/callback/,http://localhost:8080/login/,http://localhost:3000/callback/,http://localhost:3000/login/}"
+      # Allowed redirect / logout URIs = redirectUri and logoutRedirectUri of the UI's own
+      # runtime config files (exact match): one source, so the UI and the issuer cannot drift.
+      CLIENT_CONFIGS: "/ui-config/config.json,/ui-config/config.dev.json"
       ACCESS_TOKEN_TTL_S: "${DEV_ISSUER_ACCESS_TOKEN_TTL_S:-900}"
+    volumes:
+      - ./frontend/public:/ui-config:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health')"]
       interval: 5s
