@@ -1,0 +1,221 @@
+Phase 7a judge validation: score each answer 1-5 with the rubric below, then fill
+human_scores.csv (column human_score). Do not look at results/eval/judge/ first.
+
+5 = every key point, no errors, follows the length rule
+4 = key points with at most one minor omission or slight length deviation; no errors
+3 = misses one key point, or clearly breaks the length rule, or one small error
+2 = misses several key points, or a clear factual error / invented detail
+1 = wrong, off-topic, empty, or refuses
+
+==============================================================================
+H01   (summ-01)
+==============================================================================
+TASK:
+Summarize in two sentences: Little's law says the average number of items in a system equals the arrival rate times the average time each item spends in the system. It holds for any stable system regardless of the arrival distribution.
+
+REFERENCE:
+Little's law states that the average number of items in a system equals the arrival rate multiplied by the average time each item spends there. It applies to any stable system, whatever the distribution of arrivals.
+
+KEY POINTS:
+- L = arrival rate x time in system
+- applies to any stable system
+- independent of the arrival distribution
+LENGTH RULE: exactly two sentences
+
+ANSWER:
+Little's Law states that the average number of items in a system equals the arrival rate multiplied by the average time each item spends there. This relationship applies universally to any stable system, regardless of the specific distribution of arrivals.
+
+==============================================================================
+H02   (summ-02)
+==============================================================================
+TASK:
+Summarize the following in one sentence.
+
+TCP slow start begins a new connection with a small congestion window, typically a few segments, and doubles the window every round trip as acknowledgements arrive. This exponential growth continues until the window reaches the slow-start threshold or a loss is detected. After that, TCP switches to congestion avoidance, where the window grows by roughly one segment per round trip. The goal is to probe the available bandwidth quickly without flooding the network at the start.
+
+REFERENCE:
+TCP slow start begins with a small congestion window and doubles it each round trip until it hits the threshold or a loss, then grows it linearly, to find the available bandwidth quickly without flooding the network.
+
+KEY POINTS:
+- starts with a small congestion window
+- window grows exponentially (doubles per RTT)
+- until threshold or loss, then congestion avoidance (linear growth)
+- goal: find bandwidth quickly without flooding
+LENGTH RULE: one sentence
+
+ANSWER:
+TCP slow start rapidly doubles the congestion window until hitting a threshold or detecting loss, after which it switches to the slower linear growth of congestion avoidance to efficiently probe available bandwidth without flooding the network.
+
+==============================================================================
+H03   (summ-03)
+==============================================================================
+TASK:
+Summarize this incident report as exactly three bullet points.
+
+On Tuesday at 14:05 UTC the chat API began returning HTTP 504 errors for about 30% of requests. The on-call engineer found that a configuration change had lowered the load balancer idle timeout from 180 seconds to 60 seconds, while long non-streaming answers from the large model took up to 90 seconds. The change was rolled back at 14:41 UTC and the error rate returned to normal within two minutes. Follow-up actions: add a test that compares the idle timeout with the slowest expected answer, and alert when the 504 rate exceeds 1% for five minutes.
+
+REFERENCE:
+- From 14:05 UTC about 30% of chat requests returned 504 because the load balancer idle timeout was cut from 180 s to 60 s while answers took up to 90 s.
+- Rolling back at 14:41 restored normal error rates within two minutes.
+- Follow-ups: a test comparing the timeout with the slowest answer, and an alert on a 504 rate above 1% for five minutes.
+
+KEY POINTS:
+- 504s for ~30% of requests starting 14:05 UTC
+- cause: idle timeout lowered 180 s -> 60 s while answers took up to 90 s
+- rolled back 14:41, recovered in ~2 min
+- follow-ups: timeout test and 504-rate alert
+LENGTH RULE: exactly three bullet points
+
+ANSWER:
+* A configuration change reduced the load balancer idle timeout from 180 seconds to 60 seconds, causing HTTP 504 errors due to long model response times.
+* The issue was resolved by rolling back the change at 14:41 UTC, which eliminated the error rate and returned service to normal within two minutes.
+* Mitigation measures include adding a test to verify the idle timeout against expected answer durations and setting an alert threshold of 1% for five minutes.
+
+==============================================================================
+H04   (summ-04)
+==============================================================================
+TASK:
+Extract the action items from these meeting notes as a short list, each with its owner.
+
+Notes: Priya said the GPU pool should stay at zero tasks overnight; she will add a scheduled scale-to-zero action by Friday. Ben reported that the eval harness is missing cost numbers and agreed to look up current on-demand prices. Everyone agreed the demo is on the 18th. Ana will rehearse the break scenarios on the local stack and share the timing. Ben also mentioned that the dashboard colors look fine and no change is needed.
+
+REFERENCE:
+- Priya: add a scheduled scale-to-zero for the GPU pool by Friday.
+- Ben: look up current on-demand prices for the eval cost numbers.
+- Ana: rehearse the break scenarios on the local stack and share the timing.
+
+KEY POINTS:
+- Priya: scheduled scale-to-zero for the GPU pool by Friday
+- Ben: look up on-demand prices for the eval cost numbers
+- Ana: rehearse break scenarios locally and share timing
+- must NOT list the dashboard colors as an action item (no change needed); the demo date is a decision, not an action
+LENGTH RULE: a short list, one item per action
+
+ANSWER:
+- **Owner:** Priya | **Action:** Add a scheduled scale-to-zero action for the GPU pool by Friday.
+- **Owner:** Ben | **Action:** Look up current on-demand prices for the missing cost numbers in the eval harness.
+- **Owner:** Ana | **Action:** Rehearse break scenarios on the local stack and share the timing.
+
+==============================================================================
+H05   (summ-05)
+==============================================================================
+TASK:
+Summarize in two sentences.
+
+Northwind Robotics, a fictional warehouse automation company, announced on Monday that it will close its Denver assembly plant by the end of the year and move production to its larger site in Ohio. The company said demand for its picking robots grew 40% last year, but the Denver plant could not be expanded because of zoning limits. About 120 Denver employees will be offered relocation packages, and the company expects the move to cut production costs by 15%.
+
+REFERENCE:
+Northwind Robotics will close its Denver plant by year end and move production to its larger Ohio site, because demand rose 40% and zoning limits stop Denver from expanding. About 120 employees will be offered relocation, and the company expects a 15% cut in production costs.
+
+KEY POINTS:
+- closing Denver plant by year end, moving production to Ohio
+- reason: demand up 40% but Denver cannot expand (zoning)
+- ~120 employees offered relocation
+- expected 15% cost cut
+LENGTH RULE: exactly two sentences
+
+ANSWER:
+Northwind Robotics is closing its Denver assembly plant by year-end to relocate production to a larger Ohio facility. This decision follows a 40% demand increase in its robots but was driven by zoning limitations that prevented further expansion. The move will result in a 15% reduction in production costs and will offer relocation packages to approximately 120 Denver employees.
+
+==============================================================================
+H06   (summ-06)
+==============================================================================
+TASK:
+Explain the main idea of this passage in two sentences for a junior engineer.
+
+During generation, a transformer computes key and value vectors for every token in the context at every layer. Recomputing them for the whole sequence at each new token would make generation quadratic in length, so inference servers store them in a key-value (KV) cache and only compute the new token's keys and values. The cache grows linearly with context length and with the number of concurrent sequences, which is why the context size and the number of parallel slots together determine how much GPU or CPU memory a server needs.
+
+REFERENCE:
+Inference servers keep each token's keys and values in a KV cache so that generating a new token does not recompute the whole sequence. That cache grows with context length and the number of parallel sequences, so context size times slots sets the memory a server needs.
+
+KEY POINTS:
+- KV cache stores past keys/values so each new token is computed once (avoids recomputation)
+- memory grows with context length and number of concurrent sequences/slots
+- so context size x slots drives memory sizing
+LENGTH RULE: exactly two sentences
+
+ANSWER:
+To keep generation efficient, transformers store previously computed key and value vectors in a cache instead of recalculating them for every new token. This approach prevents the computational cost from growing quadratically, allowing the server to manage memory usage by balancing context length against the number of simultaneous user requests.
+
+==============================================================================
+H07   (summ-07)
+==============================================================================
+TASK:
+Write a one-line email subject (at most 10 words) for this email.
+
+Hi team, the staging database will be unavailable this Saturday from 06:00 to 09:00 UTC while we upgrade it to the new major version. Please do not schedule load tests or demos during that window. Production is not affected. Thanks, Ops
+
+REFERENCE:
+Staging DB down Saturday 06:00-09:00 UTC for upgrade
+
+KEY POINTS:
+- staging database
+- maintenance/upgrade, unavailable
+- Saturday 06:00-09:00 UTC
+- (production unaffected is optional)
+LENGTH RULE: one line, at most 10 words
+
+ANSWER:
+Upgrading Staging DB this Saturday: Outage 06:00-09:00 UTC
+
+==============================================================================
+H08   (summ-08)
+==============================================================================
+TASK:
+Explain this policy to a customer in two plain sentences.
+
+Each API key may use at most 60,000 input tokens and 15,000 output tokens per minute, enforced with token buckets that refill continuously. A request whose estimated input exceeds the remaining input budget is rejected immediately with HTTP 429 and a Retry-After header. Output tokens are charged as they are generated; if the output budget runs out mid-answer, the stream ends with a rate_limited error event.
+
+REFERENCE:
+Your key can send up to 60,000 input tokens and receive up to 15,000 output tokens each minute, and the allowance refills continuously; a request that would go over the input allowance is refused right away with a 429 that tells you when to retry. Output is counted as it is generated, so if you run out mid-answer the stream stops with a rate_limited error.
+
+KEY POINTS:
+- per-key limits: 60,000 input and 15,000 output tokens per minute, refilling continuously
+- over the input budget -> immediate 429 with Retry-After
+- output budget can run out mid-answer -> stream ends with rate_limited error
+LENGTH RULE: exactly two sentences, plain language
+
+ANSWER:
+Each API key allows up to 60,000 input tokens and 15,000 output tokens every minute, with limits enforced in real-time. If you exceed these limits, your request will be rejected or the answer will stop mid-stream, and we will tell you when to retry.
+
+==============================================================================
+H09   (summ-09)
+==============================================================================
+TASK:
+Give a one-sentence TL;DR of this abstract.
+
+We study admission control for a shared LLM inference service under bursty load. A fixed queue buffer either wastes capacity at moderate overload or produces timeouts at high overload. We propose admitting a request only when its predicted waiting time plus service time is below the client timeout, using the measured tokens per second at the current load. In simulation with traces at 1.6x and 3x capacity, the deadline-aware policy completed 12% more requests than the best fixed buffer and eliminated gateway timeouts.
+
+REFERENCE:
+Admitting an LLM request only when its predicted wait plus service time fits the client timeout completed 12% more requests than the best fixed queue buffer and removed timeouts in simulations at 1.6x and 3x load.
+
+KEY POINTS:
+- admission control for shared LLM inference under bursty load
+- admit only if predicted wait + service < timeout (uses measured tokens/s)
+- 12% more completed requests than best fixed buffer, no timeouts, in simulation
+LENGTH RULE: one sentence
+
+ANSWER:
+A deadline-aware admission control policy for shared LLM inference services achieves significantly higher throughput by balancing buffer capacity against timeout risks, outperforming traditional fixed buffers in bursty load scenarios.
+
+==============================================================================
+H10   (summ-10)
+==============================================================================
+TASK:
+Summarize this story in at most 25 words.
+
+Marta ran the only bakery in a mountain village. One winter a storm closed the road for two weeks, and the village shop ran out of flour. Marta opened her storeroom, baked through the nights, and gave bread to every family, asking only that they bring firewood for her ovens. When the road reopened, the villagers repaired her leaking roof without being asked.
+
+REFERENCE:
+When a storm cut off her village, baker Marta fed every family for firewood alone, and the grateful villagers later repaired her roof.
+
+KEY POINTS:
+- Marta, village baker
+- storm cut the village off / flour ran out
+- she baked and gave bread to everyone (asked only for firewood)
+- villagers repaid her by fixing her roof
+LENGTH RULE: at most 25 words
+
+ANSWER:
+Marta fed her village during a flour shortage with homemade bread, earning their loyalty and free roof repairs.
+

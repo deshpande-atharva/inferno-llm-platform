@@ -1,0 +1,451 @@
+{
+  "pass_score": 4,
+  "limitation": "no human validation; judge checked against ground truth + a stronger model",
+  "reference_grader": {
+    "label": "reference grader: Claude (a stronger model), not human",
+    "status": "ok",
+    "items": 10,
+    "reference_filled": 10,
+    "compared": 10,
+    "pairs": [
+      {
+        "item": "H01",
+        "model": "qwen35-2b",
+        "id": "summ-01",
+        "reference": 5,
+        "judge": 5,
+        "notes": "all three key points; exactly two sentences; no errors"
+      },
+      {
+        "item": "H02",
+        "model": "qwen35-4b",
+        "id": "summ-02",
+        "reference": 4,
+        "judge": 5,
+        "notes": "doubling + threshold/loss + linear phase + goal covered; does not say it starts from a small window (minor omission); one sentence"
+      },
+      {
+        "item": "H03",
+        "model": "qwen35-2b",
+        "id": "summ-03",
+        "reference": 3,
+        "judge": 5,
+        "notes": "three bullets; cause rollback and follow-ups covered; misses the ~30% share and the 14:05 start (and the 90 s answers); 'eliminated the error rate' slightly overstated"
+      },
+      {
+        "item": "H04",
+        "model": "qwen35-4b",
+        "id": "summ-04",
+        "reference": 5,
+        "judge": 5,
+        "notes": "all three owners and actions; correctly omits the dashboard colors and the demo date"
+      },
+      {
+        "item": "H05",
+        "model": "qwen35-2b",
+        "id": "summ-05",
+        "reference": 3,
+        "judge": 2,
+        "notes": "every key point present but THREE sentences (rule: exactly two); states the expected 15% cut as certain"
+      },
+      {
+        "item": "H06",
+        "model": "qwen35-4b",
+        "id": "summ-06",
+        "reference": 3,
+        "judge": 5,
+        "notes": "two sentences; KV cache avoiding recomputation covered; does not say the cache grows with context length and concurrent sequences or that ctx x slots sets memory (only a vague 'balancing')"
+      },
+      {
+        "item": "H07",
+        "model": "qwen35-2b",
+        "id": "summ-07",
+        "reference": 5,
+        "judge": 5,
+        "notes": "8 words; staging DB + upgrade/outage + Saturday 06:00-09:00 UTC"
+      },
+      {
+        "item": "H08",
+        "model": "qwen35-4b",
+        "id": "summ-08",
+        "reference": 3,
+        "judge": 3,
+        "notes": "two plain sentences with the limits; drops 'refills continuously'; merges the two cases so retry timing is wrongly implied for a mid-answer stop and the immediate 429 for the input budget is not distinguished"
+      },
+      {
+        "item": "H09",
+        "model": "qwen35-2b",
+        "id": "summ-09",
+        "reference": 2,
+        "judge": 3,
+        "notes": "one sentence but misses the mechanism (predicted wait + service < timeout) and the result (12% more completions; no timeouts; simulation); 'higher throughput' is vague/inaccurate"
+      },
+      {
+        "item": "H10",
+        "model": "qwen35-4b",
+        "id": "summ-10",
+        "reference": 3,
+        "judge": 5,
+        "notes": "18 words; bread for the village and the roof repair covered; omits the storm/isolation and the firewood exchange and that Marta is the baker; adds 'loyalty'"
+      }
+    ],
+    "exact": 4,
+    "within_1": 7,
+    "mean_abs_diff": 0.9,
+    "judge_minus_reference_mean": 0.7,
+    "pass_agree": 7,
+    "pass_kappa": 0.444
+  },
+  "ground_truth": {
+    "status": "ok",
+    "n": 40,
+    "agree": 30,
+    "judge_pass_when_wrong": 0,
+    "judge_fail_when_right": 10,
+    "kappa": 0.342,
+    "by_category": {
+      "coding": {
+        "agree": 7,
+        "n": 8
+      },
+      "factual": {
+        "agree": 7,
+        "n": 8
+      },
+      "instruction_following": {
+        "agree": 0,
+        "n": 8
+      },
+      "math": {
+        "agree": 8,
+        "n": 8
+      },
+      "reasoning": {
+        "agree": 8,
+        "n": 8
+      }
+    },
+    "pairs": [
+      {
+        "model": "qwen35-2b",
+        "id": "code-01",
+        "category": "coding",
+        "truth": true,
+        "judge_pass": false,
+        "judge_score": 3
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "code-02",
+        "category": "coding",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "code-03",
+        "category": "coding",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "code-04",
+        "category": "coding",
+        "truth": false,
+        "judge_pass": false,
+        "judge_score": 2
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "fact-01",
+        "category": "factual",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "fact-02",
+        "category": "factual",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "fact-03",
+        "category": "factual",
+        "truth": true,
+        "judge_pass": false,
+        "judge_score": 3
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "fact-04",
+        "category": "factual",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "instr-01",
+        "category": "instruction_following",
+        "truth": true,
+        "judge_pass": false,
+        "judge_score": 3
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "instr-02",
+        "category": "instruction_following",
+        "truth": true,
+        "judge_pass": false,
+        "judge_score": 1
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "instr-03",
+        "category": "instruction_following",
+        "truth": true,
+        "judge_pass": false,
+        "judge_score": 3
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "instr-04",
+        "category": "instruction_following",
+        "truth": true,
+        "judge_pass": false,
+        "judge_score": 2
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "math-01",
+        "category": "math",
+        "truth": false,
+        "judge_pass": false,
+        "judge_score": 2
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "math-02",
+        "category": "math",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "math-03",
+        "category": "math",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "math-04",
+        "category": "math",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "reason-01",
+        "category": "reasoning",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "reason-02",
+        "category": "reasoning",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "reason-03",
+        "category": "reasoning",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-2b",
+        "id": "reason-04",
+        "category": "reasoning",
+        "truth": false,
+        "judge_pass": false,
+        "judge_score": 2
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "code-01",
+        "category": "coding",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "code-02",
+        "category": "coding",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "code-03",
+        "category": "coding",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "code-04",
+        "category": "coding",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "fact-01",
+        "category": "factual",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "fact-02",
+        "category": "factual",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "fact-03",
+        "category": "factual",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "fact-04",
+        "category": "factual",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "instr-01",
+        "category": "instruction_following",
+        "truth": true,
+        "judge_pass": false,
+        "judge_score": 3
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "instr-02",
+        "category": "instruction_following",
+        "truth": true,
+        "judge_pass": false,
+        "judge_score": 1
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "instr-03",
+        "category": "instruction_following",
+        "truth": true,
+        "judge_pass": false,
+        "judge_score": 3
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "instr-04",
+        "category": "instruction_following",
+        "truth": true,
+        "judge_pass": false,
+        "judge_score": 2
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "math-01",
+        "category": "math",
+        "truth": false,
+        "judge_pass": false,
+        "judge_score": 1
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "math-02",
+        "category": "math",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "math-03",
+        "category": "math",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "math-04",
+        "category": "math",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "reason-01",
+        "category": "reasoning",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "reason-02",
+        "category": "reasoning",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "reason-03",
+        "category": "reasoning",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      },
+      {
+        "model": "qwen35-4b",
+        "id": "reason-04",
+        "category": "reasoning",
+        "truth": true,
+        "judge_pass": true,
+        "judge_score": 5
+      }
+    ]
+  }
+}

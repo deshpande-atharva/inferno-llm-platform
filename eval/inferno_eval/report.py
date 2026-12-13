@@ -98,10 +98,17 @@ def pairs(keys: list[str], qs: list[Question], results: Path) -> list[dict[str, 
             common = [q.id for q in qs if passed[a].get(q.id) is not None and passed[b].get(q.id) is not None]
             a_only = [x for x in common if passed[a][x] and not passed[b][x]]
             b_only = [x for x in common if passed[b][x] and not passed[a][x]]
+            # The same test on the code-graded items only: does the difference survive
+            # without the judge's verdicts?
+            prog = {q.id for q in qs if q.programmatic}
+            pa, pb = [x for x in a_only if x in prog], [x for x in b_only if x in prog]
             out.append({"a": a, "b": b, "common": len(common), "a_only": len(a_only), "b_only": len(b_only),
                         "both": sum(1 for x in common if passed[a][x] and passed[b][x]),
                         "neither": sum(1 for x in common if not passed[a][x] and not passed[b][x]),
                         "mcnemar_exact_p": round(binom_two_sided(len(a_only), len(a_only) + len(b_only)), 4),
+                        "programmatic_common": sum(1 for x in common if x in prog),
+                        "programmatic_a_only": len(pa), "programmatic_b_only": len(pb),
+                        "programmatic_mcnemar_exact_p": round(binom_two_sided(len(pa), len(pa) + len(pb)), 4),
                         "a_only_ids": " ".join(a_only), "b_only_ids": " ".join(b_only)})
     return out
 
@@ -252,6 +259,9 @@ def summary_text(cfg: EvalConfig, summaries: list[dict[str, Any]], prs: list[dic
         L.append("  Paired, same {} questions: only {} right {}, only {} right {}, both {}, neither {}; "
                  "McNemar exact p = {}".format(p["common"], p["a"], p["a_only"], p["b"], p["b_only"], p["both"],
                                                p["neither"], p["mcnemar_exact_p"]))
+        L.append("  Code-graded items only ({}, no judge): only {} right {}, only {} right {}; McNemar exact p = {}"
+                 .format(p["programmatic_common"], p["a"], p["programmatic_a_only"], p["b"],
+                         p["programmatic_b_only"], p["programmatic_mcnemar_exact_p"]))
         L.append("    only {}: {}".format(p["a"], p["a_only_ids"] or "-"))
         L.append("    only {}: {}".format(p["b"], p["b_only_ids"] or "-"))
     for v in var:

@@ -1,0 +1,3 @@
+model,questions,graded,passed,pass_rate,ci95_low,ci95_high,pending_or_ungraded,answer_errors,truncated,pass_reason,pass_math,pass_code,pass_fact,pass_instr,pass_summ,judge_mean_1to5,answer_ttft_p50_ms,answer_ttft_p99_ms,answer_tps_median,mean_output_tokens,answer_seconds_median,label,usd_per_1000_answers,usd_per_1m_output_tokens
+qwen35-2b,60,60,46,0.767,0.646,0.856,0,0,0,0.9,0.8,0.7,0.9,0.9,0.4,3.6,1278.8,3045.8,17.92,72.8,3.6,LOCAL,0.2896,3.978
+qwen35-4b,60,60,56,0.933,0.841,0.974,0,0,0,1.0,0.9,0.8,1.0,1.0,0.9,4.8,4064.5,13206.7,7.57,77.2,10.83,LOCAL,0.7871,10.196

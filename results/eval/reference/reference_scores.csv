@@ -1,0 +1,11 @@
+item,reference_score,notes
+H01,5,all three key points; exactly two sentences; no errors
+H02,4,doubling + threshold/loss + linear phase + goal covered; does not say it starts from a small window (minor omission); one sentence
+H03,3,three bullets; cause rollback and follow-ups covered; misses the ~30% share and the 14:05 start (and the 90 s answers); 'eliminated the error rate' slightly overstated
+H04,5,all three owners and actions; correctly omits the dashboard colors and the demo date
+H05,3,every key point present but THREE sentences (rule: exactly two); states the expected 15% cut as certain
+H06,3,two sentences; KV cache avoiding recomputation covered; does not say the cache grows with context length and concurrent sequences or that ctx x slots sets memory (only a vague 'balancing')
+H07,5,8 words; staging DB + upgrade/outage + Saturday 06:00-09:00 UTC
+H08,3,two plain sentences with the limits; drops 'refills continuously'; merges the two cases so retry timing is wrongly implied for a mid-answer stop and the immediate 429 for the input budget is not distinguished
+H09,2,one sentence but misses the mechanism (predicted wait + service < timeout) and the result (12% more completions; no timeouts; simulation); 'higher throughput' is vague/inaccurate
+H10,3,18 words; bread for the village and the roof repair covered; omits the storm/isolation and the firewood exchange and that Marta is the baker; adds 'loyalty'

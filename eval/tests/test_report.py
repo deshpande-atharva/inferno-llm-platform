@@ -57,6 +57,10 @@ def test_build_writes_every_output(tmp_path):
     assert by["qwen35-4b"]["usd_per_1m_output_tokens"] is not None
     (pair,) = out["pairs"]
     assert pair["a_only"] == 0 and pair["b_only"] == 12 and pair["mcnemar_exact_p"] < 0.001
+    # Without the judge-graded summaries: 50 code-graded items, 10 discordant.
+    assert pair["programmatic_common"] == 50 and pair["programmatic_b_only"] == 10
+    assert pair["programmatic_mcnemar_exact_p"] == pytest.approx(0.002, abs=0.0005)
+    assert "Code-graded items only (50, no judge)" in (tmp_path / "SUMMARY.txt").read_text()
     for name in ("eval.csv", "summary.csv", "pairs.csv", "variance.csv", "SUMMARY.txt",
                  "charts/quality_by_category.png", "charts/quality_vs_cost.png", "charts/speed.png"):
         assert (tmp_path / name).exists(), name

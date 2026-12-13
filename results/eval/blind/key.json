@@ -1,0 +1,42 @@
+{
+  "H01": {
+    "model": "qwen35-2b",
+    "id": "summ-01"
+  },
+  "H02": {
+    "model": "qwen35-4b",
+    "id": "summ-02"
+  },
+  "H03": {
+    "model": "qwen35-2b",
+    "id": "summ-03"
+  },
+  "H04": {
+    "model": "qwen35-4b",
+    "id": "summ-04"
+  },
+  "H05": {
+    "model": "qwen35-2b",
+    "id": "summ-05"
+  },
+  "H06": {
+    "model": "qwen35-4b",
+    "id": "summ-06"
+  },
+  "H07": {
+    "model": "qwen35-2b",
+    "id": "summ-07"
+  },
+  "H08": {
+    "model": "qwen35-4b",
+    "id": "summ-08"
+  },
+  "H09": {
+    "model": "qwen35-2b",
+    "id": "summ-09"
+  },
+  "H10": {
+    "model": "qwen35-4b",
+    "id": "summ-10"
+  }
+}
