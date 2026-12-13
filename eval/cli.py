@@ -6,6 +6,8 @@
   python3 eval/cli.py grade --model qwen35-2b      programmatic grades (+ judge verdicts) -> results/eval/grades/
   python3 eval/cli.py judge --model qwen35-2b      LLM judge verdicts -> results/eval/judge/ (judge server up)
   python3 eval/cli.py judge-validate export|report  10 blind items for a human; agreement numbers
+  python3 eval/cli.py speed --model qwen35-2b --slots 4   measure_throughput -> results/eval/speed/
+  python3 eval/cli.py cost                         cost per 1,000 answers -> results/eval/cost.csv
   (later steps add: grade, judge-validate, speed, cost, report)
 
 The Makefile wraps these as make eval-* targets.
@@ -74,10 +76,8 @@ def cmd_collect(args: argparse.Namespace) -> int:
     if args.ids:
         wanted = set(args.ids.split(","))
         qs = [q for q in qs if q.id in wanted]
-    key = (os.environ.get("API_KEY") or "").strip()
-    headers = {"Authorization": "Bearer " + key} if key else {}
     timeout = httpx.Timeout(connect=10.0, read=args.timeout_s, write=30.0, pool=10.0)
-    with httpx.Client(timeout=timeout, headers=headers) as client:
+    with httpx.Client(timeout=timeout, headers=api_headers()) as client:
         target = targets.make_target(model.target.kind, client, url, model.target.pool)
         try:
             out = collect.collect(model, target, url, qs, repeats=args.repeats, fresh=args.fresh)
@@ -173,6 +173,49 @@ def cmd_judge_validate(args: argparse.Namespace) -> int:
     return 0
 
 
+def api_headers() -> dict[str, str]:
+    key = (os.environ.get("API_KEY") or "").strip()
+    return {"Authorization": "Bearer " + key} if key else {}
+
+
+def cmd_speed(args: argparse.Namespace) -> int:
+    from inferno_eval import speed
+
+    cfg = config.load()
+    model = cfg.model(args.model)
+    if model.speed_source and not args.force:
+        print("{} cites {} (speed_source); pass --force to measure anyway".format(model.key, model.speed_source))
+        return 2
+    url = (args.url or model.target.url()).rstrip("/")
+    print("Target: {}  model: {} (pool {})  slots: {}\n".format(url, model.key, model.target.pool, args.slots))
+    data = speed.measure_model(cfg, model, url, args.slots, headers=api_headers(), max_tokens=args.max_tokens,
+                               repeats=args.repeats)
+    if data is None:
+        print("measurement failed (see above)")
+        return 1
+    print("\naggregate {aggregate_tps} tok/s, single {single_tps} tok/s, {seconds_per_request_full_load} s/request "
+          "at full load -> {path}".format(path=speed.speed_path(model.key), **data))
+    return 0
+
+
+def cmd_cost(args: argparse.Namespace) -> int:
+    from inferno_eval import cost
+    from inferno_eval.config import RESULTS_DIR
+
+    rows = cost.cost_rows(config.load())
+    path = cost.write_csv(rows, RESULTS_DIR / "cost.csv")
+    print("{:<20} {:<6} {:>9} {:>8} {:>9} {:>11} {:>12}".format(
+        "model", "label", "$/hour", "agg t/s", "tok/ans", "$/1k ans", "$/1M tok"))
+    for r in rows:
+        def f(v, spec):
+            return format(v, spec) if v is not None else "-"
+        print("{:<20} {:<6} {:>9} {:>8} {:>9} {:>11} {:>12}".format(
+            r.model, r.label, f(r.usd_per_hour, ".4f"), f(r.aggregate_tps, ".1f"), f(r.mean_output_tokens, ".0f"),
+            f(r.usd_per_1000_answers, ".4f"), f(r.usd_per_1m_output_tokens, ".2f")))
+    print("-> {}".format(path))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -200,6 +243,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("action", choices=("export", "report"))
     p.add_argument("--models", default=None, help="comma-separated (default: the local models with answers)")
     p.set_defaults(func=cmd_judge_validate)
+    p = sub.add_parser("speed", help="measure_throughput against a model's gateway pool")
+    p.add_argument("--model", required=True)
+    p.add_argument("--slots", type=int, required=True, help="the pool's inference slots")
+    p.add_argument("--url", default=None)
+    p.add_argument("--max-tokens", type=int, default=200)
+    p.add_argument("--repeats", type=int, default=3)
+    p.add_argument("--force", action="store_true", help="measure even if models.yaml cites a speed_source")
+    p.set_defaults(func=cmd_speed)
+    sub.add_parser("cost", help="cost per 1,000 answers -> results/eval/cost.csv").set_defaults(func=cmd_cost)
     return parser
 
 
