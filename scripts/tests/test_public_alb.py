@@ -56,3 +56,13 @@ def test_frontend_dockerfile_platform():
     for line in (ROOT / "frontend/Dockerfile").read_text().splitlines():
         if line.startswith("FROM"):
             assert "--platform=linux/amd64" in line, line
+
+
+def test_frontend_server_compresses_text_assets():
+    """The JS budget is gzipped bytes, so the local static server must gzip too."""
+    conf = (ROOT / "frontend/nginx.conf").read_text()
+    assert re.search(r"^\s*gzip on;", conf, re.M)
+    assert re.search(r"^\s*gzip_proxied any;", conf, re.M)  # requests arrive through the alb
+    types = re.search(r"^\s*gzip_types ([^;]+);", conf, re.M)
+    assert types and "application/javascript" in types.group(1) and "text/css" in types.group(1)
+    assert "expires" not in conf  # one Cache-Control header per response
