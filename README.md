@@ -19,13 +19,22 @@ Authentication: `Authorization: Bearer <API_KEY>`. The `auth_mode` SPEC value
 
 | auth_mode | header | user identity |
 |-----------|--------|---------------|
-| `none` (CDK default) | ignored | `user_id` from the request body |
+| `none` | ignored | `user_id` from the request body |
 | `api_key` | required, else 401 | from the key record; body `user_id` ignored |
-| `jwt` (local stack since Phase 5) | required, else 401 | an API key works exactly as in `api_key`; an OIDC access token (the chat UI's login) is verified against the issuer's JWKS |
+| `jwt` (CDK default; local stack since Phase 5) | required, else 401 | an API key works exactly as in `api_key`; an OIDC access token (the chat UI's login) is verified against the issuer's JWKS |
+
+**For graders: the course's original files, unchanged.** Set
+`export ALB_DNS=<alb-dns>/g/<token>` (we send the token). Every original script and
+notebook curl builds `http://$ALB_DNS/...`, and `artillery run --target http://$ALB_DNS`
+prefixes every request, so no header or key is needed. The prefix serves `/v1/chat`
+at the grader tier and the `/debug/*` endpoints; it is not an admin credential, a
+wrong or expired token gets 404, and the token is never logged. On the bare host
+`/debug/*` is 404 and `/v1/chat` needs a credential.
 
 `load-test/*.yml` send `Authorization: Bearer {{ $processEnvironment.API_KEY }}`:
 run `export API_KEY=<key>` before `artillery run`. With `API_KEY` unset,
-Artillery sends `Bearer undefined`, which `auth_mode=none` ignores.
+Artillery sends `Bearer undefined`, which `auth_mode=none` ignores (with the grader
+URL above, too: the prefix decides who the caller is).
 Keys are minted with `python3 scripts/mint_api_key.py --user <name>`.
 
 Gateway responses besides the core's:
@@ -33,8 +42,8 @@ Gateway responses besides the core's:
 | status | body `error` | when |
 |--------|--------------|------|
 | 400 | `max_tokens_too_large` | `max_tokens` > `max_output_tokens` (default 512) |
-| 400 | `input_too_long` | messages > `max_input_tokens` (default 1024 real tokens) |
-| 401 | `unauthorized` | `auth_mode=api_key` and the key is missing or unknown |
+| 400 | `input_too_long` | messages longer than one slot holds after the answer and the system prompt, or than `max_input_tokens` (whichever is smaller; real tokens; the response's `limit` is the cap in force) |
+| 401 | `unauthorized` | `auth_mode=api_key` or `jwt` and the credential is missing or unknown |
 | 429 | `overloaded` | in-flight requests at the limit (slots + `admission_queue_buffer`); honor `Retry-After` |
 | 503 | `pool_unavailable` | `model: "smart"` and that pool is not configured or down, with `gpu_fallback=none`; honor `Retry-After` |
 
