@@ -25,6 +25,7 @@ jobs:
           cache-dependency-path: |
             requirements-dev.txt
             services/gateway/requirements.txt
+            services/dev_issuer/requirements.txt
             scripts/requirements.txt
 
       - name: Install dependencies
@@ -32,6 +33,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt \
             -r services/gateway/requirements.txt \
+            -r services/dev_issuer/requirements.txt \
             -r scripts/requirements.txt
 
       - name: ASCII check (tracked files)
@@ -75,9 +77,31 @@ jobs:
 
       - name: Install CDK
         run: |
-          pip install -r cdk/requirements.txt
+          pip install -r cdk/requirements.txt pytest
           npm install -g aws-cdk@2
+
+      - name: CDK template tests
+        run: python -m pytest cdk/tests
 
       - name: cdk synth
         working-directory: cdk
         run: cdk synth --no-notices -c model_bucket=ci-placeholder > /dev/null && echo "synth OK"
+
+  web-check:
+    name: chat UI (build, typecheck, vitest, build checks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: make web-check
+        run: make web-check PYTHON=python

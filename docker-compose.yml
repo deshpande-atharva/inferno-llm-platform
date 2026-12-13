@@ -59,6 +59,15 @@ services:
       TOKENIZE_TIMEOUT_S: "${TOKENIZE_TIMEOUT_S:-3}"
       DISCONNECT_POLL_S: "${DISCONNECT_POLL_S:-1}"
       AUTH_MODE: "${AUTH_MODE:-none}"
+      # Phase 5 auth_mode=jwt: tokens from the dev issuer (services/dev_issuer). The gateway
+      # fetches keys over the compose network; iss is the URL the BROWSER uses (via the alb).
+      JWT_JWKS_URL: "${JWT_JWKS_URL:-http://dev-issuer:9000/idp/jwks.json}"
+      JWT_ISSUER: "${JWT_ISSUER:-http://localhost:8080/idp}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-inferno-web}"
+      JWT_JWKS_CACHE_S: "${JWT_JWKS_CACHE_S:-3600}"
+      JWT_LEEWAY_S: "${JWT_LEEWAY_S:-30}"
+      JWT_GROUPS_CLAIM: "${JWT_GROUPS_CLAIM:-cognito:groups}"
+      JWT_DEFAULT_TIER: "${JWT_DEFAULT_TIER:-free}"
       # Key store for auth_mode=api_key: dynamodb (Phase 3c, dynamodb-local) |
       # file (Phase 3a JSON file). scripts/mint_api_key.py writes either.
       KEY_STORE: "${KEY_STORE:-dynamodb}"
@@ -81,6 +90,10 @@ services:
       OTPM_CHARGE_EVERY_N: "${OTPM_CHARGE_EVERY_N:-16}"
       OTPM_EXHAUSTION_POLICY: "${OTPM_EXHAUSTION_POLICY:-finish}"
       RATELIMIT_FAIL_MODE: "${RATELIMIT_FAIL_MODE:-open}"
+      # Phase 5: GET /v1/admin/stats counters
+      ADMIN_STATS_ENABLED: "${ADMIN_STATS_ENABLED:-true}"
+      ADMIN_STATS_WINDOW_MIN: "${ADMIN_STATS_WINDOW_MIN:-15}"
+      ADMIN_STATS_TOP_USERS: "${ADMIN_STATS_TOP_USERS:-20}"
       # Phase 3c: the gateway's DynamoDB table (keys + conversations) in dynamodb-local.
       DYNAMODB_ENDPOINT_URL: "http://dynamodb-local:8000"
       TABLE_NAME: "inferno"
@@ -89,6 +102,7 @@ services:
       CONVERSATION_TTL_DAYS: "${CONVERSATION_TTL_DAYS:-30}"
       CONVERSATION_TURN_TTL_S: "${CONVERSATION_TURN_TTL_S:-30}"
       CONVERSATION_TURN_RENEW_S: "${CONVERSATION_TURN_RENEW_S:-10}"
+      CONVERSATION_TITLE_WORDS: "${CONVERSATION_TITLE_WORDS:-6}"
       CLIENT_HISTORY_POLICY: "${CLIENT_HISTORY_POLICY:-allow}"
       AWS_REGION: "us-east-1"
       # dynamodb-local accepts any credentials; boto3 needs some.
@@ -147,11 +161,45 @@ services:
       ALB_NAME: "public"
       ALB_LISTEN_PORT: "80"
       ALB_UPSTREAM: "http://gateway:8000"
+      ALB_FRONTEND_UPSTREAM: "http://frontend:3000"
+      ALB_IDP_UPSTREAM: "http://dev-issuer:9000"
       ALB_IDLE_TIMEOUT_S: "${ALB_IDLE_TIMEOUT_S:-60}"
     volumes:
-      - ./local/alb/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      # Phase 5: path routing like CloudFront (/v1 -> gateway, /idp -> issuer, / -> UI).
+      - ./local/alb/public.conf.template:/etc/nginx/templates/default.conf.template:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/alb-health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # Phase 5: the chat UI (Next.js static export behind nginx). Reached through the
+  # alb at / ; on AWS the same files are served by CloudFront from an S3 bucket.
+  frontend:
+    profiles: ["full"]
+    build:
+      context: ./frontend
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  # Phase 5: dev OIDC issuer (LOCAL ONLY; Cognito Hosted UI on AWS). Serves /idp/*:
+  # login page + code/PKCE + refresh for the UI, JWKS for the gateway (auth_mode=jwt).
+  # The browser reaches it through the alb (/idp/ -> here); the gateway over the network.
+  dev-issuer:
+    profiles: ["full", "deps"]
+    build: ./services/dev_issuer
+    ports:
+      - "127.0.0.1:9000:9000"
+    environment:
+      ISSUER: "${JWT_ISSUER:-http://localhost:8080/idp}"
+      CLIENT_ID: "${JWT_AUDIENCE:-inferno-web}"
+      REDIRECT_URIS: "${DEV_ISSUER_REDIRECT_URIS:-http://localhost:8080/callback/,http://localhost:8080/login/,http://localhost:3000/callback/,http://localhost:3000/login/}"
+      ACCESS_TOKEN_TTL_S: "${DEV_ISSUER_ACCESS_TOKEN_TTL_S:-900}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health')"]
       interval: 5s
       timeout: 3s
       retries: 12

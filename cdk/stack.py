@@ -32,6 +32,7 @@ from aws_cdk import (
 from constructs import Construct
 from inferno_constructs.cache import RedisCache
 from inferno_constructs.store import GatewayStore
+from inferno_constructs.web import WebAuth, WebSite
 
 # Explicit mapping: CDK construct name -> services/ directory.
 # Do not derive directory names with string manipulation (see Week 4 notes).
@@ -41,6 +42,8 @@ SERVICE_DIRS = {
     "ModelFetcher": "model_fetcher",
 }
 SERVICES_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "services")
+# The UI's static export (cd frontend && npm run build). Optional at synth time.
+SITE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend", "out")
 
 METRIC_NAMESPACE = "INFO7375/LLM"
 
@@ -73,7 +76,12 @@ DEFAULTS = {
     "admission_retry_after_s": "20",  # SPEC: Retry-After on 429 overloaded
     "disconnect_poll_s": "1",         # SPEC: non-stream client-disconnect check interval
     # Auth (Phase 3a; jwt in Phase 5). none until Phase 9 mints a grader key into the table.
-    "auth_mode": "none",              # SPEC: none | api_key
+    "auth_mode": "none",              # SPEC: none | api_key | jwt (JWTs from the UI + API keys)
+    # Phase 5 jwt mode. JWKS URL, issuer and audience come from the Cognito construct.
+    "jwt_jwks_cache_s": "3600",       # SPEC: JWKS trusted this long; an unknown kid refetches sooner
+    "jwt_leeway_s": "30",             # SPEC: clock skew allowed on exp / nbf / iat
+    "jwt_groups_claim": "cognito:groups",  # SPEC: groups claim -> role (admin) and tier (tier-<name>)
+    "jwt_default_tier": "free",       # SPEC: tier when the token has no tier-<name> group
     # Rate limiting and shared state (Phase 3b). docs/REFERENCE_SPEC.md has the
     # LOCAL numbers behind each value.
     "rate_limit_enabled": "true",     # SPEC: per-user RPM/ITPM/OTPM buckets + concurrency
@@ -83,7 +91,8 @@ DEFAULTS = {
         '{"free":{"rpm":10,"itpm":2000,"otpm":400,"concurrency":2},'
         '"pro":{"rpm":30,"itpm":8000,"otpm":1600,"concurrency":4},'
         '"admin":{"rpm":60,"itpm":16000,"otpm":3200,"concurrency":4},'
-        '"grader":{"rpm":1200,"itpm":100000,"otpm":100000,"concurrency":256}}'
+        '"grader":{"rpm":1200,"itpm":100000,"otpm":100000,"concurrency":256},'
+        '"trial":{"rpm":3,"itpm":2000,"otpm":400,"concurrency":1}}'
     ),
     # SPEC: tier for auth_mode=none (body user_id). grader until Phase 3c puts the
     # key store on AWS and we switch to auth_mode=api_key with a grader key.
@@ -96,6 +105,10 @@ DEFAULTS = {
     "lease_renew_s": "10",            # SPEC: live requests renew their leases this often
     "redis_timeout_ms": "100",        # SPEC: Redis socket/connect timeout, no retries
     "redis_retry_s": "5",             # SPEC: after a Redis error, skip Redis this long
+    # Phase 5 admin page: per-minute counters in Redis (fire-and-forget, kept 2 h)
+    "admin_stats_enabled": "true",    # SPEC: record admissions / 429s / tokens per minute and user
+    "admin_stats_window_min": "15",   # SPEC: minutes of history GET /v1/admin/stats returns
+    "admin_stats_top_users": "20",    # SPEC: rows in the per-user table
     "cache_mode": "node",             # SPEC: node (one cache.t4g.micro) | serverless
     "cache_node_type": "cache.t4g.micro",  # SPEC: node size for cache_mode=node
     # DynamoDB: API keys + conversation store (Phase 3c). docs/REFERENCE_SPEC.md.
@@ -107,6 +120,7 @@ DEFAULTS = {
     "conversation_ttl_days": "30",    # SPEC: DynamoDB TTL on conversations/messages; 0 = forever
     "conversation_turn_ttl_s": "30",  # SPEC: turn lock lease; a dead gateway frees it after this
     "conversation_turn_renew_s": "10",  # SPEC: live turns renew their lock this often
+    "conversation_title_words": "6",  # SPEC: auto-title from the first message's first N words; 0 = off
     # /v1/chat client-held history: allow (professor's contract) | reject_assistant_turns
     "client_history_policy": "allow",
     # Safety (Phase 3c). Defaults keep the professor's behavior; Scenario D variants override.
@@ -121,6 +135,18 @@ DEFAULTS = {
     # Network / lifecycle
     "alb_idle_timeout_s": "60",       # SPEC: applies to BOTH ALBs
     "health_grace_s": "240",          # SPEC: seconds before ECS trusts health checks
+    # Phase 5: chat UI (Cognito + S3 + CloudFront). inferno_constructs/web.py.
+    "web_enabled": "true",            # SPEC: false = API only (no Cognito, no CloudFront)
+    "cognito_domain_prefix": "",      # SPEC: Hosted UI prefix; empty = inferno-<account id>
+    "cognito_self_signup": "false",   # SPEC: false = an admin creates users (course demo)
+    "cognito_access_token_min": "60",  # SPEC: access/ID token lifetime (the UI refreshes)
+    "cognito_refresh_token_days": "1",  # SPEC: refresh token lifetime = longest session
+    # SPEC: CloudFront's longest wait for origin bytes (max 60 without a quota
+    # increase). Like alb_idle_timeout_s it is a SILENCE limit, so a stream that
+    # keeps sending lives on; a first token slower than this is a 504 (Scenario C).
+    "cloudfront_origin_read_timeout_s": "60",
+    "cloudfront_origin_keepalive_s": "60",  # SPEC: reuse CloudFront -> ALB connections
+    "cloudfront_price_class": "100",  # SPEC: 100 (NA + EU, cheapest) | 200 | all edge locations
 }
 
 
@@ -299,6 +325,17 @@ class LlmServingStack(Stack):
         # Phase 3c: DynamoDB table (keys + conversations), gateway VPC endpoint.
         store = GatewayStore(self, "Store", vpc=vpc, removal=ctx("table_removal"))
 
+        # Phase 5: Cognito before the gateway (it verifies the pool's JWTs).
+        web_enabled = ctx("web_enabled").lower() == "true"
+        web_auth = WebAuth(
+            self,
+            "WebAuth",
+            domain_prefix=ctx("cognito_domain_prefix"),
+            self_signup=ctx("cognito_self_signup").lower() == "true",
+            access_token_min=ctx_int("cognito_access_token_min"),
+            refresh_token_days=ctx_int("cognito_refresh_token_days"),
+        ) if web_enabled else None
+
         gw_task = ecs.FargateTaskDefinition(
             self,
             "GatewayTask",
@@ -306,7 +343,7 @@ class LlmServingStack(Stack):
             memory_limit_mib=ctx_int("gateway_memory"),
             runtime_platform=x86,
         )
-        gw_task.add_container(
+        gw_container = gw_task.add_container(
             "Gateway",
             image=image_for("Gateway"),
             essential=True,
@@ -340,6 +377,13 @@ class LlmServingStack(Stack):
                 "DISCONNECT_POLL_S": ctx("disconnect_poll_s"),
                 # api_key mode looks keys up in the DynamoDB table (Phase 3c).
                 "AUTH_MODE": ctx("auth_mode"),
+                # jwt: the Cognito pool (JWT_AUDIENCE = app client id, added below).
+                "JWT_JWKS_URL": web_auth.jwks_url if web_auth else "",
+                "JWT_ISSUER": web_auth.issuer if web_auth else "",
+                "JWT_JWKS_CACHE_S": ctx("jwt_jwks_cache_s"),
+                "JWT_LEEWAY_S": ctx("jwt_leeway_s"),
+                "JWT_GROUPS_CLAIM": ctx("jwt_groups_claim"),
+                "JWT_DEFAULT_TIER": ctx("jwt_default_tier"),
                 "KEY_STORE": ctx("key_store"),
                 "KEY_CACHE_TTL_S": ctx("key_cache_ttl_s"),
                 # Phase 3c: DynamoDB (regional endpoint via the VPC gateway endpoint)
@@ -350,6 +394,7 @@ class LlmServingStack(Stack):
                 "CONVERSATION_TTL_DAYS": ctx("conversation_ttl_days"),
                 "CONVERSATION_TURN_TTL_S": ctx("conversation_turn_ttl_s"),
                 "CONVERSATION_TURN_RENEW_S": ctx("conversation_turn_renew_s"),
+                "CONVERSATION_TITLE_WORDS": ctx("conversation_title_words"),
                 "CLIENT_HISTORY_POLICY": ctx("client_history_policy"),
                 # Phase 3b: rate limits and leases in Redis (ElastiCache)
                 "REDIS_URL": cache.url,
@@ -366,6 +411,9 @@ class LlmServingStack(Stack):
                 "OTPM_CHARGE_EVERY_N": ctx("otpm_charge_every_n"),
                 "OTPM_EXHAUSTION_POLICY": ctx("otpm_exhaustion_policy"),
                 "RATELIMIT_FAIL_MODE": ctx("ratelimit_fail_mode"),
+                "ADMIN_STATS_ENABLED": ctx("admin_stats_enabled"),
+                "ADMIN_STATS_WINDOW_MIN": ctx("admin_stats_window_min"),
+                "ADMIN_STATS_TOP_USERS": ctx("admin_stats_top_users"),
             },
             port_mappings=[ecs.PortMapping(container_port=8000)],
             logging=ecs.LogDrivers.aws_logs(stream_prefix="gateway", log_group=log_group("Gateway")),
@@ -405,6 +453,20 @@ class LlmServingStack(Stack):
             health_check=elbv2.HealthCheck(path="/health", interval=Duration.seconds(15)),
             deregistration_delay=Duration.seconds(30),
         )
+
+        # Phase 5: the UI. CloudFront: / from S3, /v1/* to the public ALB.
+        if web_auth is not None:
+            site = WebSite(
+                self,
+                "WebSite",
+                auth=web_auth,
+                alb=public_alb,
+                origin_read_timeout_s=ctx_int("cloudfront_origin_read_timeout_s"),
+                origin_keepalive_s=ctx_int("cloudfront_origin_keepalive_s"),
+                price_class=ctx("cloudfront_price_class"),
+                site_dir=SITE_DIR,
+            )
+            gw_container.add_environment("JWT_AUDIENCE", site.client.user_pool_client_id)
 
         # ------------------------------------------------------------------
         # Dashboard

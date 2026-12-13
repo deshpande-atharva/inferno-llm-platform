@@ -21,7 +21,7 @@ def _choice(name: str, value: str, allowed: tuple[str, ...]) -> str:
 
 
 MAX_TOKENS_POLICIES = ("reject", "clamp")
-AUTH_MODES = ("none", "api_key")
+AUTH_MODES = ("none", "api_key", "jwt")
 TOKEN_COUNT_MODES = ("estimate", "tokenize", "hybrid")
 ADMISSION_COUNTERS = ("memory", "redis_incr", "redis_lease")
 RATE_LIMIT_BACKENDS = ("redis", "memory")
@@ -86,8 +86,17 @@ class Settings:
     admission_retry_after_s: int = 20
 
     # Phase 3a: authentication
-    auth_mode: str = "none"  # none | api_key (jwt in Phase 5)
+    auth_mode: str = "none"  # none | api_key | jwt (Phase 5: JWTs from the UI + API keys)
     api_keys_file: str = ""  # key_store=file: InMemoryKeyStore source
+
+    # Phase 5: auth_mode=jwt (OIDC access tokens; Cognito on AWS, dev issuer locally)
+    jwt_jwks_url: str = ""  # the issuer's public keys, fetched by the gateway
+    jwt_issuer: str = ""  # required iss claim (the URL the BROWSER uses for the issuer)
+    jwt_audience: str = ""  # app client id: aud or client_id must match; empty = not checked
+    jwt_jwks_cache_s: float = 3600.0  # key set trusted this long; unknown kid refetches sooner
+    jwt_leeway_s: float = 30.0  # clock skew allowed on exp / nbf / iat
+    jwt_groups_claim: str = "cognito:groups"  # groups -> role (admin) and tier (tier-<name>)
+    jwt_default_tier: str = "free"  # tier when no tier-<name> group is present
 
     # Phase 3c: DynamoDB (dynamodb-local locally) for API keys and conversations
     key_store: str = "file"  # file (JSON, tests) | dynamodb (PK=KEY#sha256)
@@ -102,6 +111,7 @@ class Settings:
     conversation_ttl_days: float = 30.0  # DynamoDB TTL; 0 = keep forever
     conversation_turn_ttl_s: float = 30.0  # turn lock lease; a dead gateway frees it after this
     conversation_turn_renew_s: float = 10.0  # live turns renew their lock this often
+    conversation_title_words: int = 6  # auto-title from the first message's first N words; 0 = off
     inference_ctx: int = 8192  # llama-server --ctx-size (total): history budget = ctx / slots
     # /v1/chat: allow (professor's contract) | reject_assistant_turns (400: no fake history)
     client_history_policy: str = "allow"
@@ -127,6 +137,11 @@ class Settings:
     otpm_exhaustion_policy: str = "finish"  # finish (debt) | cut (SSE rate_limited)
     ratelimit_fail_mode: str = "open"  # Redis down: open (no per-user limits) | closed (503)
 
+    # Phase 5: GET /v1/admin/stats (per-minute counters in Redis, fire-and-forget)
+    admin_stats_enabled: bool = True
+    admin_stats_window_min: int = 15  # minutes of history the admin page shows
+    admin_stats_top_users: int = 20  # rows in the per-user table
+
     def __post_init__(self) -> None:
         if self.otpm_charge_every_n < 1:
             raise ValueError("OTPM_CHARGE_EVERY_N must be >= 1")
@@ -134,6 +149,12 @@ class Settings:
             raise ValueError("LEASE_RENEW_S must be < LEASE_TTL_S (a live lease would expire)")
         if self.safety_min_partial_chars < 4:
             raise ValueError("SAFETY_MIN_PARTIAL_CHARS must be >= 4 (shorter windows block ordinary words)")
+        if not 1 <= self.admin_stats_window_min <= 120:
+            raise ValueError("ADMIN_STATS_WINDOW_MIN must be 1..120 (counters are kept 2 h)")
+        if self.auth_mode == "jwt" and not (self.jwt_jwks_url and self.jwt_issuer):
+            raise ValueError("AUTH_MODE=jwt needs JWT_JWKS_URL and JWT_ISSUER")
+        if self.conversation_title_words < 0:
+            raise ValueError("CONVERSATION_TITLE_WORDS must be >= 0")
         if self.conversation_turn_renew_s >= self.conversation_turn_ttl_s:
             raise ValueError("CONVERSATION_TURN_RENEW_S must be < CONVERSATION_TURN_TTL_S")
 
@@ -198,6 +219,13 @@ class Settings:
             admission_retry_after_s=int(env.get("ADMISSION_RETRY_AFTER_S", "20")),
             auth_mode=_choice("AUTH_MODE", env.get("AUTH_MODE", "none"), AUTH_MODES),
             api_keys_file=env.get("API_KEYS_FILE", ""),
+            jwt_jwks_url=env.get("JWT_JWKS_URL", ""),
+            jwt_issuer=env.get("JWT_ISSUER", ""),
+            jwt_audience=env.get("JWT_AUDIENCE", ""),
+            jwt_jwks_cache_s=float(env.get("JWT_JWKS_CACHE_S", "3600")),
+            jwt_leeway_s=float(env.get("JWT_LEEWAY_S", "30")),
+            jwt_groups_claim=env.get("JWT_GROUPS_CLAIM", cls.jwt_groups_claim),
+            jwt_default_tier=_choice("JWT_DEFAULT_TIER", env.get("JWT_DEFAULT_TIER", "free"), TIERS),
             key_store=_choice("KEY_STORE", env.get("KEY_STORE", "file"), KEY_STORES),
             key_cache_ttl_s=float(env.get("KEY_CACHE_TTL_S", "60")),
             table_name=env.get("TABLE_NAME", cls.table_name),
@@ -210,6 +238,7 @@ class Settings:
             conversation_ttl_days=float(env.get("CONVERSATION_TTL_DAYS", "30")),
             conversation_turn_ttl_s=float(env.get("CONVERSATION_TURN_TTL_S", "30")),
             conversation_turn_renew_s=float(env.get("CONVERSATION_TURN_RENEW_S", "10")),
+            conversation_title_words=int(env.get("CONVERSATION_TITLE_WORDS", "6")),
             inference_ctx=int(env.get("INFERENCE_CTX", "8192")),
             client_history_policy=_choice(
                 "CLIENT_HISTORY_POLICY", env.get("CLIENT_HISTORY_POLICY", "allow"), CLIENT_HISTORY_POLICIES
@@ -237,4 +266,7 @@ class Settings:
             ratelimit_fail_mode=_choice(
                 "RATELIMIT_FAIL_MODE", env.get("RATELIMIT_FAIL_MODE", "open"), FAIL_MODES
             ),
+            admin_stats_enabled=_bool(env.get("ADMIN_STATS_ENABLED", "true")),
+            admin_stats_window_min=int(env.get("ADMIN_STATS_WINDOW_MIN", "15")),
+            admin_stats_top_users=int(env.get("ADMIN_STATS_TOP_USERS", "20")),
         )

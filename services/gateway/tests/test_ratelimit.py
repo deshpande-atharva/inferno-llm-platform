@@ -286,3 +286,32 @@ def test_key_overrides():
     assert FREE.with_overrides({"otpm": 800}).otpm == 800
     with pytest.raises(ValueError):
         FREE.with_overrides({"otpm": 0})
+
+
+async def test_peek_charges_nothing(lim):
+    """Phase 5 (GET /v1/me): what is left, read-only; same numbers in memory and Redis."""
+    rl, clock = lim
+    assert await rl.peek("u", FREE) == {"requests": 10, "input_tokens": 2000, "output_tokens": 400,
+                                        "concurrency": 2}
+    d = await rl.check("u", FREE, 100)
+    for _ in range(3):
+        assert await rl.peek("u", FREE) == {"requests": 9, "input_tokens": 1900, "output_tokens": 400,
+                                            "concurrency": 1}
+    await rl.settle("u", d, 0, 50)
+    clock.advance(6)  # one request refilled (10 / min), 40 output tokens refilled
+    assert await rl.peek("u", FREE) == {"requests": 10, "input_tokens": 2000, "output_tokens": 390,
+                                        "concurrency": 2}
+
+
+def test_trial_tier_optional_in_old_json():
+    """An older RATE_LIMIT_TIERS without "trial" still starts; trial takes its default."""
+    import json
+
+    from app.ratelimit import DEFAULT_TIERS, parse_tiers
+
+    old = {k: v for k, v in DEFAULT_TIERS.items() if k != "trial"}
+    tiers = parse_tiers(json.dumps(old))
+    t = tiers["trial"]  # fields, not ==: the gateway tests re-import app.* per test
+    assert (t.rpm, t.itpm, t.otpm, t.concurrency) == (3, 2000, 400, 1)
+    with pytest.raises(ValueError, match="free"):
+        parse_tiers(json.dumps({k: v for k, v in old.items() if k != "free"}))

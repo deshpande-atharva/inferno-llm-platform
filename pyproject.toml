@@ -15,7 +15,7 @@ select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["UP032"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["stack", "main", "app", "_gw"]
+known-first-party = ["stack", "main", "app", "_gw", "issuer"]
 combine-as-imports = true
 
 [tool.pytest.ini_options]
