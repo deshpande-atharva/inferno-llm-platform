@@ -17,6 +17,8 @@ from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from app.admission import (
+    ADMISSION_COUNT_KEY,
+    ADMISSION_LEASES_KEY,
     AdmissionCounter,
     FailoverAdmissionCounter,
     InMemoryAdmissionCounter,
@@ -37,6 +39,7 @@ from app.inference_client import InferenceClient, parse_prometheus
 from app.jwt_auth import JwksCache, JwtVerifier, looks_like_jwt
 from app.metrics import Metrics, log
 from app.pipeline import ChatPipeline, error
+from app.pools import FAST, Pool, PoolRouter, PoolSpec, pool_specs
 from app.ratelimit import (
     FailModeRateLimiter,
     InMemoryRateLimiter,
@@ -52,15 +55,24 @@ from app.stats import InMemoryStatsRecorder, NoopStatsRecorder, RedisStatsRecord
 from app.tokens import TokenCounter
 
 
+def admission_key(base: str, pool: str) -> str:
+    """The fast pool keeps the pre-Phase-6 key (Scenario H scripts read it)."""
+    return base if pool == FAST else "{}:{}".format(base, pool)
+
+
 def make_admission(settings: Settings, redis, renewer: LeaseRenewer | None, health: RedisHealth,
-                   metrics: Metrics) -> AdmissionCounter:
+                   metrics: Metrics, spec: PoolSpec) -> AdmissionCounter:
+    """One admission counter per pool: limit = the pool's slots x count + buffer."""
+    limit = spec.admission_limit
     if settings.admission_counter == "memory":
-        return InMemoryAdmissionCounter(settings.admission_limit)
+        return InMemoryAdmissionCounter(limit)
     if settings.admission_counter == "redis_incr":
-        primary: AdmissionCounter = RedisIncrAdmissionCounter(redis, settings.admission_limit)
+        primary: AdmissionCounter = RedisIncrAdmissionCounter(
+            redis, limit, key=admission_key(ADMISSION_COUNT_KEY, spec.name))
     else:
         assert renewer is not None
-        primary = RedisLeaseAdmissionCounter(redis, settings.admission_limit, renewer, metrics)
+        primary = RedisLeaseAdmissionCounter(redis, limit, renewer, metrics,
+                                             key=admission_key(ADMISSION_LEASES_KEY, spec.name))
     return FailoverAdmissionCounter(primary, health, settings.gateway_count)
 
 
@@ -128,7 +140,9 @@ def create_app(settings: Settings | None = None, redis_client=None,
     redis = make_redis(settings.redis_url, settings.redis_timeout_ms) if owns_redis else redis_client
     redis_health = RedisHealth(settings.redis_retry_s, metrics)
     renewer = LeaseRenewer(redis, settings.lease_ttl_s, clock) if redis is not None else None
-    admission = make_admission(settings, redis, renewer, redis_health, metrics)
+    pools = PoolRouter({name: Pool(spec, make_admission(settings, redis, renewer, redis_health, metrics, spec))
+                        for name, spec in pool_specs(settings).items()})
+    admission = pools[FAST].admission
     rate_limiter = make_rate_limiter(settings, redis, renewer, redis_health, clock)
     if table is None and settings.needs_dynamodb:
         table = make_table(settings)
@@ -144,16 +158,22 @@ def create_app(settings: Settings | None = None, redis_client=None,
     async def lifespan(app: FastAPI):
         http = httpx.AsyncClient(limits=httpx.Limits(max_connections=200, max_keepalive_connections=50))
         state["http"] = http
-        state["inference"] = InferenceClient(settings.inference_url, settings.inference_read_timeout_s, http)
-        state["tokens"] = TokenCounter(
-            mode=settings.token_count_mode,
-            limit=settings.max_input_tokens,
-            threshold_ratio=settings.tokenize_threshold_ratio,
-            fallback_multiplier=settings.tokenize_fallback_multiplier,
-            tokenize_url=settings.inference_url + "/tokenize",
-            http=http,
-            timeout_s=settings.tokenize_timeout_s,
-        )
+        for pool in pools:
+            pool.client = InferenceClient(pool.spec.url, settings.inference_read_timeout_s, http,
+                                          pool.spec.upstream_headers)
+            pool.tokens = TokenCounter(
+                mode=settings.token_count_mode,
+                limit=settings.max_input_tokens,
+                threshold_ratio=settings.tokenize_threshold_ratio,
+                fallback_multiplier=settings.tokenize_fallback_multiplier,
+                tokenize_url=pool.spec.url + "/tokenize",
+                http=http,
+                timeout_s=settings.tokenize_timeout_s,
+                headers=pool.spec.upstream_headers,
+            )
+        # The fast pool's clients under their pre-Phase-6 names (metrics poller, tests).
+        state["inference"] = pools[FAST].client
+        state["tokens"] = pools[FAST].tokens
         poller = asyncio.create_task(state["inference"].poll_metrics(settings.metrics_poll_s, metrics))
         background = [poller, asyncio.create_task(gauge_loop())]
         # DEF-16: the fallback list protects from the first request; the model's
@@ -167,6 +187,9 @@ def create_app(settings: Settings | None = None, redis_client=None,
         log(
             event="startup",
             inference_url=settings.inference_url,
+            pools={p.name: {"url": p.spec.url, "slots": p.spec.slots, "count": p.spec.count,
+                            "ctx_per_slot": p.spec.ctx_per_slot, "admission_limit": p.spec.admission_limit}
+                   for p in pools},
             read_timeout_s=settings.inference_read_timeout_s,
             safety_mode=settings.safety_mode,
             system_prompt_mode=settings.system_prompt_mode,
@@ -230,14 +253,15 @@ def create_app(settings: Settings | None = None, redis_client=None,
 
     app = FastAPI(title="Inferno LLM Gateway", lifespan=lifespan)
     app.state.settings = settings
-    app.state.admission = admission
+    app.state.admission = admission  # the fast pool's (pre-Phase-6 name)
+    app.state.pools = pools
     app.state.renewer = renewer
     app.state.redis_health = redis_health
     app.state.rate_limiter = rate_limiter
 
     stats = make_stats(settings, redis, redis_health, metrics)
     app.state.stats = stats
-    pipeline = ChatPipeline(settings, metrics, safety, rate_limiter, admission, state, stats)
+    pipeline = ChatPipeline(settings, metrics, safety, rate_limiter, pools, state, stats)
     app.state.pipeline = pipeline
     app.state.conversations = conversations
 
@@ -285,7 +309,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
                           "for multi-turn chat (the server keeps the history)",
             })
         messages = [m.model_dump() for m in req.messages]
-        return await pipeline.run(identity, messages, req.max_tokens, req.stream, request)
+        return await pipeline.run(identity, messages, req.max_tokens, req.stream, request, model=req.model)
 
     add_conversation_routes(app, settings=settings, authenticator=authenticator, pipeline=pipeline,
                             repo=conversations, metrics=metrics, auth_failure=auth_failure)

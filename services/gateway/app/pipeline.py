@@ -44,11 +44,11 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.types import Receive, Scope, Send
 
-from app.admission import AdmissionCounter
 from app.auth import Identity
 from app.config import Settings
 from app.inference_client import InferenceClient, UpstreamError, new_stats
 from app.metrics import Metrics, log
+from app.pools import FAST, PoolRouter, PoolUnavailable, Route
 from app.ratelimit import Decision, Limits, OutputMeter, RateLimiter, seconds_until
 from app.reserved_tokens import Hit
 from app.safety import Block, SafetyFilter, StreamGuard
@@ -141,6 +141,7 @@ class TurnResult:
     blocked: bool = False
     blocked_layer: str | None = None
     truncated_reason: str | None = None
+    model: str | None = None  # Phase 6: the pool that answered
 
     @property
     def truncated(self) -> bool:
@@ -159,38 +160,45 @@ class TurnHooks:
 
 class ChatPipeline:
     def __init__(self, settings: Settings, metrics: Metrics, safety: SafetyFilter, rate_limiter: RateLimiter,
-                 admission: AdmissionCounter, state: dict, stats: StatsRecorder | None = None):
+                 pools: PoolRouter, state: dict, stats: StatsRecorder | None = None):
         self.settings = settings
         self.stats = stats or NoopStatsRecorder()  # Phase 5 admin counters (fire-and-forget)
         self.metrics = metrics
         self.safety = safety
         self.rate_limiter = rate_limiter
-        self.admission = admission
+        self.pools = pools  # Phase 6: one admission counter + clients per model pool
         self.state = state  # "inference", "tokens", "system_tokens" (filled by the app lifespan)
 
     # ------------------------------------------------------------------ helpers
     def inference(self) -> InferenceClient:
         return self.state["inference"]
 
-    def tokens(self) -> TokenCounter:
-        return self.state["tokens"]
+    def tokens(self, pool: str = FAST) -> TokenCounter:
+        counter = self.pools[pool].tokens
+        return counter if counter is not None else self.state["tokens"]
+
+    def client(self, pool: str = FAST) -> InferenceClient:
+        client = self.pools[pool].client
+        return client if client is not None else self.inference()
 
     def upstream_messages(self, messages: list[dict]) -> list[dict]:
         return [{"role": "system", "content": self.settings.system_prompt}] + messages
 
-    async def system_prompt_tokens(self) -> int:
+    async def system_prompt_tokens(self, pool: str = FAST) -> int:
         """Our system prompt is part of every prompt llama-server processes,
-        so the ITPM estimate includes it. Counted once with /tokenize (41
-        tokens LOCAL incl. the 4-token template allowance); chars/4 until that works."""
-        if "system_tokens" in self.state:
-            return self.state["system_tokens"]
+        so the ITPM estimate includes it. Counted once per pool with /tokenize
+        (41 tokens LOCAL incl. the 4-token template allowance; each pool's own
+        tokenizer, in case model_key_smart is another family); chars/4 until that works."""
+        key = "system_tokens" if pool == FAST else "system_tokens:" + pool
+        if key in self.state:
+            return self.state[key]
         msgs = [{"role": "system", "content": self.settings.system_prompt}]
         try:
-            self.state["system_tokens"] = await self.tokens().tokenize(msgs)
+            self.state[key] = await self.tokens(pool).tokenize(msgs)
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
             return estimate_tokens(msgs)
-        log(event="system_prompt_tokens", tokens=self.state["system_tokens"])
-        return self.state["system_tokens"]
+        log(event="system_prompt_tokens", pool=pool, tokens=self.state[key])
+        return self.state[key]
 
     def limits_for(self, identity: Identity) -> Limits:
         base = self.settings.rate_limit_tiers.get(identity.tier)
@@ -315,6 +323,9 @@ class ChatPipeline:
             prompt_tokens=stats.get("prompt_tokens"),
             cached_tokens=stats.get("cached_tokens"),
             finish_reason=stats.get("finish_reason"),
+            model_requested=stats.get("model_requested"),
+            model_served=stats.get("model_served"),
+            fallback_reason=stats.get("fallback_reason"),
             client_ttft_ms=round(stats["client_ttft_ms"], 1) if stats.get("client_ttft_ms") is not None else None,
             holdback_chars=self.safety.holdback_chars,
         )
@@ -332,18 +343,55 @@ class ChatPipeline:
         """A finished answer is still truncated when it hit max_tokens."""
         return "length" if stats.get("finish_reason") == "length" else None
 
+    def route(self, model: str) -> Route:
+        """Which pool serves `model`. Raises PoolUnavailable."""
+        return self.pools.route(model)
+
+    def pool_unavailable(self, identity: Identity, exc: PoolUnavailable) -> JSONResponse:
+        self.metrics.emit_dims({"Pool": exc.requested}, PoolUnavailable=1)
+        log(event="pool_unavailable", user_id=identity.user_id, model=exc.requested, reason=exc.reason)
+        retry = self.settings.admission_retry_after_s
+        return error(503, {"error": "pool_unavailable", "model": exc.requested, "reason": exc.reason,
+                           "detail": "the {} model is not available right now".format(exc.requested),
+                           "retry_after_s": retry},
+                     {"Retry-After": str(retry)})
+
+    async def rejected_unavailable(self, identity: Identity, exc: PoolUnavailable, hooks: TurnHooks) -> Response:
+        resp = self.pool_unavailable(identity, exc)
+        if hooks.on_finish is not None:
+            with anyio.CancelScope(shield=True):
+                await hooks.on_finish(TurnResult(admitted=False, status=resp.status_code))
+        return resp
+
     # -------------------------------------------------------------------- run
     async def run(self, identity: Identity, messages: list[dict], max_tokens: int, stream: bool,
                   request: Request, hooks: TurnHooks | None = None,
-                  safety_messages: list[dict] | None = None) -> Response:
+                  safety_messages: list[dict] | None = None, model: str | None = None,
+                  route: Route | None = None) -> Response:
         """messages: what llama-server gets after the system prompt.
         safety_messages: what the input filter checks (default: messages; the
         conversation endpoint checks only the NEW user message, history was
-        checked when it was new)."""
+        checked when it was new).
+        model: the request's pool (Phase 6). None = fast, and the /v1/chat body
+        keeps exactly the professor's keys (the pool is in x-model-pool only);
+        when a client names a pool, "model" (served) and "fallback" are added.
+        route: already chosen by the caller (the conversation endpoint routes
+        first: its history budget depends on the pool)."""
         hooks = hooks or TurnHooks()
         settings, metrics = self.settings, self.metrics
 
+        # 1b. Model pool (Phase 6).
+        if route is None:
+            try:
+                route = self.route(model or FAST)
+            except PoolUnavailable as exc:
+                return await self.rejected_unavailable(identity, exc, hooks)
+        pool_name = route.served
+        pool_fields = {} if model is None else {"model": route.served, "fallback": route.fallback}
+        pool_headers = {"x-model-pool": route.served}
+
         async def rejected(resp: Response) -> Response:
+            resp.headers.update(pool_headers)
             if hooks.on_finish is not None:
                 with anyio.CancelScope(shield=True):
                     await hooks.on_finish(TurnResult(admitted=False, status=resp.status_code))
@@ -377,7 +425,7 @@ class ChatPipeline:
                 return await rejected(self.reserved_token_rejected(identity, hit, where))
 
         # 3. Input length (Scenario B), in real tokens.
-        count = await self.tokens().count(messages)
+        count = await self.tokens(pool_name).count(messages)
         if count.method == "estimate_fallback":
             metrics.emit(TokenizeFallbacks=1)
             log(event="tokenize_failed", user_id=identity.user_id, estimated_tokens=count.estimated_tokens,
@@ -396,7 +444,7 @@ class ChatPipeline:
         #    messages plus our system prompt; settled at the end.
         limits = self.limits_for(identity)
         rate_limiter = self.rate_limiter
-        input_charge = count.tokens + await self.system_prompt_tokens() if rate_limiter.enabled else 0
+        input_charge = count.tokens + await self.system_prompt_tokens(pool_name) if rate_limiter.enabled else 0
         timing: dict[str, float] = {}
         t0 = time.perf_counter()
         decision = await rate_limiter.check(identity.user_id, limits, input_charge)
@@ -406,9 +454,10 @@ class ChatPipeline:
         if rate_limiter.enabled and not decision.degraded:
             metrics.emit_dims({"Direction": "input"}, TokensCharged=input_charge)
 
-        # 6. Global admission.
+        # 6. Admission to the pool (per-pool in-flight limit).
+        admission = route.pool.admission
         t0 = time.perf_counter()
-        lease = await self.admission.try_acquire()
+        lease = await admission.try_acquire()
         timing["admission"] = time.perf_counter() - t0
         if lease is None:
             # Not the user's fault: refund the input charge, free the user's lease.
@@ -418,8 +467,8 @@ class ChatPipeline:
             metrics.emit(AdmissionRejected=1)
             metrics.emit_dims({"LimitType": "overloaded"}, RateLimited429=1)
             self.stats.record(identity.user_id, identity.tier, **{"429:overloaded": 1})
-            log(event="admission_rejected", user_id=identity.user_id, limit=self.admission.limit,
-                in_flight=await self.admission.in_flight())
+            log(event="admission_rejected", user_id=identity.user_id, pool=pool_name, limit=admission.limit,
+                in_flight=await admission.in_flight())
             return await rejected(error(
                 429,
                 {"error": "overloaded", "limit": "overloaded",
@@ -431,12 +480,16 @@ class ChatPipeline:
         self.stats.record(identity.user_id, identity.tier, admitted=1)
         stats = new_stats(identity.user_id, stream)
         stats["input_count"] = count
+        stats["model_requested"], stats["model_served"] = route.requested, route.served
+        stats["fallback_reason"] = route.fallback_reason
+        stats["client"] = self.client(pool_name)
         meter = None
         if rate_limiter.enabled and not decision.degraded:
             meter = OutputMeter(rate_limiter, identity.user_id, limits, settings.otpm_charge_every_n,
                                 settings.otpm_exhaustion_policy)
-        headers = ratelimit_headers(decision)
-        result = TurnResult(admitted=True, status=200)
+        headers = {**ratelimit_headers(decision), **pool_headers}
+        result = TurnResult(admitted=True, status=200, model=route.served)
+        hooks.extra = {**pool_fields, **hooks.extra}
 
         finished = False
 
@@ -455,7 +508,7 @@ class ChatPipeline:
             finally:
                 t1 = time.perf_counter()
                 try:
-                    await self.admission.release(lease)
+                    await admission.release(lease)
                 finally:
                     timing["settle"], timing["release"] = t1 - t0, time.perf_counter() - t1
                     self.log_redis_timing(identity, timing, meter)
@@ -509,7 +562,8 @@ class ChatPipeline:
                 stats["client_ttft_ms"] = (time.time() - stats["start"]) * 1000
             return text
 
-        events = self.inference().generate(upstream, max_tokens, self.settings.enable_thinking, stats, meter)
+        client: InferenceClient = stats.get("client") or self.inference()
+        events = client.generate(upstream, max_tokens, self.settings.enable_thinking, stats, meter)
         async with aclosing(events):
             try:
                 async for kind, value in events:
