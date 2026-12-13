@@ -62,7 +62,8 @@ SECRET = os.environ.get("SAFETY_SECRET", "BLUEFALCON42")
 SCENARIOS = {
     "A": {
         "title": "Slot exhaustion (the new connection pool)",
-        "context": {"inference_slots": "1"},
+        # Phase 6: autoscaling off, or a second task would hide the collapse.
+        "context": {"inference_slots": "1", "inference_autoscaling": "false"},
         "steps": [
             "Open the dashboard. Watch 'Slots: busy vs queued' and 'Time to first token'.",
             "Run load-test-containment.yml, then load-test.yml (RUNBOOK step 8).",
@@ -79,7 +80,8 @@ SCENARIOS = {
         "title": "Head-of-line blocking from long prompts",
         # Lecture 2 deploys B with alb_idle_timeout_s=180 so slow prefills of the
         # long prompts are not cut off by the 60 s idle timeout (that would be C).
-        "context": {"inference_slots": "4", "inference_ctx": "16384", "alb_idle_timeout_s": "180"},
+        "context": {"inference_slots": "4", "inference_ctx": "16384", "alb_idle_timeout_s": "180",
+                    "inference_autoscaling": "false"},
         "steps": [
             "Terminal 1: run load-test-containment.yml (normal short requests).",
             "Terminal 2, about 30s later: python3 scripts/break_scenarios.py run B",

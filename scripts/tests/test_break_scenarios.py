@@ -9,7 +9,8 @@ mt = load("measure_throughput")
 
 def test_scenario_b_has_long_idle_timeout():
     ctx = bs.SCENARIOS["B"]["context"]
-    assert ctx == {"inference_slots": "4", "inference_ctx": "16384", "alb_idle_timeout_s": "180"}
+    assert ctx == {"inference_slots": "4", "inference_ctx": "16384", "alb_idle_timeout_s": "180",
+                   "inference_autoscaling": "false"}
     assert bs.local_env(ctx)["ALB_IDLE_TIMEOUT_S"] == "180"
 
 
@@ -19,7 +20,7 @@ def test_aws_command_unchanged_shape():
 
 
 def test_local_env_mapping():
-    assert bs.local_env(bs.SCENARIOS["A"]["context"]) == {"INFERENCE_SLOTS": "1"}
+    assert bs.local_env(bs.SCENARIOS["A"]["context"]) == {"INFERENCE_SLOTS": "1", "INFERENCE_AUTOSCALING": "false"}
     # D names all three settings, so "before" also resets a hardened deployment.
     assert bs.local_env(bs.SCENARIOS["D"]["context"]) == {
         "SAFETY_MODE": "input_output", "SYSTEM_PROMPT_MODE": "legacy", "CLIENT_HISTORY_POLICY": "allow"}
@@ -373,3 +374,9 @@ def test_parse_sets_and_verify_uses_the_override():
     assert failed == ["startup admission_limit = 4 (want 6)"]
     facts["startup"]["admission_limit"] = 6
     assert _failed(bs.check_deployment("hardened", facts)) == []
+
+
+def test_load_scenarios_pin_capacity():
+    """Phase 6: A and B demonstrate saturation; autoscaling must not add a task mid-demo."""
+    for name in ("A", "B"):
+        assert bs.SCENARIOS[name]["context"]["inference_autoscaling"] == "false"
