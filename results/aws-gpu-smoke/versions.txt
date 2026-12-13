@@ -1,0 +1,10 @@
+CUDA / driver / build versions, GPU smoke test 2026-12-13
+GPU                : NVIDIA Tesla T4, 15,360 MiB (nvidia-smi), compute capability 7.5 (sm_75)
+Host driver        : 580.178.04 (nvidia-smi; ECS attribute ecs.capability.nvidia-driver-version.580.178.04)
+Driver CUDA level  : 13.0 (highest CUDA the driver supports)
+Container CUDA     : runtime 12.8 (/usr/local/cuda-12.8/lib64/libcudart.so.12.8.90)
+Compatibility      : driver 13.0 >= runtime 12.8 -> supported (newer driver runs older CUDA builds)
+llama.cpp          : build 12973, commit 59b716523 (image ghcr.io/ggml-org/llama.cpp:server-cuda12-b12973)
+ECS AMI            : ami-08e7fd1ee95c6b8f3 (ECS Managed Instances, NVIDIA driver preinstalled)
+Instance           : g4dn.xlarge i-0bb40c04cc660bf5b, on-demand, us-east-1
+CUDA JIT           : 120 MB in /root/.nv/ComputeCache after the first request (kernels compiled at runtime)

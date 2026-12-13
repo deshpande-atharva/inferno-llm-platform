@@ -1,0 +1,3 @@
+# CloudWatch Logs, stream fetcher-gpu/ModelFetcher/caf76465684842089e8d44dbd0782c83 (UTC)
+19:05:14.062 {"event": "download_start", "bucket": "info7375-models-atharva-605134", "key": "models/Qwen3.5-9B-Q4_K_M.gguf", "bytes": 5680522464, "component": "model_fetcher"}
+19:06:09.177 {"event": "download_complete", "bytes": 5680522464, "download_seconds": 55.1, "mb_per_second": 103.1, "component": "model_fetcher"}

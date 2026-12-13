@@ -1,0 +1,23 @@
+GPU offload evidence, smart pool task caf76465684842089e8d44dbd0782c83 on i-0bb40c04cc660bf5b (g4dn.xlarge)
+Collected with ECS Exec (aws ecs execute-command) inside the InferenceGpu container, 2026-12-13 UTC.
+
+## llama-server --list-devices
+Available devices:
+  CUDA0: Tesla T4 (14911 MiB, 8996 MiB free)
+
+## nvidia-smi at idle, model loaded (19:13:26): 5,811 MiB of 15,360 MiB used = the 5.68 GB model in VRAM
+Tesla T4, driver 580.178.04, 5811 MiB, 15360 MiB, 0 %, 25 W
+
+## nvidia-smi sampled every 1 s during one smart generation (500 tokens, 37.89 tok/s, TTFT 238 ms)
+timestamp, utilization.gpu, memory.used, power.draw
+2026/12/13 19:17:55.746, 97 %, 5813 MiB, 70.04 W
+2026/12/13 19:17:56.776, 97 %, 5813 MiB, 68.64 W
+2026/12/13 19:17:57.805, 97 %, 5813 MiB, 68.47 W
+2026/12/13 19:17:58.835, 98 %, 5813 MiB, 70.78 W
+2026/12/13 19:17:59.865, 97 %, 5813 MiB, 69.11 W
+2026/12/13 19:18:00.894, 97 %, 5813 MiB, 69.66 W
+2026/12/13 19:18:01.924, 97 %, 5813 MiB, 69.46 W
+2026/12/13 19:18:02.954, 97 %, 5813 MiB, 70.44 W
+2026/12/13 19:18:03.983, 97 %, 5813 MiB, 70.19 W
+2026/12/13 19:18:05.013, 97 %, 5813 MiB, 70.33 W
+(T4 power cap is 70 W: the GPU is saturated by decode.)
