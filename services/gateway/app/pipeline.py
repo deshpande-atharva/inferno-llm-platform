@@ -52,6 +52,7 @@ from app.metrics import Metrics, log
 from app.ratelimit import Decision, Limits, OutputMeter, RateLimiter, seconds_until
 from app.reserved_tokens import Hit
 from app.safety import Block, SafetyFilter, StreamGuard
+from app.stats import NoopStatsRecorder, StatsRecorder
 from app.tokens import TokenCount, TokenCounter, estimate_tokens
 
 # Status logged when the client went away before the answer was complete
@@ -158,8 +159,9 @@ class TurnHooks:
 
 class ChatPipeline:
     def __init__(self, settings: Settings, metrics: Metrics, safety: SafetyFilter, rate_limiter: RateLimiter,
-                 admission: AdmissionCounter, state: dict):
+                 admission: AdmissionCounter, state: dict, stats: StatsRecorder | None = None):
         self.settings = settings
+        self.stats = stats or NoopStatsRecorder()  # Phase 5 admin counters (fire-and-forget)
         self.metrics = metrics
         self.safety = safety
         self.rate_limiter = rate_limiter
@@ -199,6 +201,8 @@ class ChatPipeline:
 
     def rate_limited(self, identity: Identity, decision: Decision) -> JSONResponse:
         self.metrics.emit_dims({"LimitType": decision.limit or "unknown"}, RateLimited429=1)
+        if decision.limit and decision.limit != "unavailable":
+            self.stats.record(identity.user_id, identity.tier, **{"429:" + decision.limit: 1})
         log(event="rate_limited", user_id=identity.user_id, tier=identity.tier, limit=decision.limit,
             retry_after_s=decision.retry_after_s, remaining=decision.remaining)
         headers = {"Retry-After": str(decision.retry_after_s), **ratelimit_headers(decision)}
@@ -413,6 +417,7 @@ class ChatPipeline:
                     await rate_limiter.settle(identity.user_id, decision, -input_charge, 0)
             metrics.emit(AdmissionRejected=1)
             metrics.emit_dims({"LimitType": "overloaded"}, RateLimited429=1)
+            self.stats.record(identity.user_id, identity.tier, **{"429:overloaded": 1})
             log(event="admission_rejected", user_id=identity.user_id, limit=self.admission.limit,
                 in_flight=await self.admission.in_flight())
             return await rejected(error(
@@ -423,6 +428,7 @@ class ChatPipeline:
                 {"Retry-After": str(settings.admission_retry_after_s)},
             ))
 
+        self.stats.record(identity.user_id, identity.tier, admitted=1)
         stats = new_stats(identity.user_id, stream)
         stats["input_count"] = count
         meter = None
@@ -432,8 +438,17 @@ class ChatPipeline:
         headers = ratelimit_headers(decision)
         result = TurnResult(admitted=True, status=200)
 
+        finished = False
+
         async def finish_request() -> None:
-            """Every exit path, exactly once, shielded by the callers."""
+            """Every exit path, exactly once, shielded by the callers. The stream
+            path calls it BEFORE its final event (so "done" means the turn is
+            settled and saved) and again from on_close (a no-op then; the real
+            call when the client left mid-stream)."""
+            nonlocal finished
+            if finished:
+                return
+            finished = True
             t0 = time.perf_counter()
             try:
                 await self.settle_usage(identity, decision, meter, input_charge, stats)
@@ -445,6 +460,10 @@ class ChatPipeline:
                     timing["settle"], timing["release"] = t1 - t0, time.perf_counter() - t1
                     self.log_redis_timing(identity, timing, meter)
                     result.output_tokens = stats["output_tokens"]
+                    prompt = stats.get("prompt_tokens")
+                    self.stats.record(identity.user_id, identity.tier,
+                                      input_tokens=prompt if prompt is not None else count.tokens,
+                                      output_tokens=stats["output_tokens"] or 0)
                     if hooks.on_finish is not None:
                         await hooks.on_finish(result)
 
@@ -460,7 +479,8 @@ class ChatPipeline:
         upstream = self.upstream_messages(messages)
         if stream:
             return ManagedStreamingResponse(
-                self.stream_events(upstream, max_tokens, stats, identity, meter, result, hooks),
+                self.stream_events(upstream, max_tokens, stats, identity, meter, result, hooks,
+                                   before_final=finish_request),
                 on_close=finish_request, media_type="text/event-stream", headers=headers,
             )
 
@@ -601,8 +621,18 @@ class ChatPipeline:
                 **self.truncation_fields(result, hooks), **hooks.extra}
 
     async def stream_events(self, upstream: list[dict], max_tokens: int, stats: dict, identity: Identity,
-                            meter: OutputMeter | None, result: TurnResult, hooks: TurnHooks):
-        """finish_metrics runs exactly once per request, before the final event."""
+                            meter: OutputMeter | None, result: TurnResult, hooks: TurnHooks,
+                            before_final: Callable[[], Awaitable[None]] | None = None):
+        """finish_metrics runs exactly once per request, before the final event.
+        before_final (settle usage, release admission, on_finish: the saved
+        conversation turn) also runs before the final event, so a client that
+        reloads on "done" or on the blocked error sees the saved turn."""
+
+        async def settle() -> None:
+            if before_final is not None:
+                with anyio.CancelScope(shield=True):
+                    await before_final()
+
         cut = False
         sent: list[str] = []
         guard = StreamGuard(self.safety)
@@ -623,6 +653,7 @@ class ChatPipeline:
                         result.text, result.blocked, result.truncated_reason = BLOCKED_TEXT, True, "blocked"
                         result.blocked_layer = value.layer
                         self.finish_metrics(stats, 200)
+                        await settle()
                         yield sse({"type": "error", "error": "blocked", "reason": value.reason, "layer": value.layer})
                         return
         except (GeneratorExit, asyncio.CancelledError):
@@ -656,4 +687,5 @@ class ChatPipeline:
             else:
                 result.truncated_reason = self.complete_reason(stats)
                 self.finish_metrics(stats, 200)
+        await settle()
         yield sse({"type": "done", **public_stats(stats), **self.truncation_fields(result, hooks), **hooks.extra})

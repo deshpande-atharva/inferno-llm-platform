@@ -261,7 +261,7 @@ def test_summarize_file_rescores_saved_rows(tmp_path):
 
 def test_hardened_profile_has_every_phase3_defense():
     hp = bs.PROFILES["hardened"]
-    assert hp["auth_mode"] == "api_key"
+    assert hp["auth_mode"] == "jwt"  # API keys still accepted (routed by token shape)
     assert hp["admission_queue_buffer"] == "0"
     assert hp["rate_limit_enabled"] == "true" and hp["admission_counter"] == "redis_lease"
     assert hp["safety_mode"] == "layered" and hp["system_prompt_mode"] == "no_secret"

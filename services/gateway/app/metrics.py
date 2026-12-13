@@ -39,6 +39,12 @@ UNITS = {
     "ConversationStoreErrors": "Count",
     "ClientHistoryRejected": "Count",
     "SafetyLayerBlocks": "Count",
+    # Phase 5
+    "JwksFetches": "Count",
+    "ConversationRenames": "Count",
+    "MeRequests": "Count",
+    "AdminStatsRequests": "Count",
+    "StatsDropped": "Count",
 }
 
 
