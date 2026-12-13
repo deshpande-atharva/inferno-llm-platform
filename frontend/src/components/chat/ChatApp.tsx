@@ -1,0 +1,243 @@
+"use client";
+
+import { ArrowDown, Keyboard, PanelLeft } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ShortcutsDialog } from "@/components/ShortcutsDialog";
+import { useInferno } from "@/lib/session";
+import { useSettings } from "@/lib/settings";
+import { useChat } from "@/lib/useChat";
+import { copyText } from "./Markdown";
+import { Composer, type ComposerHandle } from "./Composer";
+import { EmptyState } from "./EmptyState";
+import { MessageView } from "./MessageView";
+import { NoticeSlot } from "./NoticeSlot";
+import { Sidebar, type SidebarHandle } from "./Sidebar";
+import { HeaderUsage } from "./HeaderUsage";
+
+function displayName(auth: ReturnType<typeof useInferno>["auth"], userId: string): string {
+  const s = auth.session();
+  if (s?.kind === "oidc") return s.name || s.username || userId;
+  return userId;
+}
+
+export function ChatApp() {
+  const { me, auth, signOut } = useInferno();
+  const chat = useChat();
+  const [settings] = useSettings();
+  const [drawer, setDrawer] = useState(false); // mobile
+  const [collapsed, setCollapsed] = useState(false); // desktop
+  const [shortcuts, setShortcuts] = useState(false);
+  const [pinned, setPinned] = useState(true); // follow the stream to the bottom
+  const scroller = useRef<HTMLDivElement>(null);
+  const composer = useRef<ComposerHandle>(null);
+  const sidebar = useRef<SidebarHandle>(null);
+  const name = me ? displayName(auth, me.user_id) : "";
+
+  // ------------------------------------------------------ auto-scroll
+  const scrollToEnd = useCallback((smooth = false) => {
+    const el = scroller.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+  }, []);
+  useEffect(() => {
+    if (pinned) scrollToEnd();
+  }, [chat.messages, chat.notice, pinned, scrollToEnd]);
+  useEffect(() => setPinned(true), [chat.currentId]);
+  const onScroll = () => {
+    const el = scroller.current;
+    if (el) setPinned(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+  };
+
+  // ----------------------------------------------------- shortcuts
+  const lastAnswer = [...chat.messages].reverse().find((m) => m.role === "assistant" && !m.streaming)?.content;
+  const lastUser = [...chat.messages].reverse().find((m) => m.role === "user")?.content;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const typing = (e.target as HTMLElement)?.closest("input, textarea, [contenteditable]");
+      if (mod && e.shiftKey && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        chat.newChat();
+        setDrawer(false);
+        requestAnimationFrame(() => composer.current?.focus());
+      } else if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setDrawer(true);
+        setCollapsed(false);
+        requestAnimationFrame(() => sidebar.current?.focusFilter());
+      } else if (mod && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setCollapsed((c) => !c);
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "c" && lastAnswer) {
+        e.preventDefault();
+        void copyText(lastAnswer);
+      } else if (mod && e.key === "/") {
+        e.preventDefault();
+        setShortcuts((s) => !s);
+      } else if (e.key === "Escape" && chat.phase !== "idle") {
+        e.preventDefault();
+        chat.stop();
+      } else if (e.key === "Escape" && drawer) {
+        setDrawer(false);
+      } else if (e.key === "/" && !typing && !mod) {
+        e.preventDefault();
+        composer.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [chat, drawer, lastAnswer]);
+
+  // Starter cards and "edit" actions fill the composer.
+  useEffect(() => {
+    if (chat.composerText) composer.current?.set(chat.composerText.text);
+  }, [chat.composerText]);
+
+  if (!me) return null;
+  const title = chat.current?.title || (chat.currentId ? "Untitled" : "New chat");
+  const showEmpty = !chat.currentId && chat.messages.length === 0;
+
+  return (
+    <div className="flex h-dvh overflow-hidden">
+      {/* Sidebar: drawer on mobile, collapsible column on desktop. */}
+      <div
+        className={`fixed inset-0 z-30 bg-black/30 transition-opacity lg:hidden ${drawer ? "opacity-100" : "pointer-events-none opacity-0"}`}
+        onClick={() => setDrawer(false)}
+        aria-hidden
+      />
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-[288px] border-r border-line bg-paper-2 transition-transform duration-200 lg:static lg:z-auto lg:translate-x-0 ${
+          drawer ? "translate-x-0" : "-translate-x-full"
+        } ${collapsed ? "lg:hidden" : ""}`}
+      >
+        <Sidebar
+          ref={sidebar}
+          conversations={chat.conversations}
+          listState={chat.listState}
+          currentId={chat.currentId}
+          me={me}
+          displayName={name}
+          onSelect={(id) => (chat.select(id), setDrawer(false))}
+          onNew={() => (chat.newChat(), setDrawer(false), requestAnimationFrame(() => composer.current?.focus()))}
+          onRename={chat.rename}
+          onDelete={chat.remove}
+          onRetryList={() => void chat.reloadList()}
+          onSignOut={signOut}
+        />
+      </aside>
+
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-3 sm:px-4">
+          <button
+            onClick={() => (window.innerWidth >= 1024 ? setCollapsed((c) => !c) : setDrawer(true))}
+            className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-paper-2 hover:text-ink"
+            aria-label="Toggle the conversation list (Ctrl+B)"
+            title="Conversations (Ctrl+B)"
+          >
+            <PanelLeft className="h-[18px] w-[18px]" aria-hidden />
+          </button>
+          <h2 className="min-w-0 flex-1 truncate text-[15px] font-medium" data-testid="conversation-title">
+            {title}
+          </h2>
+          <HeaderUsage />
+          <button
+            onClick={() => setShortcuts(true)}
+            className="hidden h-8 w-8 place-items-center rounded-lg text-muted hover:bg-paper-2 hover:text-ink sm:grid"
+            aria-label="Keyboard shortcuts (Ctrl+/)"
+            title="Keyboard shortcuts (Ctrl+/)"
+          >
+            <Keyboard className="h-[18px] w-[18px]" aria-hidden />
+          </button>
+        </header>
+
+        <div ref={scroller} onScroll={onScroll} className="quiet-scroll relative flex flex-1 flex-col overflow-y-auto">
+          {showEmpty ? (
+            <EmptyState name={name.split(" ")[0] ?? name} onPick={chat.putInComposer} />
+          ) : (
+            <div className="mx-auto w-full max-w-3xl flex-1 space-y-7 px-4 pt-8 pb-10 sm:px-8" aria-live="polite">
+              {chat.convState === "loading" && chat.messages.length === 0 && <TranscriptSkeleton />}
+              {typeof chat.convState === "object" && (
+                <ConversationProblem kind={chat.convState.kind} onRetry={() => void chat.reloadConversation()} onNew={chat.newChat} />
+              )}
+              {chat.messages.map((m) => (
+                <MessageView key={m.id} m={m} showStats={settings.showStats} />
+              ))}
+              {chat.phase === "sending" && (
+                <div className="flex gap-3.5" data-testid="sending">
+                  <span className="mt-[7px] h-2.5 w-2.5 shrink-0 rounded-[3px] bg-ember animate-ember" aria-hidden />
+                  <SendingLabel />
+                </div>
+              )}
+              <NoticeSlot chat={chat} />
+            </div>
+          )}
+          {!pinned && chat.phase === "streaming" && (
+            <button
+              onClick={() => (setPinned(true), scrollToEnd(true))}
+              className="sticky bottom-3 mx-auto flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1.5 text-xs shadow-card"
+            >
+              <ArrowDown className="h-3.5 w-3.5" aria-hidden /> Jump to latest
+            </button>
+          )}
+        </div>
+
+        <Composer
+          ref={composer}
+          phase={chat.phase}
+          incoming={chat.composerText}
+          maxInputTokens={me.caps.max_input_tokens}
+          lastUserMessage={lastUser}
+          onSend={(t) => (setPinned(true), void chat.send(t))}
+          onStop={chat.stop}
+        />
+      </main>
+
+      <ShortcutsDialog open={shortcuts} onClose={() => setShortcuts(false)} />
+    </div>
+  );
+}
+
+/** Before the response headers arrive: admission, history load, prefill. */
+function SendingLabel() {
+  const [s, setS] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setS((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <p className="text-[15px] text-muted">
+      {s < 2 ? "Sending" : "Waiting for a free slot"}
+      <span className="num ml-2 text-xs">{s >= 2 ? `${s}s` : ""}</span>
+    </p>
+  );
+}
+
+function TranscriptSkeleton() {
+  return (
+    <div className="space-y-6" aria-label="Loading the conversation">
+      <div className="ml-auto h-10 w-1/2 animate-pulse rounded-2xl bg-line/60" />
+      <div className="space-y-2">
+        {[92, 80, 64].map((w) => (
+          <div key={w} className="h-3.5 animate-pulse rounded bg-line/60" style={{ width: `${w}%` }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ConversationProblem({ kind, onRetry, onNew }: { kind: string; onRetry: () => void; onNew: () => void }) {
+  const gone = kind === "not_found";
+  return (
+    <div className="rounded-2xl border border-line bg-card p-6 text-center shadow-card">
+      <p className="display text-xl">{gone ? "This conversation isn't here" : "Couldn't open this conversation"}</p>
+      <p className="mt-1.5 text-sm text-muted">
+        {gone ? "It may have been deleted, or it belongs to another account." : "The conversation store did not answer."}
+      </p>
+      <button
+        onClick={gone ? onNew : onRetry}
+        className="mt-4 rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-paper hover:opacity-90"
+      >
+        {gone ? "Start a new chat" : "Try again"}
+      </button>
+    </div>
+  );
+}

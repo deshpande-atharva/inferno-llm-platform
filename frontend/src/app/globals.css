@@ -160,3 +160,22 @@ body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* ------------------------------------------------------- streaming caret
+   An ember block after the last text while tokens arrive. Pure CSS: it
+   follows the last paragraph / list item wherever Markdown puts it. */
+.is-streaming > :last-child::after,
+.is-streaming > :is(ul, ol):last-child > li:last-child::after,
+.caret-alone::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1.05em;
+  margin-left: 0.15em;
+  vertical-align: -0.17em;
+  border-radius: 2px;
+  background: var(--ember);
+  animation: ember 1.1s ease-in-out infinite;
+}
+.is-streaming > :is(ul, ol):last-child::after { display: none; }
+.is-streaming > div:last-child::after { display: none; }
