@@ -91,6 +91,9 @@ up: env
 	$(COMPOSE) $(COMPOSE_ARGS) up --build -d
 	$(COMPOSE) $(COMPOSE_ARGS) ps
 	@$(MAKE) --no-print-directory wait
+	@if [ "$$(MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py machine)" = mac ]; then \
+	  echo "UI: cd frontend && npm run dev   -> http://localhost:3000 (proxies /v1 to :8000, /idp to :9000)"; \
+	else echo "UI: $(URL)/  (log in as alice / bob / admin / trial, password inferno-dev)"; fi
 
 # Ready = gateway /health is 200 AND llama-server /health is 200 (model loaded).
 # Checked directly: the gateway's /debug endpoints are off by default (Phase 3a).
