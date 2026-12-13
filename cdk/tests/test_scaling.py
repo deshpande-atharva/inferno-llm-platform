@@ -29,7 +29,8 @@ stack = _load_stack_module()
 
 
 def synth(**context) -> Template:
-    app = cdk.App(context={"model_bucket": "test-bucket", "model_key": "m.gguf", "web_enabled": "false", **context})
+    app = cdk.App(context={"model_bucket": "test-bucket", "model_key": "m.gguf", "web_enabled": "false",
+                           "auth_mode": "api_key", **context})
     return Template.from_stack(stack.LlmServingStack(app, "TestStack"))
 
 TARGET = "AWS::ApplicationAutoScaling::ScalableTarget"
