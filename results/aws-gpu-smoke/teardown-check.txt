@@ -20,7 +20,7 @@ Kept on purpose: s3://info7375-models-atharva-605134/models/Qwen3.5-{2B,9B}-Q4_K
   3.12 GB pushed today, the CUDA llama.cpp image is 2.65 GB).
 
 GPU host linger after scale-to-0 (CloudTrail + ECS + EC2):
-  19:18:52 UpdateService desiredCount=0          19:18:55 task stopping (ALB deregistration drain)
+  19:18:52 UpdateService desiredCount=0          19:18:55 task stopping (30 s deregistration + container stop)
   19:20:37 task stopped                          19:20:59 instance running, container instance ACTIVE, 0 tasks
   19:21:18 TerminateInstances by ECSManagedInstances (invokedBy ecs-compute.amazonaws.com) = idle scale-in
   19:21:21 CloudFormation starts deleting the GPU service (after the terminate call: not the cause)
