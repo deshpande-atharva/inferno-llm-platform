@@ -120,6 +120,7 @@ DEFAULTS = {
     "conversation_ttl_days": "30",    # SPEC: DynamoDB TTL on conversations/messages; 0 = forever
     "conversation_turn_ttl_s": "30",  # SPEC: turn lock lease; a dead gateway frees it after this
     "conversation_turn_renew_s": "10",  # SPEC: live turns renew their lock this often
+    "conversation_title_words": "6",  # SPEC: auto-title from the first message's first N words; 0 = off
     # /v1/chat client-held history: allow (professor's contract) | reject_assistant_turns
     "client_history_policy": "allow",
     # Safety (Phase 3c). Defaults keep the professor's behavior; Scenario D variants override.
@@ -393,6 +394,7 @@ class LlmServingStack(Stack):
                 "CONVERSATION_TTL_DAYS": ctx("conversation_ttl_days"),
                 "CONVERSATION_TURN_TTL_S": ctx("conversation_turn_ttl_s"),
                 "CONVERSATION_TURN_RENEW_S": ctx("conversation_turn_renew_s"),
+                "CONVERSATION_TITLE_WORDS": ctx("conversation_title_words"),
                 "CLIENT_HISTORY_POLICY": ctx("client_history_policy"),
                 # Phase 3b: rate limits and leases in Redis (ElastiCache)
                 "REDIS_URL": cache.url,

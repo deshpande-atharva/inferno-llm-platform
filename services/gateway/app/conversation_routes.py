@@ -41,6 +41,7 @@ from app.config import Settings
 from app.conversations import (
     ConversationRepository,
     Message,
+    auto_title,
     build_history,
     history_budget,
     title_from,
@@ -243,8 +244,7 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
                                             truncated=result.truncated, truncated_reason=result.truncated_reason,
                                             blocked=result.blocked))
                     t1 = time.perf_counter()
-                    saved = await repo.append_turn(uid, conv_id, turn,
-                                                   title=None if conv.title else title_from(body.content))
+                    saved = await repo.append_turn(uid, conv_id, turn)
                     metrics.emit(ConversationTurns=1)
                     log(event="conversation_turn", user_id=uid, conversation_id=conv_id, saved=saved,
                         message_id=answer_id, history_messages=history.used, history_dropped=history.dropped,
@@ -258,7 +258,23 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
                 finally:
                     await release()
 
-            hooks = TurnHooks(on_finish=on_finish, report_truncation=True, extra={
+            async def on_admitted() -> None:
+                """Auto-title once the first message is admitted (a 429 or 400
+                leaves it untitled). Conditional on an empty title, so a rename
+                always wins; a store error here never fails the turn."""
+                title = "" if conv.title else auto_title(body.content, settings.conversation_title_words)
+                if not title:
+                    return
+                try:
+                    if await repo.set_title_if_untitled(uid, conv_id, title):
+                        metrics.emit(ConversationAutoTitled=1)
+                        log(event="conversation_auto_titled", user_id=uid, conversation_id=conv_id,
+                            title_chars=len(title))
+                except DYNAMO_ERRORS as exc:
+                    log(event="conversation_auto_title_failed", user_id=uid, conversation_id=conv_id,
+                        error=type(exc).__name__)
+
+            hooks = TurnHooks(on_admitted=on_admitted, on_finish=on_finish, report_truncation=True, extra={
                 "conversation_id": conv_id, "message_id": answer_id,
                 "history_messages": history.used, "history_trimmed": history.dropped})
             return await pipeline.run(identity, history.messages, body.max_tokens, body.stream, request, hooks,

@@ -47,7 +47,8 @@ async def test_me_profile_and_peek(gateway, upstream, env, capsys):
     assert chat.status_code == 200
     assert after["remaining"]["requests"] == 9
     assert after["remaining"]["output_tokens"] < 400
-    assert before["caps"] == {"max_output_tokens": 512, "max_tokens_policy": "reject", "max_input_tokens": 1024}
+    assert before["caps"] == {"max_output_tokens": 512, "max_tokens_policy": "reject", "max_input_tokens": 1024,
+                              "title_words": 6}
     assert [m["id"] for m in before["models"] if m["available"]] == ["fast"]
     assert metric_sum(capsys.readouterr().out, "MeRequests") == 3
 
