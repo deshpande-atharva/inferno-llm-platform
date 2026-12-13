@@ -27,6 +27,7 @@ from app.admission import (
     RedisLeaseAdmissionCounter,
 )
 from app.auth import Authenticator, AuthError, CachedKeyStore, DynamoKeyStore, InMemoryKeyStore, KeyStore
+from app.capacity import PoolCapacity, TargetHealthCapacity, make_elbv2_client
 from app.config import Settings
 from app.conversation_routes import add_conversation_routes
 from app.conversations import (
@@ -125,8 +126,23 @@ def make_conversation_repo(settings: Settings, table: DynamoTable | None) -> Con
     return DynamoConversationRepository(table, settings.conversation_ttl_days)
 
 
+def make_capacities(settings: Settings, pools: PoolRouter, metrics: Metrics, client=None) -> list[PoolCapacity]:
+    """Pools with a target group (AWS) follow its healthy targets; the rest keep
+    the static count. The elbv2 client is built only when some pool needs it."""
+    out = []
+    for pool in pools:
+        if not pool.spec.target_group_arn:
+            continue
+        if client is None:
+            client = make_elbv2_client(settings.aws_region)
+        out.append(PoolCapacity(pool, TargetHealthCapacity(client, pool.spec.target_group_arn),
+                                pool.spec.min_count, metrics))
+    return out
+
+
 def create_app(settings: Settings | None = None, redis_client=None,
-               clock: Callable[[], float] = time.time, table: DynamoTable | None = None) -> FastAPI:
+               clock: Callable[[], float] = time.time, table: DynamoTable | None = None,
+               elbv2_client=None) -> FastAPI:
     """redis_client: injected by tests (fakeredis); otherwise built from
     REDIS_URL when a Redis-backed counter or limiter is configured.
     table: injected by tests (moto); otherwise built from TABLE_NAME /
@@ -144,6 +160,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
                                    PoolHealth(name, metrics))
                         for name, spec in pool_specs(settings).items()}, settings.gpu_fallback)
     admission = pools[FAST].admission
+    capacities = make_capacities(settings, pools, metrics, elbv2_client)
     rate_limiter = make_rate_limiter(settings, redis, renewer, redis_health, clock)
     if table is None and settings.needs_dynamodb:
         table = make_table(settings)
@@ -187,6 +204,8 @@ def create_app(settings: Settings | None = None, redis_client=None,
                 discover_loop(state["reserved"], http, settings.inference_url, log)))
         if renewer is not None:
             background.append(asyncio.create_task(renew_loop()))
+        if capacities:
+            background.append(asyncio.create_task(capacity_loop()))
         log(
             event="startup",
             inference_url=settings.inference_url,
@@ -256,6 +275,13 @@ def create_app(settings: Settings | None = None, redis_client=None,
                 except REDIS_ERRORS as exc:
                     redis_health.failed("in_flight_gauge", exc)
 
+    async def capacity_loop() -> None:
+        """Admission limits follow each pool's healthy targets (first lookup at once)."""
+        while True:
+            for cap in capacities:
+                await cap.refresh()
+            await asyncio.sleep(settings.admission_targets_refresh_s)
+
     async def health_loop() -> None:
         """Phase 6: GET /health per pool. llama-server says 503 while it loads
         the model; the ALB says 503 when the pool has no healthy target."""
@@ -282,6 +308,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
     app.state.admission = admission  # the fast pool's (pre-Phase-6 name)
     app.state.pools = pools
     app.state.check_pool_health = check_pool_health
+    app.state.capacities = capacities
     app.state.renewer = renewer
     app.state.redis_health = redis_health
     app.state.rate_limiter = rate_limiter
@@ -374,12 +401,16 @@ def create_app(settings: Settings | None = None, redis_client=None,
             "gpu_fallback": settings.gpu_fallback,
         }
 
+    def live_slots(pool: Pool) -> int:
+        """Slots the pool has NOW: limit = slots x healthy targets + buffer (or 0)."""
+        return max(0, pool.admission.limit - pool.spec.queue_buffer)
+
     def model_info(name: str) -> dict:
         if not pools.configured(name):
             return {"id": name, "available": False, "reason": "not_configured", "slots": 0}
         pool = pools[name]
         return {"id": name, "available": pool.health.up, "reason": pool.health.reason,
-                "slots": pool.spec.slots * pool.spec.count}
+                "slots": live_slots(pool)}
 
     async def inference_live(pool: Pool) -> dict:
         """llama-server's own gauges, read now (one cheap GET per pool per admin poll)."""
@@ -402,8 +433,8 @@ def create_app(settings: Settings | None = None, redis_client=None,
         except REDIS_ERRORS as exc:
             redis_health.failed("admin_in_flight", exc)
             in_flight = None
-        return {**await inference_live(pool), "slots_total": pool.spec.slots * pool.spec.count,
-                "in_flight": in_flight, "admission_limit": pool.spec.admission_limit,
+        return {**await inference_live(pool), "slots_total": live_slots(pool),
+                "in_flight": in_flight, "admission_limit": pool.admission.limit,
                 "healthy": pool.health.up}
 
     @app.get("/v1/admin/stats")
