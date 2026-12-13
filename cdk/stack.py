@@ -2,7 +2,9 @@
 
 Architecture:
   Internet -> public ALB :80 -> Gateway (FastAPI, Fargate) -> internal ALB :8080
-           -> Inference (llama.cpp llama-server, Fargate, CPU only)
+           -> Inference "fast" pool (llama.cpp llama-server, Fargate, CPU only)
+           -> Inference "smart" pool (X-Model-Pool: smart; GPU on ECS Managed
+              Instances, only with -c gpu_enabled=true; inferno_constructs/gpu_pool.py)
 
 The model file (GGUF) lives in an S3 bucket that is NOT managed by this stack,
 so it survives cdk destroy and you do not re-upload ~1.3 GB every session.
@@ -26,11 +28,13 @@ from aws_cdk import (
     aws_ecr_assets as ecr_assets,
     aws_ecs as ecs,
     aws_elasticloadbalancingv2 as elbv2,
+    aws_iam as iam,
     aws_logs as logs,
     aws_s3 as s3,
 )
 from constructs import Construct
 from inferno_constructs.cache import RedisCache
+from inferno_constructs.gpu_pool import GpuPool
 from inferno_constructs.store import GatewayStore
 from inferno_constructs.web import WebAuth, WebSite
 
@@ -48,6 +52,53 @@ SERVICES_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 SITE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend", "out")
 
 METRIC_NAMESPACE = "INFO7375/LLM"
+
+# Phase 6: GPU instance types the smart pool may use (gpu_instance_type).
+# vcpus / memory_gib size the task (one task per instance); vram_gib bounds the model.
+GPU_INSTANCES = {
+    "g4dn.xlarge": {"gpu": "NVIDIA T4", "vram_gib": 16, "vcpus": 4, "memory_gib": 16},
+    "g5.xlarge": {"gpu": "NVIDIA A10G", "vram_gib": 24, "vcpus": 4, "memory_gib": 16},
+    "g6e.xlarge": {"gpu": "NVIDIA L40S", "vram_gib": 48, "vcpus": 4, "memory_gib": 32},
+}
+
+# Phase 6: model_key_smart short names -> S3 key (same bucket as the fast model)
+# and GGUF size in GB (unsloth/Qwen3.5-*-GGUF on Hugging Face, Q4_K_M, checked
+# 2026-12-12). An explicit S3 key (anything with a "/" or ending .gguf) is also
+# accepted; then the VRAM check needs model_size_gb_smart.
+SMART_MODELS = {
+    "4b": {"key": "models/Qwen3.5-4B-Q4_K_M.gguf", "size_gb": 2.74},
+    "9b": {"key": "models/Qwen3.5-9B-Q4_K_M.gguf", "size_gb": 5.68},
+    "35b-a3b": {"key": "models/Qwen3.5-35B-A3B-Q4_K_M.gguf", "size_gb": 22.02},
+}
+# VRAM needed = weights x 1.1 (CUDA buffers, compute graph) + this for the KV
+# cache of every slot (Qwen3.5's hybrid attention keeps the KV cache small).
+VRAM_OVERHEAD_FACTOR = 1.1
+VRAM_KV_HEADROOM_GB = 2.0
+
+
+def smart_model_plan(model: str, instance_type: str, storage_gib: int, size_gb: float | None = None) -> dict:
+    """Validate the smart pool's model against the GPU, at synth time.
+    Returns {"key", "size_gb", "vram_needed_gb", "vram_gib"}; raises ValueError."""
+    if instance_type not in GPU_INSTANCES:
+        raise ValueError("gpu_instance_type must be one of {}, got {!r}".format(sorted(GPU_INSTANCES), instance_type))
+    if model in SMART_MODELS:
+        key, size = SMART_MODELS[model]["key"], SMART_MODELS[model]["size_gb"]
+    elif "/" in model or model.endswith(".gguf"):
+        if size_gb is None:
+            raise ValueError("model_key_smart={!r} is an S3 key: also pass -c model_size_gb_smart=N".format(model))
+        key, size = model, size_gb
+    else:
+        raise ValueError("model_key_smart must be one of {} or an S3 key, got {!r}".format(sorted(SMART_MODELS), model))
+    vram = GPU_INSTANCES[instance_type]["vram_gib"]
+    needed = round(size * VRAM_OVERHEAD_FACTOR + VRAM_KV_HEADROOM_GB, 1)
+    if needed > vram:
+        fits = [t for t, i in GPU_INSTANCES.items() if i["vram_gib"] >= needed]
+        raise ValueError("model_key_smart={} needs ~{} GB of VRAM; {} has {} GB ({}). Use {}.".format(
+            model, needed, instance_type, vram, GPU_INSTANCES[instance_type]["gpu"],
+            " or ".join("-c gpu_instance_type=" + t for t in fits) or "a smaller model"))
+    if storage_gib < size + 10:
+        raise ValueError("gpu_storage_gib={} cannot hold the {} GB model plus 10 GB headroom".format(storage_gib, size))
+    return {"key": key, "size_gb": size, "vram_needed_gb": needed, "vram_gib": vram}
 
 # SPEC defaults. Each one can be overridden with -c name=value.
 DEFAULTS = {
@@ -134,6 +185,21 @@ DEFAULTS = {
     # SPEC: special/control tokens rejected in client content (safety_mode != off):
     # model (discovered from llama-server /props + /tokenize, fallback list until then) | fallback
     "reserved_tokens_mode": "model",    # SPEC: classifier score that blocks
+    # Phase 6: model pools. Request field "model": fast (this file's inference_*) | smart.
+    "gpu_enabled": "false",           # SPEC: true = the smart pool on GPU (Managed Instances); false = none
+    "gpu_instance_type": "g4dn.xlarge",  # SPEC: g4dn.xlarge (T4 16 GB) | g5.xlarge (A10G 24) | g6e.xlarge (L40S 48)
+    "gpu_capacity": "on_demand",      # SPEC: on_demand | spot (Managed Instances capacity option)
+    "model_key_smart": "9b",          # SPEC: 4b | 9b | 35b-a3b (only on g6e.xlarge) | an S3 key
+    "gpu_storage_gib": "60",          # SPEC: task volume storage on the GPU instance (model + headroom)
+    "gpu_layers": "99",               # SPEC: llama-server --n-gpu-layers (99 = every layer in VRAM)
+    "gpu_health_grace_s": "600",      # SPEC: big GGUF from S3 + load into VRAM before health counts
+    "inference_count_smart": "1",     # SPEC: GPU tasks (one GPU instance each)
+    "inference_slots_smart": "4",     # SPEC: --parallel on the GPU (Phase 9 measures it)
+    "inference_ctx_smart": "16384",   # SPEC: --ctx-size on the GPU (4,096 per slot)
+    "inference_threads_smart": "4",   # SPEC: CPU threads (= the instance's vCPUs)
+    "gpu_fallback": "cpu",            # SPEC: smart missing/down/full -> cpu (fast answers) | none (503/429)
+    "pool_health_poll_s": "5",        # SPEC: gateway GET /health per pool
+    "admission_targets_refresh_s": "30",  # SPEC: admission limit from HEALTHY targets every N s
     # Network / lifecycle
     "alb_idle_timeout_s": "60",       # SPEC: applies to BOTH ALBs
     "health_grace_s": "240",          # SPEC: seconds before ECS trusts health checks
@@ -289,7 +355,7 @@ class LlmServingStack(Stack):
             protocol=elbv2.ApplicationProtocol.HTTP,  # explicit: non-standard port
             open=False,
         )
-        inf_listener.add_targets(
+        inf_targets = inf_listener.add_targets(
             "InferenceTargets",
             port=8080,
             protocol=elbv2.ApplicationProtocol.HTTP,
@@ -307,6 +373,43 @@ class LlmServingStack(Stack):
             ),
             deregistration_delay=Duration.seconds(30),
         )
+
+        # ------------------------------------------------------------------
+        # Phase 6: smart pool on GPU (only with -c gpu_enabled=true)
+        # ------------------------------------------------------------------
+        gpu_enabled = ctx("gpu_enabled").lower() == "true"
+        gpu_pool = None
+        if gpu_enabled:
+            if ctx("gpu_capacity") not in ("on_demand", "spot"):
+                raise ValueError("gpu_capacity must be on_demand or spot")
+            size_ctx = self.node.try_get_context("model_size_gb_smart")
+            plan = smart_model_plan(ctx("model_key_smart"), ctx("gpu_instance_type"), ctx_int("gpu_storage_gib"),
+                                    float(size_ctx) if size_ctx is not None else None)
+            instance = GPU_INSTANCES[ctx("gpu_instance_type")]
+            gpu_pool = GpuPool(
+                self,
+                "GpuPool",
+                vpc=vpc,
+                cluster=cluster,
+                listener=inf_listener,
+                model_bucket=model_bucket,
+                model_key=plan["key"],
+                server_image=image_for("InferenceGpu"),
+                fetcher_image=image_for("ModelFetcher"),
+                instance_type=ctx("gpu_instance_type"),
+                instance_vcpus=instance["vcpus"],
+                instance_memory_gib=instance["memory_gib"],
+                capacity=ctx("gpu_capacity"),
+                storage_gib=ctx_int("gpu_storage_gib"),
+                slots=ctx("inference_slots_smart"),
+                ctx=ctx("inference_ctx_smart"),
+                threads=ctx("inference_threads_smart"),
+                gpu_layers=ctx("gpu_layers"),
+                desired_count=ctx_int("inference_count_smart"),
+                health_grace_s=ctx_int("gpu_health_grace_s"),
+            )
+            CfnOutput(self, "SmartModel", value="{} ({} GB, ~{} GB VRAM of {} on {})".format(
+                plan["key"], plan["size_gb"], plan["vram_needed_gb"], plan["vram_gib"], ctx("gpu_instance_type")))
 
         # ------------------------------------------------------------------
         # Gateway tier
@@ -416,12 +519,33 @@ class LlmServingStack(Stack):
                 "ADMIN_STATS_ENABLED": ctx("admin_stats_enabled"),
                 "ADMIN_STATS_WINDOW_MIN": ctx("admin_stats_window_min"),
                 "ADMIN_STATS_TOP_USERS": ctx("admin_stats_top_users"),
+                # Phase 6: model pools. Both URLs are the internal ALB; the gateway
+                # sends X-Model-Pool and the listener rule picks the target group.
+                "INFERENCE_URL_SMART": ("http://{}:8080".format(internal_alb.load_balancer_dns_name)
+                                        if gpu_pool is not None else ""),
+                "INFERENCE_SLOTS_SMART": ctx("inference_slots_smart"),
+                "INFERENCE_COUNT_SMART": ctx("inference_count_smart"),
+                "INFERENCE_CTX_SMART": ctx("inference_ctx_smart"),
+                "GPU_FALLBACK": ctx("gpu_fallback"),
+                "POOL_HEALTH_POLL_S": ctx("pool_health_poll_s"),
+                # Admission follows each pool's HEALTHY targets (app/capacity.py).
+                "TARGET_GROUP_ARN_FAST": inf_targets.target_group_arn,
+                "TARGET_GROUP_ARN_SMART": gpu_pool.target_group.target_group_arn if gpu_pool is not None else "",
+                "ADMISSION_TARGETS_REFRESH_S": ctx("admission_targets_refresh_s"),
             },
             port_mappings=[ecs.PortMapping(container_port=8000)],
             logging=ecs.LogDrivers.aws_logs(stream_prefix="gateway", log_group=log_group("Gateway")),
         )
         # Only the gateway may read or write keys and conversations.
         store.grant_gateway(gw_task.task_role)
+        # Phase 6: admission counts healthy targets. Read-only, and the action
+        # supports no resource-level restriction (IAM service authorization
+        # reference), so the resource is "*".
+        gw_task.task_role.add_to_principal_policy(iam.PolicyStatement(
+            sid="CountHealthyInferenceTargets",
+            actions=["elasticloadbalancing:DescribeTargetHealth"],
+            resources=["*"],
+        ))
 
         gw_service = ecs.FargateService(
             self,
