@@ -34,7 +34,7 @@ from aws_cdk import (
 )
 from constructs import Construct
 from inferno_constructs.cache import RedisCache
-from inferno_constructs.gpu_pool import GpuPool
+from inferno_constructs.gpu_pool import GpuPool, add_idle_gpu_host_alarm
 from inferno_constructs.scaling import add_pool_scaling, add_scale_to_zero
 from inferno_constructs.store import GatewayStore
 from inferno_constructs.web import WebAuth, WebSite
@@ -193,7 +193,12 @@ DEFAULTS = {
     "model_key_smart": "9b",          # SPEC: 4b | 9b | 35b-a3b (only on g6e.xlarge) | an S3 key
     "gpu_storage_gib": "60",          # SPEC: task volume storage on the GPU instance (model + headroom)
     "gpu_layers": "99",               # SPEC: llama-server --n-gpu-layers (99 = every layer in VRAM)
-    "gpu_health_grace_s": "600",      # SPEC: big GGUF from S3 + load into VRAM before health counts
+    "gpu_health_grace_s": "600",      # SPEC: big GGUF from S3 + load into VRAM + warm-up before health counts
+    # Phase 9 fixes from the AWS GPU smoke test (2026-12-13):
+    "inference_warmup": "true",       # SPEC: true = one loopback generation before the server listens (both pools)
+    "gpu_scale_in_after_s": "300",    # SPEC: Managed Instances idle host -> terminated after this (-1 = never, 0-3600)
+    "gpu_idle_host_alarm_minutes": "15",  # SPEC: alarm if a GPU host runs this long while smart desires 0 tasks
+    "alert_email": "",                # SPEC: alarm notifications by email (SNS); empty = alarm state only
     "inference_count_smart": "1",     # SPEC: GPU tasks (one GPU instance each)
     "inference_slots_smart": "4",     # SPEC: --parallel on the GPU (Phase 9 measures it)
     "inference_ctx_smart": "16384",   # SPEC: --ctx-size on the GPU (4,096 per slot)
@@ -244,6 +249,12 @@ class LlmServingStack(Stack):
 
         def ctx_int(name: str) -> int:
             return int(ctx(name))
+
+        def ctx_bool(name: str) -> bool:
+            value = ctx(name).lower()
+            if value not in ("true", "false"):
+                raise ValueError("{} must be true or false, got {!r}".format(name, value))
+            return value == "true"
 
         def ctx_json(name: str) -> str:
             """-c gives a string; a value in cdk.json may arrive parsed."""
@@ -304,6 +315,7 @@ class LlmServingStack(Stack):
         model_bucket.grant_read(inf_task.task_role)
 
         inf_logs = log_group("Inference")
+        warmup_flag = "1" if ctx_bool("inference_warmup") else "0"
 
         fetcher = inf_task.add_container(
             "ModelFetcher",
@@ -330,6 +342,12 @@ class LlmServingStack(Stack):
                 "LLAMA_CTX": ctx("inference_ctx"),
                 "LLAMA_THREADS": ctx("inference_threads"),
                 "LLAMA_PORT": "8080",
+                # Warm-up: one loopback generation before the server listens; it may
+                # take as long as ECS tolerates an unhealthy task (the health grace).
+                "LLAMA_WARMUP": warmup_flag,
+                "LLAMA_WARMUP_TIMEOUT_S": ctx("health_grace_s"),
+                "INFERENCE_POOL": "fast",
+                "METRIC_NAMESPACE": METRIC_NAMESPACE,
             },
             port_mappings=[ecs.PortMapping(container_port=8080)],
             logging=ecs.LogDrivers.aws_logs(stream_prefix="inference", log_group=inf_logs),
@@ -407,6 +425,7 @@ class LlmServingStack(Stack):
         # ------------------------------------------------------------------
         gpu_enabled = ctx("gpu_enabled").lower() == "true"
         gpu_pool = None
+        gpu_idle_alarm = None
         if gpu_enabled:
             if ctx("gpu_capacity") not in ("on_demand", "spot"):
                 raise ValueError("gpu_capacity must be on_demand or spot")
@@ -435,6 +454,15 @@ class LlmServingStack(Stack):
                 gpu_layers=ctx("gpu_layers"),
                 desired_count=ctx_int("inference_count_smart"),
                 health_grace_s=ctx_int("gpu_health_grace_s"),
+                warmup=warmup_flag == "1",
+                metric_namespace=METRIC_NAMESPACE,
+                scale_in_after_s=ctx_int("gpu_scale_in_after_s"),
+            )
+            gpu_idle_alarm = add_idle_gpu_host_alarm(
+                self, cluster=cluster, service=gpu_pool.service,
+                minutes=ctx_int("gpu_idle_host_alarm_minutes"),
+                scale_in_after_s=ctx_int("gpu_scale_in_after_s"),
+                email=ctx("alert_email"),
             )
             if ctx("inference_autoscaling").lower() == "true":
                 gpu_scaling = add_pool_scaling(
@@ -831,6 +859,23 @@ class LlmServingStack(Stack):
                 width=24,
             ),
         )
+        # Warm-up before serving (inference entrypoints): seconds from container start
+        # to the end of the loopback generation; generate = the CUDA JIT on GPU.
+        warmup_widgets: list = [
+            cw.GraphWidget(
+                title="Inference warm-up per task start (s): total and generation",
+                left=[cw.Metric(namespace=METRIC_NAMESPACE, metric_name=name,
+                                dimensions_map={"Service": "inference", "Pool": pool},
+                                statistic="Maximum", period=Duration.minutes(5),
+                                label="{} {}".format(pool, word))
+                      for pool, _ in pool_services
+                      for name, word in (("WarmupSeconds", "total"), ("WarmupGenerateSeconds", "generate"))],
+                width=16 if gpu_idle_alarm is not None else 24,
+            ),
+        ]
+        if gpu_idle_alarm is not None:
+            warmup_widgets.append(cw.AlarmStatusWidget(title="GPU billing guard", alarms=[gpu_idle_alarm], width=8))
+        dashboard.add_widgets(*warmup_widgets)
         dashboard.add_widgets(
             cw.GraphWidget(
                 title="ALB target response time p99 (s)",

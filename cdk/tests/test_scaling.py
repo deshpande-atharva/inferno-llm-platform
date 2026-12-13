@@ -108,11 +108,14 @@ def test_gpu_schedule_needs_both_ends():
 
 
 def test_autoscaling_off_pins_capacity():
-    """Break scenarios A and B deploy with this: fixed capacity, no alarms."""
+    """Break scenarios A and B deploy with this: fixed capacity, no scaling alarms.
+    The GPU billing guard (GpuIdleHostAlarm) stays: it changes no capacity, and a
+    manual scale to 0 needs it as much as the schedule does."""
     t = synth(inference_autoscaling="false", gpu_enabled="true")
     t.resource_count_is(TARGET, 0)
     t.resource_count_is(POLICY, 0)
-    t.resource_count_is(ALARM, 0)
+    assert [k for k in t.find_resources(ALARM)] == [
+        k for k in t.find_resources(ALARM) if k.startswith("GpuIdleHostAlarm")] != []
 
 
 def test_deploy_count_must_be_inside_min_max():
