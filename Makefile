@@ -12,6 +12,7 @@
 #   make eval-collect MODEL=qwen35-2b [EVAL_URL=http://$$ALB_DNS]  answers -> results/eval/answers/
 #   make eval-grade [MODEL=..]  programmatic grades + saved judge verdicts -> results/eval/grades/
 #   make eval-judge-server / eval-judge [MODEL=..] / eval-judge-stop   9B judge (stack down first)
+#   make eval-human-export / eval-judge-agreement   blind hand-grading of 10 items; judge agreement
 #
 # The local stack depends on the machine (scripts/local_stack.py):
 #   MACHINE=windows (default off macOS): docker-compose.windows.yml + --profile full,
@@ -66,10 +67,10 @@ SYNTH_ARGS ?=
 LINT_PATHS := services scripts cdk eval
 RESULTS_DIR := results/$(RESULTS)
 
-.PHONY: eval-models eval-validate eval-collect eval-grade eval-judge eval-judge-server eval-judge-stop web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
+.PHONY: eval-models eval-validate eval-collect eval-grade eval-judge eval-judge-server eval-judge-stop eval-human-export eval-judge-agreement web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
 
 help:
-	@sed -n '2,18p' Makefile
+	@sed -n '2,19p' Makefile
 
 check: ascii lint test
 
@@ -220,3 +221,9 @@ eval-judge-stop:
 eval-judge:
 	$(EVAL) judge $(if $(MODEL),--model $(MODEL),)
 	$(EVAL) grade $(if $(MODEL),--model $(MODEL),)
+
+eval-human-export:
+	$(EVAL) judge-validate export
+
+eval-judge-agreement:
+	$(EVAL) judge-validate report
