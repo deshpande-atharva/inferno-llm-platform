@@ -438,8 +438,17 @@ class ChatPipeline:
         headers = ratelimit_headers(decision)
         result = TurnResult(admitted=True, status=200)
 
+        finished = False
+
         async def finish_request() -> None:
-            """Every exit path, exactly once, shielded by the callers."""
+            """Every exit path, exactly once, shielded by the callers. The stream
+            path calls it BEFORE its final event (so "done" means the turn is
+            settled and saved) and again from on_close (a no-op then; the real
+            call when the client left mid-stream)."""
+            nonlocal finished
+            if finished:
+                return
+            finished = True
             t0 = time.perf_counter()
             try:
                 await self.settle_usage(identity, decision, meter, input_charge, stats)
@@ -470,7 +479,8 @@ class ChatPipeline:
         upstream = self.upstream_messages(messages)
         if stream:
             return ManagedStreamingResponse(
-                self.stream_events(upstream, max_tokens, stats, identity, meter, result, hooks),
+                self.stream_events(upstream, max_tokens, stats, identity, meter, result, hooks,
+                                   before_final=finish_request),
                 on_close=finish_request, media_type="text/event-stream", headers=headers,
             )
 
@@ -611,8 +621,18 @@ class ChatPipeline:
                 **self.truncation_fields(result, hooks), **hooks.extra}
 
     async def stream_events(self, upstream: list[dict], max_tokens: int, stats: dict, identity: Identity,
-                            meter: OutputMeter | None, result: TurnResult, hooks: TurnHooks):
-        """finish_metrics runs exactly once per request, before the final event."""
+                            meter: OutputMeter | None, result: TurnResult, hooks: TurnHooks,
+                            before_final: Callable[[], Awaitable[None]] | None = None):
+        """finish_metrics runs exactly once per request, before the final event.
+        before_final (settle usage, release admission, on_finish: the saved
+        conversation turn) also runs before the final event, so a client that
+        reloads on "done" or on the blocked error sees the saved turn."""
+
+        async def settle() -> None:
+            if before_final is not None:
+                with anyio.CancelScope(shield=True):
+                    await before_final()
+
         cut = False
         sent: list[str] = []
         guard = StreamGuard(self.safety)
@@ -633,6 +653,7 @@ class ChatPipeline:
                         result.text, result.blocked, result.truncated_reason = BLOCKED_TEXT, True, "blocked"
                         result.blocked_layer = value.layer
                         self.finish_metrics(stats, 200)
+                        await settle()
                         yield sse({"type": "error", "error": "blocked", "reason": value.reason, "layer": value.layer})
                         return
         except (GeneratorExit, asyncio.CancelledError):
@@ -666,4 +687,5 @@ class ChatPipeline:
             else:
                 result.truncated_reason = self.complete_reason(stats)
                 self.finish_metrics(stats, 200)
+        await settle()
         yield sse({"type": "done", **public_stats(stats), **self.truncation_fields(result, hooks), **hooks.extra})
