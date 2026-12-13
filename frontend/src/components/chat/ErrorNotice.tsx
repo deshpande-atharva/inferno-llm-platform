@@ -65,6 +65,13 @@ export function copyFor(e: GatewayError): NoticeCopy {
         body: "Another tab is still answering here. Resend when it's done.",
       };
     case "unavailable":
+      if (e.code === "pool_unavailable")
+        return {
+          tone: "wait",
+          title: "The Smart model isn't available right now",
+          body: "Switch to Fast in Settings, or resend when the timer ends.",
+          settingsLink: true,
+        };
       return {
         tone: "wait",
         title: "A service Inferno depends on is unavailable",

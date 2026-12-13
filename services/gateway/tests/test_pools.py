@@ -435,6 +435,29 @@ async def test_answer_model_is_stored_with_the_message(keys_file, upstream):
         msgs = (await client.get("/v1/conversations/" + cid, headers=AUTH)).json()["messages"]
     assert [(m["role"], m["model"]) for m in msgs] == [
         ("user", None), ("assistant", "smart"), ("user", None), ("assistant", "fast")]
+    assert all(m["fallback_reason"] is None for m in msgs)
+
+
+async def test_fallback_reason_is_stored_for_the_badge(keys_file, upstream):
+    upstream.post(INFERENCE_URL + "/tokenize").mock(return_value=httpx.Response(200, json={"tokens": [1]}))
+    upstream.post(CHAT_URL).mock(return_value=text_stream("fast", usage_tokens=1))
+    async with running(conv_app(keys_file, INFERENCE_URL_SMART="")) as client:
+        cid = (await client.post("/v1/conversations", json={}, headers=AUTH)).json()["id"]
+        await client.post("/v1/conversations/{}/messages".format(cid), json={"content": "a", "model": "smart"},
+                          headers=AUTH)
+        answer = (await client.get("/v1/conversations/" + cid, headers=AUTH)).json()["messages"][1]
+    assert (answer["model"], answer["fallback_reason"]) == ("fast", "not_configured")
+
+
+async def test_conversation_done_event_says_why_it_fell_back(keys_file, upstream):
+    upstream.post(INFERENCE_URL + "/tokenize").mock(return_value=httpx.Response(200, json={"tokens": [1]}))
+    upstream.post(CHAT_URL).mock(return_value=text_stream("fast", usage_tokens=1))
+    async with running(conv_app(keys_file, INFERENCE_URL_SMART="")) as client:
+        cid = (await client.post("/v1/conversations", json={}, headers=AUTH)).json()["id"]
+        resp = await client.post("/v1/conversations/{}/messages".format(cid),
+                                 json={"content": "a", "model": "smart", "stream": True}, headers=AUTH)
+    done = parse_sse(resp.text)[-1]
+    assert (done["model"], done["fallback"], done["fallback_reason"]) == ("fast", True, "not_configured")
 
 
 async def test_dynamo_message_keeps_the_model(dynamo_table):
@@ -443,8 +466,9 @@ async def test_dynamo_message_keeps_the_model(dynamo_table):
     repo = DynamoConversationRepository(dynamo_table, ttl_days=0)
     conv = await repo.create("alice")
     await repo.append_turn("alice", conv.id, [Message("01A", "user", "q", 2, 1.0),
-                                              Message("01B", "assistant", "a", 2, 1.0, model="smart")])
-    assert [m.model for m in await repo.messages(conv.id)] == [None, "smart"]
+                                              Message("01B", "assistant", "a", 2, 1.0, model="fast",
+                                                      fallback_reason="full")])
+    assert [(m.model, m.fallback_reason) for m in await repo.messages(conv.id)] == [(None, None), ("fast", "full")]
 
 
 async def test_me_lists_pool_availability(keys_file, upstream):

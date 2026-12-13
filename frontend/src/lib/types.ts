@@ -12,6 +12,11 @@ export interface Conversation {
 
 export type TruncatedReason = "length" | "client_disconnect" | "otpm_cut" | "upstream_error" | null;
 
+/** Phase 6 model pools (request field "model"). */
+export type ModelId = "fast" | "smart";
+/** Why fast answered a smart request (gpu_fallback=cpu). */
+export type FallbackReason = "not_configured" | "down" | "full" | "upstream_error";
+
 export interface Message {
   id: string;
   role: Role;
@@ -21,6 +26,9 @@ export interface Message {
   truncated: boolean;
   truncated_reason: TruncatedReason;
   blocked: boolean;
+  /** The pool that answered (assistant messages); null before Phase 6. */
+  model?: ModelId | null;
+  fallback_reason?: FallbackReason | null;
 }
 
 export interface ConversationDetail extends Conversation {
@@ -43,7 +51,10 @@ export interface Me {
   limits: UsageNumbers;
   remaining: UsageNumbers | null;
   caps: { max_output_tokens: number; max_tokens_policy: string; max_input_tokens: number; title_words?: number };
-  models: { id: string; available: boolean }[];
+  /** Phase 6: available = configured and healthy; reason says why not. */
+  models: { id: ModelId; available: boolean; reason?: string | null; slots?: number }[];
+  /** cpu: an unavailable smart still answers, from fast. none: it fails (503). */
+  gpu_fallback?: "cpu" | "none";
 }
 
 /** The SSE "done" event of POST /v1/conversations/{id}/messages. */
@@ -60,6 +71,10 @@ export interface DoneEvent {
   message_id?: string;
   history_messages?: number;
   history_trimmed?: number;
+  /** Phase 6: the pool that answered; fallback = smart was asked for, fast answered. */
+  model?: ModelId;
+  fallback?: boolean;
+  fallback_reason?: FallbackReason | null;
 }
 
 export interface StreamErrorEvent {
@@ -98,6 +113,16 @@ export interface AdminUserRow {
   remaining: UsageNumbers | null;
 }
 
+export interface PoolLive {
+  slots_busy: number | null;
+  requests_queued: number | null;
+  inference_up: boolean;
+  slots_total: number;
+  in_flight: number | null;
+  admission_limit: number;
+  healthy: boolean;
+}
+
 export interface AdminStats {
   now: number;
   live: {
@@ -108,6 +133,8 @@ export interface AdminStats {
     in_flight: number | null;
     admission_limit: number;
     redis_degraded: boolean;
+    /** Phase 6: the same gauges per model pool (top level = fast). */
+    pools?: Record<string, PoolLive>;
   };
   stats_enabled: boolean;
   stats_available: boolean;

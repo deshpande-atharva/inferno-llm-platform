@@ -1,0 +1,38 @@
+import { expect, test } from "@playwright/test";
+import { idle, login, newChat, send } from "./helpers";
+
+// Phase 6: needs the smart pool (make up SMART=1). bob (pro tier) picks Smart in
+// Settings, the answer carries the Smart badge, and the badge survives a reload
+// (the gateway stores the model with the message).
+test("pick Smart in Settings, answer is labeled Smart, label survives reload", async ({ page }) => {
+  await login(page, "bob");
+  await page.goto("/settings/");
+  const smart = page.getByTestId("model-smart");
+  await expect(smart).toBeVisible();
+  test.skip(await smart.isDisabled(), "no smart pool on this stack: make up SMART=1");
+  await smart.click();
+  await expect(smart).toHaveAttribute("aria-checked", "true");
+
+  try {
+    await page.goto("/chat/");
+    await newChat(page);
+    await send(page, "Name two prime numbers greater than 10. One short sentence.");
+    await idle(page);
+    const badge = page.getByTestId("assistant-message").last().getByTestId("model-badge");
+    await expect(badge).toHaveAttribute("data-model", /smart|fast/);
+    // On a busy local CPU the smart pool may be full: then the badge must say so.
+    const model = await badge.getAttribute("data-model");
+    if (model === "fast") await expect(badge).toHaveAttribute("data-fallback", /.+/);
+    else await expect(badge).toHaveText(/^Smart:/); // visible label, then the screen-reader hint
+
+    await page.reload();
+    await expect(page.getByTestId("assistant-message").last().getByTestId("model-badge")).toHaveAttribute(
+      "data-model",
+      model!,
+    );
+  } finally {
+    // Leave bob on Fast for the other specs.
+    await page.goto("/settings/");
+    await page.getByTestId("model-fast").click();
+  }
+});
