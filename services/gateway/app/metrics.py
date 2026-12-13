@@ -49,6 +49,8 @@ UNITS = {
     "PoolUnavailable": "Count",
     "PoolFallbacks": "Count",
     "PoolHealthy": "Count",
+    "HealthyTargets": "Count",
+    "CapacityLookupFailures": "Count",
 }
 
 

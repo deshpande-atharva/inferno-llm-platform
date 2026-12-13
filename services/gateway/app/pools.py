@@ -53,6 +53,9 @@ class PoolSpec:
     count: int  # inference tasks behind the URL
     ctx: int  # llama-server --ctx-size (total, split across slots)
     queue_buffer: int
+    # AWS: the pool's target group; admission follows its healthy targets (app/capacity.py).
+    target_group_arn: str = ""
+    min_count: int = 1
 
     @property
     def admission_limit(self) -> int:
@@ -70,11 +73,13 @@ class PoolSpec:
 
 def pool_specs(settings: Settings) -> dict[str, PoolSpec]:
     specs = {FAST: PoolSpec(FAST, settings.inference_url, settings.inference_slots, settings.inference_count,
-                            settings.inference_ctx, settings.admission_queue_buffer)}
+                            settings.inference_ctx, settings.admission_queue_buffer,
+                            settings.target_group_arn_fast, settings.inference_min_count)}
     if settings.inference_url_smart:
         specs[SMART] = PoolSpec(SMART, settings.inference_url_smart, settings.inference_slots_smart,
                                 settings.inference_count_smart, settings.inference_ctx_smart,
-                                settings.admission_queue_buffer)
+                                settings.admission_queue_buffer, settings.target_group_arn_smart,
+                                settings.inference_min_count_smart)
     return specs
 
 
