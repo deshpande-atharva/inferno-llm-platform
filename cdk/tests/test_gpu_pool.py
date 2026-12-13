@@ -86,6 +86,8 @@ def test_managed_instances_capacity_provider(gpu):
                 "InstanceRequirements": {
                     "AllowedInstanceTypes": ["g4dn.xlarge"],
                     "AcceleratorCount": {"Min": 1},
+                    # Required by ECS when AcceleratorCount.Min > 0 (first AWS deploy failed without it).
+                    "AcceleratorTypes": ["gpu"],
                     "AcceleratorManufacturers": ["nvidia"],
                     "VCpuCount": {"Min": 4},
                     "MemoryMiB": {"Min": 16384},
