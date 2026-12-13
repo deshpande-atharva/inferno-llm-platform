@@ -468,3 +468,39 @@ async def test_repo_rename(repo_and_clock):
     await repo.delete("alice", conv.id)
     assert await repo.rename("alice", conv.id, "ghost") is None
     assert await repo.get("alice", conv.id) is None  # not resurrected
+
+
+async def test_turn_is_saved_before_the_done_event(keys_file, upstream, tokenize):
+    # The UI reloads the conversation as soon as it reads "done": the turn (and
+    # the released lock) must already be in the store by then.
+    upstream.post(CHAT_URL).mock(return_value=httpx.Response(
+        200, content=sse_body([sse_chunk("hello "), sse_chunk("there")], usage_tokens=2)))
+    app = conv_app(keys_file)
+    async with running(app) as client:
+        cid = await new_conv(client)
+        repo = app.state.conversations
+        events: list[str] = []
+        original = repo.append_turn
+
+        async def recording_append(*args, **kwargs):
+            result = await original(*args, **kwargs)
+            events.append("saved")
+            return result
+
+        repo.append_turn = recording_append
+        disconnect = anyio.Event()
+
+        def on_send(message):
+            if message.get("type") != "http.response.body":
+                return
+            if b'"done"' in message.get("body", b""):
+                events.append("done")
+            if not message.get("more_body", False):
+                disconnect.set()
+
+        with anyio.fail_after(5):
+            await call_asgi(app, {"content": "hi", "stream": True}, disconnect, headers=auth(ALICE),
+                            on_send=on_send, path="/v1/conversations/{}/messages".format(cid))
+        assert events == ["saved", "done"]
+        got = (await client.get("/v1/conversations/" + cid, headers=auth(ALICE))).json()
+        assert [m["role"] for m in got["messages"]] == ["user", "assistant"]
