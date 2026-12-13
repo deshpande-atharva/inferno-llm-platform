@@ -147,6 +147,7 @@ class TurnResult:
     blocked_layer: str | None = None
     truncated_reason: str | None = None
     model: str | None = None  # Phase 6: the pool that answered
+    fallback_reason: str | None = None  # Phase 6: why fast answered a smart request
 
     @property
     def truncated(self) -> bool:
@@ -504,10 +505,12 @@ class ChatPipeline:
             stats["model_requested"], stats["model_served"] = r.requested, r.served
             stats["fallback_reason"] = r.fallback_reason
             stats["client"] = self.client(r.served)
-            result.model = r.served
+            result.model, result.fallback_reason = r.served, r.fallback_reason
             pool_headers["x-model-pool"] = r.served
             if model is not None:
                 hooks.extra.update({"model": r.served, "fallback": r.fallback})
+                if hooks.report_truncation:  # the conversation endpoint (the UI badge) also gets why
+                    hooks.extra["fallback_reason"] = r.fallback_reason
 
         apply_route(route)
         if route.fallback:

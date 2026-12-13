@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { Me, ModelId } from "./types";
 
 /** Per-browser preferences (localStorage). Not secret, not synced. */
 export interface Settings {
   /** max_tokens sent with every message; clamped to the gateway's cap in the UI. */
   maxTokens: number;
-  /** Model pool. Only "fast" exists until Phase 6; NOT sent to the gateway yet. */
-  model: "fast" | "smart";
+  /** Model pool, sent as "model" with every message (Phase 6). */
+  model: ModelId;
   /** Show tokens / speed / time-to-first-token under answers. */
   showStats: boolean;
 }
@@ -50,6 +51,26 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
   }, []);
   const update = useCallback((patch: Partial<Settings>) => saveSettings({ ...loadSettings(), ...patch }), []);
   return [settings, update];
+}
+
+/** The model actually sent: a saved "smart" falls back to "fast" on a deployment
+ * that has no smart pool at all (a transient outage still sends "smart": the
+ * gateway's gpu_fallback decides, and the answer's badge says what happened). */
+export function effectiveModel(s: Settings, me: Pick<Me, "models"> | null | undefined): ModelId {
+  if (s.model !== "smart") return "fast";
+  const smart = me?.models.find((m) => m.id === "smart");
+  return smart && smart.reason !== "not_configured" ? "smart" : "fast";
+}
+
+/** What the Settings card says about the Smart pool (null = nothing to say). */
+export function smartStatus(me: Pick<Me, "models" | "gpu_fallback">): { disabled: boolean; note?: string } {
+  const smart = me.models.find((m) => m.id === "smart");
+  if (!smart || smart.reason === "not_configured") return { disabled: true, note: "Not running on this deployment" };
+  if (smart.available) return { disabled: false };
+  return {
+    disabled: false,
+    note: me.gpu_fallback === "none" ? "Unavailable right now" : "Unavailable right now; Fast answers meanwhile",
+  };
 }
 
 /** The max_tokens actually sent: never above the gateway's cap (a 400 otherwise). */
