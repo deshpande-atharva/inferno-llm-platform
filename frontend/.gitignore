@@ -5,3 +5,5 @@ next-env.d.ts
 *.tsbuildinfo
 test-results/
 playwright-report/
+# scripts/seed_demo.py writes the demo conversation ids here
+.cache/

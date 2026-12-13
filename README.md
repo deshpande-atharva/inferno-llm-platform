@@ -47,8 +47,10 @@ Cognito's Hosted UI replaces the dev issuer (`cdk/inferno_constructs/web.py`).
 
 ```
 make up        # whole stack incl. UI -> http://localhost:8080
-               # dev users: alice (free), bob (pro), trial (3 req/min), admin; password inferno-dev
+               # dev users: alice (free), bob (pro), trial (3 req/min), admin, demo; password inferno-dev
+make demo-seed # gives "demo" six realistic conversations (wipes only demo's own; local only)
 make e2e       # Playwright on the running stack; screenshots in results/ui/
+make shots     # design screenshots on the demo account -> results/ui/round3/
 make web-check # npm ci, build, typecheck, Vitest, build checks
 make check-all # make check + make web-check (CI runs both)
 ```

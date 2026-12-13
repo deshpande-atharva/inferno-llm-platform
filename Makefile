@@ -52,7 +52,7 @@ SYNTH_ARGS ?=
 LINT_PATHS := services scripts cdk
 RESULTS_DIR := results/$(RESULTS)
 
-.PHONY: web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse
+.PHONY: web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
 
 help:
 	@sed -n '2,14p' Makefile
@@ -83,6 +83,20 @@ else
 	  -v "$(CURDIR)":/repo -w /repo/frontend $(PLAYWRIGHT_IMAGE) npx playwright test
 endif
 
+# The demo account (log in as demo / inferno-dev): wipes dev-demo's conversations
+# only, then writes six realistic ones (scripts/seed_demo.py, local dynamodb only).
+demo-seed:
+	$(PYTHON) scripts/seed_demo.py
+
+# Design screenshots on the demo account, then re-seed so it stays clean.
+SHOTS_ROUND ?= round3
+shots: demo-seed
+	@curl -sf -o /dev/null --max-time 3 http://localhost:8080/login/ || { echo "UI not up on :8080: make up"; exit 1; }
+	docker run --rm --network host --ipc=host --user "$$(id -u):$$(id -g)" -e HOME=/tmp -e CI=1 \
+	  -e SHOTS_ROUND=$(SHOTS_ROUND) -v "$(CURDIR)":/repo -w /repo/frontend $(PLAYWRIGHT_IMAGE) \
+	  npx playwright test -c playwright.screens.config.ts
+	$(PYTHON) scripts/seed_demo.py
+
 ascii:
 	$(PYTHON) scripts/check_ascii.py
 
@@ -111,7 +125,7 @@ up: env
 	@$(MAKE) --no-print-directory wait
 	@if [ "$$(MACHINE=$(MACHINE) $(PYTHON) scripts/local_stack.py machine)" = mac ]; then \
 	  echo "UI: cd frontend && npm run dev   -> http://localhost:3000 (proxies /v1 to :8000, /idp to :9000)"; \
-	else echo "UI: $(URL)/  (log in as alice / bob / admin / trial, password inferno-dev)"; fi
+	else echo "UI: $(URL)/  (log in as alice / bob / admin / trial / demo, password inferno-dev; make demo-seed fills demo)"; fi
 
 # Ready = gateway /health is 200 AND llama-server /health is 200 (model loaded).
 # Checked directly: the gateway's /debug endpoints are off by default (Phase 3a).
