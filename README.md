@@ -101,3 +101,12 @@ lookup fails). Both pools autoscale on queued requests; the GPU pool scales to
 zero on a schedule (`gpu_schedule_down` / `gpu_schedule_up`). Break scenarios
 A and B deploy with `-c inference_autoscaling=false` so capacity stays fixed.
 
+From the AWS GPU smoke test (`results/aws-gpu-smoke/SUMMARY.txt`):
+`inference_warmup=true` makes each inference task answer one loopback
+generation before llama-server listens, so the one-time CUDA kernel compile
+(116 s on a T4) never lands on a user and no health check passes before a
+generation works. `gpu_scale_in_after_s=300` terminates an idle GPU host 5
+minutes after its last task, and the `GpuIdleHostAlarm` (SNS; `-c
+alert_email=you@example.com` to get mail) fires if a GPU host keeps running
+for `gpu_idle_host_alarm_minutes=15` while the smart pool wants 0 tasks.
+

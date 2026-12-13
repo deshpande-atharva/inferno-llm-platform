@@ -56,12 +56,14 @@ Checks                                                     Result   File
 Findings (details and fixes: docs/REFERENCE_SPEC.md "Phase 9 (partial)"):
  F1 AcceleratorTypes required by ECS Managed Instances (fixed, tested).
  F2 First-request CUDA JIT: +116 s after the target is already healthy. Scenario E risk.
-    Proposed: warm-up generation in the GPU entrypoint before health passes (or an sm_75 build).
+    Implemented after the run (not yet on AWS): SPEC inference_warmup, one loopback generation
+    before llama-server listens (both pools). Phase 9 verifies.
  F3 Scale-to-0 does not terminate the host with the task. Measured: host terminated by ECS
     idle scale-in 41 s after the task stopped (2 min 35 s after the scale-to-0 call), but the
-    delay is an undocumented default (scaleInAfter unset). Proposed: SPEC gpu_scale_in_after_s
-    = 300 set via CFN escape hatch, GPU deregistration delay 30 s, and a check/alarm after the
-    04:00 UTC scale-down. Worst case if it never scales in: $4.54/night.
+    delay is an undocumented default (scaleInAfter unset). Implemented after the run (not yet
+    on AWS): SPEC gpu_scale_in_after_s = 300 (CFN override), alarm GpuIdleHostAlarm (GPU host
+    running 15 min while smart desires 0) + SNS topic. The GPU deregistration delay was already
+    30 s: the 102 s stop is 30 s drain + container stop. Worst case without the fix: $4.54/night.
  F4 A plain DescribeInstances did not list the Managed Instances host; query by id or tag.
  F5 g4dn.xlarge has VRAM headroom (5.8 of 15.4 GB used): try inference_slots_smart=8 in Phase 9.
 
