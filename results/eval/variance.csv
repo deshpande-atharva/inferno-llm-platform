@@ -1,0 +1,3 @@
+model,items,runs,pass_per_run,items_that_flip,flip_ids
+qwen35-2b,12,3,7/12 8/12 8/12,3,code-03 fact-08 summ-08
+qwen35-4b,12,3,9/12 11/12 9/12,2,code-10 summ-08

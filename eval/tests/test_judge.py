@@ -98,3 +98,11 @@ def test_cli_refuses_a_judge_that_serves_another_model():
         with httpx.Client() as client:
             assert cli.judge_serves(client, "http://j", "Qwen3.5-9B-Q4_K_M.gguf") == "/models/Qwen3.5-2B-Q4_K_M.gguf"
             assert cli.judge_serves(client, "http://j", "Qwen3.5-2B-Q4_K_M.gguf") is None
+
+
+def test_malformed_json_with_score_first_is_salvaged():
+    raw = '{"score": 3, "reason": "misses the Retry-After header, instead stating \'paused\'.}'
+    score, reason = judge.parse_verdict(raw)
+    assert score == 3 and reason.startswith("(regex-parsed, malformed JSON)")
+    assert judge.parse_verdict('{"reason": "x", "score": 9')[0] is None  # out of range / not first: refused
+    assert judge.parse_verdict("I think 4")[0] is None

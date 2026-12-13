@@ -1,0 +1,2 @@
+a,b,common,a_only,b_only,both,neither,mcnemar_exact_p,programmatic_common,programmatic_a_only,programmatic_b_only,programmatic_mcnemar_exact_p,a_only_ids,b_only_ids
+qwen35-2b,qwen35-4b,60,1,11,45,3,0.0063,50,1,6,0.125,code-05,math-09 reason-04 code-04 code-09 fact-08 instr-08 summ-04 summ-05 summ-06 summ-09 summ-10

@@ -59,6 +59,7 @@ def render(template: str, q: Question, answer: str) -> str:
 
 
 VERDICT = re.compile(r"\{[^{}]*\"score\"[^{}]*\}", re.DOTALL)
+SCORE_FIRST = re.compile(r"\s*\{\s*\"score\"\s*:\s*([1-5])\s*,")
 
 
 def parse_verdict(text: str) -> tuple[int | None, str]:
@@ -71,6 +72,11 @@ def parse_verdict(text: str) -> tuple[int | None, str]:
         if isinstance(score, int | float) and not isinstance(score, bool) and 1 <= score <= 5 \
                 and float(score).is_integer():
             return int(score), str(obj.get("reason", ""))[:500]
+    # Malformed JSON whose FIRST field is the score (seen once: a reason missing its
+    # closing quote). The score is unambiguous; the reason is kept, marked.
+    m = SCORE_FIRST.match(text)
+    if m:
+        return int(m.group(1)), "(regex-parsed, malformed JSON) " + text.strip()[:300]
     return None, "unparseable verdict: " + text.strip()[:200]
 
 

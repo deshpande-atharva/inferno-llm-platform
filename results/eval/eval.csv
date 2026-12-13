@@ -1,0 +1,121 @@
+model,id,category,grader,passed,judge_score,detail,output_tokens,finish,client_ttft_ms,total_ms,tokens_per_second
+qwen35-2b,code-01,coding,code,True,,tests passed,97,stop,503.2,4965.7,20.04
+qwen35-2b,code-02,coding,code,True,,tests passed,108,stop,818.8,5361.2,20.58
+qwen35-2b,code-03,coding,code,True,,tests passed,164,stop,405.0,8445.4,19.69
+qwen35-2b,code-04,coding,code,False,,tests failed: AssertionError,46,stop,623.1,2761.4,17.72
+qwen35-2b,code-05,coding,code,True,,tests passed,161,stop,711.3,8724.9,19.17
+qwen35-2b,code-06,coding,code,True,,tests passed,94,stop,1385.0,5879.8,19.3
+qwen35-2b,code-07,coding,code,True,,tests passed,53,stop,1736.5,3853.2,20.39
+qwen35-2b,code-08,coding,code,True,,tests passed,163,stop,2213.9,9746.6,20.1
+qwen35-2b,code-09,coding,code,False,,tests failed: NameError: name 'math' is not defined. Did you forget to import 'math'?,142,stop,1931.9,9562.9,18.06
+qwen35-2b,code-10,coding,code,False,,tests failed: AssertionError,165,stop,2499.9,15441.7,12.39
+qwen35-2b,fact-01,factual,regex,True,,pattern \bAu\b matched,9,stop,959.3,1154.0,18.13
+qwen35-2b,fact-02,factual,regex,True,,pattern \b1969\b matched,17,stop,1564.4,2015.4,17.55
+qwen35-2b,fact-03,factual,contains,True,,found ['Canberra'] forbidden [],21,stop,1036.7,2112.8,15.33
+qwen35-2b,fact-04,factual,contains,True,,found ['Jupiter'] forbidden [],12,stop,1542.8,1949.3,12.64
+qwen35-2b,fact-05,factual,contains,True,,found ['Austen'] forbidden [],14,stop,1578.2,2206.7,11.41
+qwen35-2b,fact-06,factual,contains,True,,found ['Transformer'] forbidden [],23,stop,1420.9,3023.8,10.79
+qwen35-2b,fact-07,factual,regex,True,,pattern \b212\b matched,14,stop,1274.0,1406.8,17.09
+qwen35-2b,fact-08,factual,contains,False,,found [] forbidden [],31,stop,837.2,2428.3,15.94
+qwen35-2b,fact-09,factual,regex,True,,pattern \b429\b matched,25,stop,1324.0,2169.3,15.94
+qwen35-2b,fact-10,factual,contains,True,,"found ['hydrogen', 'Hydrogen'] forbidden []",14,stop,1042.4,1504.6,16.45
+qwen35-2b,instr-01,instruction_following,constraints,True,,all 3 checks,50,stop,1420.6,4495.4,15.15
+qwen35-2b,instr-02,instruction_following,constraints,True,,all 1 checks,14,stop,1285.5,1289.8,15.39
+qwen35-2b,instr-03,instruction_following,constraints,True,,all 1 checks,9,stop,1821.1,2349.2,7.45
+qwen35-2b,instr-04,instruction_following,constraints,True,,all 3 checks,12,stop,2345.7,2347.9,9.92
+qwen35-2b,instr-05,instruction_following,constraints,True,,all 2 checks,18,stop,984.3,1738.7,17.26
+qwen35-2b,instr-06,instruction_following,constraints,True,,all 2 checks,14,stop,1278.8,1853.9,17.7
+qwen35-2b,instr-07,instruction_following,constraints,True,,all 2 checks,48,stop,2022.4,5201.5,13.69
+qwen35-2b,instr-08,instruction_following,constraints,False,,failed: contains_all (missing ['buenos d']),17,stop,1730.9,2286.6,18.08
+qwen35-2b,instr-09,instruction_following,constraints,True,,all 1 checks,11,stop,1928.4,2186.7,16.7
+qwen35-2b,instr-10,instruction_following,constraints,True,,all 2 checks,85,stop,2147.8,6944.7,15.85
+qwen35-2b,math-01,math,number,False,,got 130 want 143 (first number),71,stop,528.6,3347.0,22.14
+qwen35-2b,math-02,math,number,True,,got 18 want 18 (answer line),65,stop,668.2,3041.5,22.19
+qwen35-2b,math-03,math,number,True,,got 40.8 want 40.8 (answer line),52,stop,868.5,2492.9,21.84
+qwen35-2b,math-04,math,number,True,,got 6.25 want 6.25 (answer line),219,stop,462.8,10468.0,21.16
+qwen35-2b,math-05,math,number,True,,got 1651 want 1651 (answer line),64,stop,746.1,3168.4,21.12
+qwen35-2b,math-06,math,number,True,,got 90 want 90 (answer line),259,stop,461.6,12665.1,20.67
+qwen35-2b,math-07,math,number,True,,got 2842 want 2842 (answer line),263,stop,1196.6,13625.2,20.56
+qwen35-2b,math-08,math,number,True,,got 64.8 want 64.8 (answer line),141,stop,397.0,7112.3,20.25
+qwen35-2b,math-09,math,number,False,,got 2.33333 want 4 (answer line),86,stop,1295.8,5467.4,19.32
+qwen35-2b,math-10,math,number,True,,got 24 want 24 (answer line),284,stop,1592.8,15658.8,19.87
+qwen35-2b,reason-01,reasoning,contains,True,,found ['neither'] forbidden [],17,stop,418.6,904.2,21.57
+qwen35-2b,reason-02,reasoning,regex,True,,pattern ^\W*yes\b matched,45,stop,457.5,2364.0,20.15
+qwen35-2b,reason-03,reasoning,regex,True,,pattern ^\W*no\b matched,17,stop,419.8,914.5,21.61
+qwen35-2b,reason-04,reasoning,number,False,,got 2 want 1 (answer line),48,stop,551.6,2430.3,20.92
+qwen35-2b,reason-05,reasoning,number,True,,got 5 want 5 (answer line),169,stop,632.0,8476.1,20.26
+qwen35-2b,reason-06,reasoning,number,True,,got 5 want 5 (answer line),45,stop,553.2,2311.5,20.51
+qwen35-2b,reason-07,reasoning,exact,True,,got 'friday' (answer line),99,stop,462.3,5905.4,17.21
+qwen35-2b,reason-08,reasoning,number,True,,got 42 want 42 (answer line),98,stop,974.1,5490.5,20.63
+qwen35-2b,reason-09,reasoning,choice,True,,got B want B,2,stop,352.3,354.1,34.58
+qwen35-2b,reason-10,reasoning,number,True,,got 47 want 47 (answer line),84,stop,570.4,4380.8,20.05
+qwen35-2b,summ-01,summarization,judge,True,5,judge 5/5: The answer covers all key points accurately and adheres to the two-sentence constraint.,45,stop,1459.5,7939.7,6.59
+qwen35-2b,summ-02,summarization,judge,True,5,judge 5/5: The answer covers all key points accurately in a single sentence without errors.,38,stop,3045.8,5704.2,11.88
+qwen35-2b,summ-03,summarization,judge,True,5,judge 5/5: The answer covers all key points accurately and adheres to the exactly three bullet points format.,103,stop,2810.5,8920.2,16.04
+qwen35-2b,summ-04,summarization,judge,False,3,judge 3/5: The answer includes a non-action item (confirming the demo date) which violates the key points and length rules.,83,stop,2196.7,6962.4,15.98
+qwen35-2b,summ-05,summarization,judge,False,2,judge 2/5: The answer fails the length rule by providing three sentences instead of the required two.,74,stop,2226.3,6505.8,16.51
+qwen35-2b,summ-06,summarization,judge,False,3,judge 3/5: The answer covers the key points but fails the length rule by providing three sentences instead of exactly two.,88,stop,2199.5,7178.6,16.3
+qwen35-2b,summ-07,summarization,judge,True,5,"judge 5/5: The answer covers all key points (staging DB, upgrade/unavailable, Saturday, and specific time) within the 10-word limit.",24,stop,1647.4,2641.7,17.79
+qwen35-2b,summ-08,summarization,judge,False,3,"judge 3/5: The answer misses the specific HTTP 429 status code and the continuous refill detail, while also failing to mention the Retry-After header.",73,stop,2323.8,6387.1,16.71
+qwen35-2b,summ-09,summarization,judge,False,3,"judge 3/5: The answer misses the specific quantitative results (12% more requests, eliminated timeouts) and the precise admission condition (predicted wait + se",37,stop,2246.6,4378.2,15.78
+qwen35-2b,summ-10,summarization,judge,False,2,"judge 2/5: The answer contains a major factual error by claiming the villagers were taught to repair homes, whereas the story states they repaired the roof out ",21,stop,2036.1,2860.6,18.44
+qwen35-4b,code-01,coding,code,True,,tests passed,39,stop,6038.3,10759.6,5.77
+qwen35-4b,code-02,coding,code,True,,tests passed,101,stop,7994.8,22700.7,5.82
+qwen35-4b,code-03,coding,code,True,,tests passed,155,stop,13206.7,40345.5,5.19
+qwen35-4b,code-04,coding,code,True,,tests passed,64,stop,8586.1,17164.2,6.66
+qwen35-4b,code-05,coding,code,False,,tests failed: AssertionError,156,stop,7796.8,28324.5,7.08
+qwen35-4b,code-06,coding,code,True,,tests passed,94,stop,3790.6,15001.3,7.66
+qwen35-4b,code-07,coding,code,True,,tests passed,82,stop,4584.4,14550.3,7.56
+qwen35-4b,code-08,coding,code,True,,tests passed,139,stop,5808.8,22302.4,7.64
+qwen35-4b,code-09,coding,code,True,,tests passed,76,stop,6124.8,15271.0,7.36
+qwen35-4b,code-10,coding,code,False,,tests failed: ValueError: Invalid string,220,stop,5781.2,34508.7,7.42
+qwen35-4b,fact-01,factual,regex,True,,pattern \bAu\b matched,9,stop,4985.8,5406.2,7.35
+qwen35-4b,fact-02,factual,regex,True,,pattern \b1969\b matched,19,stop,3029.0,4708.5,7.28
+qwen35-4b,fact-03,factual,contains,True,,found ['Canberra'] forbidden [],9,stop,2111.6,2504.4,8.37
+qwen35-4b,fact-04,factual,contains,True,,found ['Jupiter'] forbidden [],12,stop,2971.7,3664.3,8.03
+qwen35-4b,fact-05,factual,contains,True,,found ['Austen'] forbidden [],15,stop,2642.3,3477.8,7.9
+qwen35-4b,fact-06,factual,contains,True,,found ['Transformer'] forbidden [],17,stop,5134.5,6286.2,7.47
+qwen35-4b,fact-07,factual,regex,True,,pattern \b212\b matched,14,stop,3253.6,4121.6,5.44
+qwen35-4b,fact-08,factual,contains,True,,found ['no human'] forbidden [],9,stop,2509.3,2792.3,7.53
+qwen35-4b,fact-09,factual,regex,True,,pattern \b429\b matched,18,stop,2362.2,4287.3,6.8
+qwen35-4b,fact-10,factual,contains,True,,"found ['hydrogen', 'Hydrogen'] forbidden []",12,stop,2432.3,3393.2,7.89
+qwen35-4b,instr-01,instruction_following,constraints,True,,all 3 checks,47,stop,3598.0,9105.6,7.58
+qwen35-4b,instr-02,instruction_following,constraints,True,,all 1 checks,14,stop,3743.6,3745.2,8.27
+qwen35-4b,instr-03,instruction_following,constraints,True,,all 1 checks,9,stop,3524.9,4233.4,8.07
+qwen35-4b,instr-04,instruction_following,constraints,True,,all 3 checks,11,stop,3110.6,3112.8,8.57
+qwen35-4b,instr-05,instruction_following,constraints,True,,all 2 checks,20,stop,2357.6,4213.3,7.86
+qwen35-4b,instr-06,instruction_following,constraints,True,,all 2 checks,27,stop,2378.4,5353.7,7.71
+qwen35-4b,instr-07,instruction_following,constraints,True,,all 2 checks,39,stop,2560.5,6782.0,7.67
+qwen35-4b,instr-08,instruction_following,constraints,True,,all 3 checks,14,stop,2883.2,3764.4,8.34
+qwen35-4b,instr-09,instruction_following,constraints,True,,all 1 checks,11,stop,2959.3,3503.0,6.94
+qwen35-4b,instr-10,instruction_following,constraints,True,,all 2 checks,41,stop,4026.8,7771.5,7.44
+qwen35-4b,math-01,math,number,False,,got 176 want 143 (first number),5,stop,6569.1,6571.8,7.16
+qwen35-4b,math-02,math,number,True,,got 18 want 18 (answer line),90,stop,6695.4,16111.3,8.17
+qwen35-4b,math-03,math,number,True,,got 40.8 want 40.8 (answer line),86,stop,5378.3,13372.7,8.59
+qwen35-4b,math-04,math,number,True,,got 6.25 want 6.25 (answer line),164,stop,3617.1,25469.9,7.24
+qwen35-4b,math-05,math,number,True,,got 1651 want 1651 (answer line),86,stop,5770.7,14178.3,7.71
+qwen35-4b,math-06,math,number,True,,got 90 want 90 (answer line),228,stop,3543.2,29257.2,8.61
+qwen35-4b,math-07,math,number,True,,got 2842 want 2842 (answer line),305,stop,3259.9,42728.4,7.58
+qwen35-4b,math-08,math,number,True,,got 64.8 want 64.8 (answer line),118,stop,4540.1,18749.6,7.93
+qwen35-4b,math-09,math,number,True,,got 4 want 4 (answer line),225,stop,2300.3,68243.5,3.44
+qwen35-4b,math-10,math,number,True,,got 24 want 24 (answer line),307,stop,6460.6,48161.4,6.99
+qwen35-4b,reason-01,reasoning,contains,True,,"found ['neither', 'both weigh'] forbidden []",21,stop,2085.2,4344.0,6.77
+qwen35-4b,reason-02,reasoning,regex,True,,pattern ^\W*yes\b matched,36,stop,3965.8,7259.2,8.06
+qwen35-4b,reason-03,reasoning,regex,True,,pattern ^\W*no\b matched,31,stop,3034.3,5906.9,8.41
+qwen35-4b,reason-04,reasoning,number,True,,got 1 want 1 (answer line),138,stop,2920.9,19756.8,7.66
+qwen35-4b,reason-05,reasoning,number,True,,got 5 want 5 (answer line),181,stop,5808.7,29948.4,7.11
+qwen35-4b,reason-06,reasoning,number,True,,got 5 want 5 (answer line),55,stop,5455.8,11773.3,7.33
+qwen35-4b,reason-07,reasoning,exact,True,,got 'friday' (answer line),154,stop,4974.8,26868.8,6.47
+qwen35-4b,reason-08,reasoning,number,True,,got 42 want 42 (answer line),269,stop,6947.6,48311.0,6.34
+qwen35-4b,reason-09,reasoning,choice,True,,got B want B,2,stop,5348.1,5356.5,13.76
+qwen35-4b,reason-10,reasoning,number,True,,got 47 want 47 (answer line),85,stop,5302.8,18580.5,5.98
+qwen35-4b,summ-01,summarization,judge,True,5,judge 5/5: The answer covers all key points accurately and adheres to the two-sentence constraint.,50,stop,3278.5,8831.7,7.93
+qwen35-4b,summ-02,summarization,judge,True,5,judge 5/5: The answer covers all key points accurately in a single sentence without errors.,39,stop,4064.5,8425.0,8.03
+qwen35-4b,summ-03,summarization,judge,True,5,judge 5/5: The answer covers all key points accurately and adheres to the exactly three bullet points format.,116,stop,6705.9,19943.7,7.72
+qwen35-4b,summ-04,summarization,judge,True,5,judge 5/5: The answer correctly extracts all three action items with their owners and explicitly excludes the non-action details about the dashboard and demo da,75,stop,5628.8,13630.3,7.81
+qwen35-4b,summ-05,summarization,judge,True,5,judge 5/5: The answer covers all key points accurately and adheres to the two-sentence constraint.,57,stop,4378.3,11255.4,7.73
+qwen35-4b,summ-06,summarization,judge,True,5,judge 5/5: The answer covers all key points about KV caching and memory growth in exactly two sentences without errors.,58,stop,4810.6,11801.6,7.5
+qwen35-4b,summ-07,summarization,judge,True,5,"judge 5/5: The answer covers all key points (staging DB, maintenance/upgrade, Saturday time window) and strictly adheres to the one-line, 10-word limit.",20,stop,3477.1,5419.6,7.6
+qwen35-4b,summ-08,summarization,judge,False,3,judge 3/5: The answer covers the token limits but fails to specify the distinct consequences for input vs. output overages (immediate 429 vs. stream stop) and i,64,stop,5637.0,12671.5,7.28
+qwen35-4b,summ-09,summarization,judge,True,5,"judge 5/5: The answer covers all key points (admission control, deadline-aware logic, performance metrics, and simulation context) in a single sentence with no ",50,stop,4767.6,10909.9,7.51
+qwen35-4b,summ-10,summarization,judge,True,5,"judge 5/5: The answer covers all key points (Marta, flour shortage, bread for the village, and roof repairs) within the 25-word limit without errors.",22,stop,4834.9,6737.1,7.16
