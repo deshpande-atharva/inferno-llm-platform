@@ -211,8 +211,9 @@ SCENARIOS = {
 # changes. Scenario overrides are applied ON TOP (slots=1 for A, etc.).
 PROFILES = {
     "hardened": {
-        # 3a/3c: identity from the API key (grader key for Artillery), not the body user_id
-        "auth_mode": "api_key",
+        # 3a/3c: identity from the API key (grader key for Artillery), not the body user_id.
+        # Phase 5: jwt = API keys exactly as before (routed by token shape) + UI logins.
+        "auth_mode": "jwt",
         "key_store": "dynamodb",
         # 3a: in-flight limit = slots x count + 0 (buffer 0 measured better on this CPU)
         "admission_queue_buffer": "0",
