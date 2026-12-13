@@ -1,24 +1,21 @@
 "use client";
 
 import type { ChatState } from "@/lib/useChat";
+import { ErrorNotice } from "./ErrorNotice";
 
-/** Where the turn's error card goes (step 9 designs every state). */
+/** The turn's error card, at the end of the transcript. */
 export function NoticeSlot({ chat }: { chat: ChatState }) {
   const n = chat.notice;
   if (!n) return null;
   return (
-    <div role="alert" className="rounded-xl border border-line bg-card p-4 text-sm" data-testid="notice" data-kind={n.error.kind}>
-      <p className="font-semibold">Something went wrong ({n.error.kind}).</p>
-      <div className="mt-2 flex gap-2">
-        {n.canRetry && n.draft && (
-          <button onClick={chat.retry} className="rounded-md bg-ink px-3 py-1 text-paper">
-            Retry
-          </button>
-        )}
-        <button onClick={chat.dismissNotice} className="rounded-md border border-line px-3 py-1">
-          Dismiss
-        </button>
-      </div>
-    </div>
+    <ErrorNotice
+      key={n.id}
+      error={n.error}
+      hasDraft={Boolean(n.draft)}
+      canRetry={n.canRetry}
+      onRetry={chat.retry}
+      onEdit={chat.editFailed}
+      onDismiss={chat.dismissNotice}
+    />
   );
 }

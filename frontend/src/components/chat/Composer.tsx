@@ -115,8 +115,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               setText(lastUserMessage);
             }
           }}
-          placeholder={disabled ? (disabledReason ?? "Sending is paused") : "Ask anything"}
-          disabled={disabled && !busy}
+          placeholder="Ask anything"
           className="quiet-scroll max-h-[40vh] min-h-[28px] flex-1 resize-none bg-transparent py-2 text-[15px] leading-relaxed text-ink outline-none placeholder:text-muted disabled:cursor-not-allowed"
           aria-describedby="composer-hint"
         />
@@ -145,6 +144,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
         )}
       </form>
       <div id="composer-hint" className="mt-1.5 flex justify-between px-2 text-[11px] text-muted">
+        {disabled && disabledReason ? (
+          <span className="text-ember-ink" data-testid="composer-paused">{disabledReason}</span>
+        ) : (
         <span className="hidden sm:inline">
           <kbd className="num">Enter</kbd> to send, <kbd className="num">Shift+Enter</kbd> for a new line
           {busy && (
@@ -153,6 +155,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             </>
           )}
         </span>
+        )}
         {text.length > 400 && (
           <span className={`num ${over ? "text-danger" : near ? "text-amber" : ""}`}>
             ~{tokens.toLocaleString()} {maxInputTokens ? `/ ${maxInputTokens.toLocaleString()} ` : ""}tokens
