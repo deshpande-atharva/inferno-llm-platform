@@ -2,7 +2,8 @@
 
   python3 eval/cli.py models                       list models, platforms and prices
   python3 eval/cli.py validate                     check eval/questions.jsonl
-  (later steps add: collect, grade, judge-validate, speed, cost, report)
+  python3 eval/cli.py collect --model qwen35-2b    answers -> results/eval/answers/ (API_KEY env if auth is on)
+  (later steps add: grade, judge-validate, speed, cost, report)
 
 The Makefile wraps these as make eval-* targets.
 """
@@ -10,6 +11,7 @@ The Makefile wraps these as make eval-* targets.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -50,11 +52,49 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_collect(args: argparse.Namespace) -> int:
+    import httpx
+
+    from inferno_eval import collect, targets
+
+    cfg = config.load()
+    model = cfg.model(args.model)
+    if model.quality_from:
+        print("{} reuses the answers of {} (quality_from); collect that one instead".format(
+            model.key, model.quality_from))
+        return 2
+    url = (args.url or model.target.url()).rstrip("/")
+    if not url.split("://", 1)[-1]:
+        print("no URL for {}: set EVAL_URL (or ALB_DNS) or pass --url".format(model.key))
+        return 2
+    qs = questions.load()
+    if args.ids:
+        wanted = set(args.ids.split(","))
+        qs = [q for q in qs if q.id in wanted]
+    key = (os.environ.get("API_KEY") or "").strip()
+    headers = {"Authorization": "Bearer " + key} if key else {}
+    timeout = httpx.Timeout(connect=10.0, read=args.timeout_s, write=30.0, pool=10.0)
+    with httpx.Client(timeout=timeout, headers=headers) as client:
+        target = targets.make_target(model.target.kind, client, url, model.target.pool)
+        out = collect.collect(model, target, url, qs, repeats=args.repeats)
+    rows = collect.latest_by_key(collect.read_jsonl(out)).values()
+    bad = [r for r in rows if r.get("error")]
+    return 1 if bad else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("models", help="list models, platforms and prices").set_defaults(func=cmd_models)
     sub.add_parser("validate", help="check eval/questions.jsonl").set_defaults(func=cmd_validate)
+    p = sub.add_parser("collect", help="ask every question, save answers (resumable)")
+    p.add_argument("--model", required=True, help="a key of eval/models.yaml")
+    p.add_argument("--url", default=None, help="override the model's target URL")
+    p.add_argument("--repeats", type=int, default=3,
+                   help="runs of the 12-item variance subset (run 0 = every question); default 3")
+    p.add_argument("--ids", default=None, help="comma-separated question ids (default: all)")
+    p.add_argument("--timeout-s", type=float, default=600.0, help="read timeout per request")
+    p.set_defaults(func=cmd_collect)
     return parser
 
 
