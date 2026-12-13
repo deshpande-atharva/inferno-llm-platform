@@ -27,6 +27,9 @@
   --ok: #3f7d58;
   --danger: #b3261e;
   --code-bg: #efe8dc;
+  /* Chart series (validated: dataviz validate_palette.js, light on #fbf8f3). */
+  --series-admitted: #4a78b0;
+  --series-rejected: #e4572e;
   --shadow: 0 1px 0 rgb(27 21 18 / 0.04), 0 8px 24px -12px rgb(27 21 18 / 0.18);
   color-scheme: light;
 }
@@ -48,6 +51,9 @@
   --ok: #6fbf8c;
   --danger: #ff6b5e;
   --code-bg: #0f0c0b;
+  /* Chart series (validated, dark on #1b1714). */
+  --series-admitted: #6a9fe0;
+  --series-rejected: #f06a3f;
   --shadow: 0 1px 0 rgb(0 0 0 / 0.3), 0 12px 32px -16px rgb(0 0 0 / 0.7);
   color-scheme: dark;
 }
@@ -69,6 +75,8 @@
   --color-ok: var(--ok);
   --color-danger: var(--danger);
   --color-code: var(--code-bg);
+  --color-admitted: var(--series-admitted);
+  --color-rejected: var(--series-rejected);
   --font-display: "Fraunces Variable", ui-serif, Georgia, serif;
   --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
