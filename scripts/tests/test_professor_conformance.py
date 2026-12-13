@@ -69,12 +69,72 @@ def run_parser(fn, out, monkeypatch, tmp_path):
     return fn(pc.Ctx(url="http://x", configure=False, out_dir=tmp_path))
 
 
-def test_scenario_b_criteria(monkeypatch, tmp_path):
-    ok = "".join("long #{:02d}: status=200 ttft_ms=900.1 wall=3.0s\n".format(i) for i in range(6))
-    assert "6 long prompts" in run_parser(pc.t_scenario_b, ok, monkeypatch, tmp_path)
-    capped = ok.replace("status=200 ttft_ms=900.1", "status=400 ttft_ms=None")
-    with pytest.raises(pc.Fail, match="not served"):
-        run_parser(pc.t_scenario_b, capped, monkeypatch, tmp_path)
+def b_rows(status: str = "status=504 ttft_ms=None wall=60.1s") -> list[dict]:
+    return pc.long_rows("".join("long #{:02d}: {}\n".format(i, status) for i in range(6)))
+
+
+BASE = {"median_ms": 15000.0, "p95_ms": 16000.0}
+SCEN = {"median_ms": 50000.0, "p95_ms": 90000.0}
+
+
+def test_scenario_b_config_adds_the_notebooks_idle_timeout():
+    b = pc.config_for("B")
+    assert b["alb_idle_timeout_s"] == "180"
+    assert b["inference_slots"] == "4" and b["inference_ctx"] == "16384"
+    assert b["inference_read_timeout_s"] == pc.config_for(None)["inference_read_timeout_s"]
+
+
+def test_long_rows_parse_status_and_client_errors():
+    rows = pc.long_rows("long #00: status=200 ttft_ms=34259.7 wall=42.2s\nlong #01: ReadTimeout after 300.0s\n")
+    assert rows[0]["status"] == 200 and rows[0]["ttft_ms"] == "34259.7"
+    assert rows[1]["status"] is None and rows[1]["client_error"] == "ReadTimeout"
+
+
+def test_scenario_b_passes_on_the_notebooks_observations_even_when_long_prompts_time_out():
+    gateway_long = [{"event": "request_complete", "user_id": "grader:scenario-b", "status": 504}]
+    ev = pc.judge_b(BASE, SCEN, b_rows(), 300.0, 40000.0, gateway_long)
+    assert "accepted" in ev and "gateway 504" in ev
+
+
+def test_scenario_b_fails_when_long_prompts_are_rejected():
+    with pytest.raises(pc.Fail, match="rejected"):
+        pc.judge_b(BASE, SCEN, b_rows("status=400 ttft_ms=None wall=0.1s"), 300.0, 40000.0, [])
+
+
+def test_scenario_b_fails_when_short_requests_do_not_suffer():
+    with pytest.raises(pc.Fail, match="did not jump"):
+        pc.judge_b(BASE, SCEN, b_rows(), 300.0, 290.0, [])
+    with pytest.raises(pc.Fail, match="p95_ms did not rise"):
+        pc.judge_b(BASE, dict(SCEN, p95_ms=15000.0), b_rows(), 300.0, 40000.0, [])
+
+
+def test_short_ttft_p99_reads_only_artillery_request_events():
+    text = "\n".join([
+        '{"event": "request_complete", "user_id": "grader:artillery", "ttft_ms": 100.0}',
+        '{"event": "request_complete", "user_id": "grader:artillery", "ttft_ms": 9000.0}',
+        '{"event": "request_complete", "user_id": "grader:scenario-b", "ttft_ms": 99999.0}',
+        'not json', '{"event": "startup"}'])
+    assert pc.short_ttft_p99(pc.parse_events(text)) == 9000.0
+    assert pc.p99([]) is None
+
+
+def test_reset_saves_container_logs_and_redacts_them(tmp_path, monkeypatch):
+    token = "tok-secret-789"
+    ctx = pc.Ctx(url="http://x", configure=True, out_dir=tmp_path, grader_token=token, log=lambda _: None)
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        dest = pc.REPO / cmd[cmd.index("--results-dir") + 1] / "logs" / "b-1"
+        dest.mkdir(parents=True)
+        (dest / "log_gateway.txt").write_text("GET /g/{}/debug/slots".format(token))
+        return pc.subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(pc, "run", fake_run)
+    pc.reset_stack(ctx, [])
+    assert "--no-save-logs" not in calls[0]
+    saved = tmp_path / "container-logs" / "logs" / "b-1" / "log_gateway.txt"
+    assert token not in saved.read_text()
 
 
 def test_scenario_c_criteria(monkeypatch, tmp_path):
@@ -142,11 +202,16 @@ def test_artillery_report_is_redacted(tmp_path, monkeypatch):
     ctx = pc.Ctx(url="http://x", configure=False, out_dir=tmp_path, grader_token=token, log=lambda _: None)
     monkeypatch.setattr(pc.shutil, "which", lambda _: "/usr/bin/artillery")
 
-    def fake_run(cmd, **kwargs):
-        out = cmd[cmd.index("--output") + 1]
-        pc.Path(out).write_text(pc.json.dumps({"target": "http://x/g/" + token, "aggregate": {"counters": {}}}))
-        return pc.subprocess.CompletedProcess(cmd, 0, "", "")
+    class FakePopen:
+        returncode = 0
 
-    monkeypatch.setattr(pc, "run", fake_run)
+        def __init__(self, cmd, **kwargs):
+            out = cmd[cmd.index("--output") + 1]
+            pc.Path(out).write_text(pc.json.dumps({"target": "http://x/g/" + token, "aggregate": {"counters": {}}}))
+
+        def communicate(self, timeout=None):
+            return "", ""
+
+    monkeypatch.setattr(pc.subprocess, "Popen", FakePopen)
     pc.artillery(ctx, "G2", "load-test-containment.yml")
     assert token not in (tmp_path / "G2-artillery.json").read_text()
