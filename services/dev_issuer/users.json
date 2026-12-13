@@ -4,6 +4,7 @@
     "alice": {"sub": "dev-alice", "password": "inferno-dev", "name": "Alice (free)", "email": "alice@inferno.local", "groups": []},
     "bob": {"sub": "dev-bob", "password": "inferno-dev", "name": "Bob (pro)", "email": "bob@inferno.local", "groups": ["tier-pro"]},
     "admin": {"sub": "dev-admin", "password": "inferno-dev", "name": "Ops admin", "email": "admin@inferno.local", "groups": ["admin"]},
-    "trial": {"sub": "dev-trial", "password": "inferno-dev", "name": "Trial user", "email": "trial@inferno.local", "groups": ["tier-trial"]}
+    "trial": {"sub": "dev-trial", "password": "inferno-dev", "name": "Trial user", "email": "trial@inferno.local", "groups": ["tier-trial"]},
+    "demo": {"sub": "dev-demo", "password": "inferno-dev", "name": "Sam Rivera", "email": "demo@inferno.local", "groups": ["tier-pro"]}
   }
 }

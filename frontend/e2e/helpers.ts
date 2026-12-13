@@ -5,7 +5,7 @@ export const PASSWORD = "inferno-dev";
 export const SHOTS = path.resolve(__dirname, "../../results/ui");
 
 /** Log in through the real OIDC redirect: UI -> dev issuer -> /callback/ -> /chat/. */
-export async function login(page: Page, user: string) {
+export async function login(page: Page, user: string, displayName: string = user) {
   await page.goto("/login/");
   await page.getByRole("button", { name: /Continue/ }).first().click();
   await page.waitForURL(/\/idp\/authorize/);
@@ -13,7 +13,7 @@ export async function login(page: Page, user: string) {
   await page.locator("#password").fill(PASSWORD);
   await page.locator("button[type=submit]").click();
   await page.waitForURL(/\/chat\//);
-  await expect(page.getByTestId("user-name")).toContainText(user, { ignoreCase: true });
+  await expect(page.getByTestId("user-name")).toContainText(displayName, { ignoreCase: true });
 }
 
 export async function newChat(page: Page) {

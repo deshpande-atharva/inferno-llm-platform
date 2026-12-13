@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
-// Design review screenshots (not a test suite): 7 screens x desktop/mobile x light/dark.
-//   SHOTS_ROUND=round1 npx playwright test -c playwright.screens.config.ts
-// -> results/ui/<round>/<project>-<screen>.png. Needs the local stack (make up).
+// Design review screenshots (not a test suite): 10 screens x desktop/mobile x light/dark,
+// on the seeded demo account. `make shots` (SHOTS_ROUND=round3 by default) seeds,
+// shoots and re-seeds -> results/ui/<round>/<project>-<screen>.png. Needs make up.
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:8080";
 const desktop = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
 const mobile = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };

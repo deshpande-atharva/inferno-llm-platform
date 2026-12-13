@@ -13,16 +13,17 @@ function CodeBlock({ children, className }: { children?: React.ReactNode; classN
   const codeClass = (child as { props?: { className?: string } } | undefined)?.props?.className ?? "";
   const lang = /language-([\w+#-]+)/.exec(codeClass)?.[1];
   return (
-    <div className="group/code relative my-4 rounded-xl bg-code">
-      <div className="absolute top-2 right-2 flex items-center gap-1">
+    <div className="group/code my-4 rounded-xl bg-code">
+      {/* Its own row, not floated over the code: long lines never run under it. */}
+      <div className="flex h-8 items-center justify-end gap-1 px-2 pt-2">
         {lang && <span className="num px-1 text-xs text-muted group-hover/code:hidden group-focus-within/code:hidden">{lang}</span>}
         <CopyButton
           getText={() => ref.current?.innerText ?? ""}
           label="Copy code"
-          className="hidden bg-code group-hover/code:inline-flex group-focus-within/code:inline-flex [@media(hover:none)]:inline-flex"
+          className="hidden group-hover/code:inline-flex group-focus-within/code:inline-flex [@media(hover:none)]:inline-flex"
         />
       </div>
-      <pre ref={ref} className={`quiet-scroll overflow-x-auto p-4 pr-16 text-sm ${className ?? ""}`}>
+      <pre ref={ref} className={`quiet-scroll overflow-x-auto px-4 pt-1 pb-4 text-sm ${className ?? ""}`}>
         {children}
       </pre>
     </div>
