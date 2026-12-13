@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from _gw import BASE_ENV, CHAT_URL, INFERENCE_URL, log_events, parse_sse, running, text_stream
+from _gw import BASE_ENV, CHAT_URL, INFERENCE_URL, emf_lines, log_events, parse_sse, running, text_stream
 
 SMART_URL = "http://inference-smart.test"
 SMART_CHAT = SMART_URL + "/v1/chat/completions"
@@ -241,3 +241,180 @@ async def test_conversation_smart_without_pool_is_503_and_frees_the_turn(keys_fi
         second = await client.post(url, json={"content": "hi"}, headers=AUTH)  # lock was released
     assert first.status_code == 503 and first.json()["error"] == "pool_unavailable"
     assert second.status_code == 200
+
+
+# ------------------------------------------------------------ gpu_fallback
+def router(fallback="cpu", smart=True):
+    from app.admission import InMemoryAdmissionCounter
+    from app.pools import Pool, PoolRouter, pool_specs
+
+    specs = pool_specs(settings(**(SMART_ENV if smart else {})))
+    return PoolRouter({n: Pool(s, InMemoryAdmissionCounter(s.admission_limit)) for n, s in specs.items()}, fallback)
+
+
+def test_route_table():
+    from app.pools import PoolUnavailable
+
+    r = router().route("smart")
+    assert (r.served, r.fallback_reason) == ("smart", None)
+    r = router(smart=False).route("smart")
+    assert (r.served, r.fallback_reason, r.fallback) == ("fast", "not_configured", True)
+    down = router()
+    down["smart"].health.mark_down("test")
+    r = down.route("smart")
+    assert (r.served, r.fallback_reason) == ("fast", "down")
+    strict = router("none")
+    strict["smart"].health.mark_down("test")
+    with pytest.raises(PoolUnavailable) as exc:
+        strict.route("smart")
+    assert exc.value.reason == "down"
+    strict["fast"].health.mark_down("test")
+    assert strict.route("fast").served == "fast"  # fast is never refused for being down
+
+
+async def test_smart_without_pool_falls_back_to_fast(gateway, upstream, capsys):
+    upstream.post(CHAT_URL).mock(return_value=text_stream("fast answer", usage_tokens=2))
+    async with gateway() as client:  # default gpu_fallback=cpu, no smart pool
+        resp = await client.post("/v1/chat", json=body("smart"))
+    data = resp.json()
+    assert resp.status_code == 200 and data["text"] == "fast answer"
+    assert data["model"] == "fast" and data["fallback"] is True
+    assert resp.headers["x-model-pool"] == "fast"
+    out = capsys.readouterr().out
+    fb = log_events(out, "pool_fallback")
+    assert fb and fb[0]["reason"] == "not_configured" and fb[0]["served"] == "fast"
+    docs = [d for d in emf_lines(out) if "PoolFallbacks" in d]
+    assert docs and docs[0]["Pool"] == "smart" and docs[0]["Reason"] == "not_configured"
+
+
+async def test_smart_full_falls_back_when_fast_has_room(monkeypatch, upstream, capsys):
+    from _gw import load_gateway
+
+    upstream.post(CHAT_URL).mock(return_value=text_stream("fast", usage_tokens=1))
+    smart_chat = upstream.post(SMART_CHAT).mock(return_value=text_stream("smart", usage_tokens=1))
+    module = load_gateway(monkeypatch, **{**SMART_ENV, "INFERENCE_SLOTS_SMART": "1"}, ADMISSION_QUEUE_BUFFER="0")
+    assert await module.app.state.pools["smart"].admission.try_acquire() is not None
+    async with running(module) as client:
+        data = (await client.post("/v1/chat", json=body("smart"))).json()
+    assert data["model"] == "fast" and data["fallback"] is True and not smart_chat.called
+    assert log_events(capsys.readouterr().out, "pool_fallback")[0]["reason"] == "full"
+
+
+async def test_both_pools_full_is_429(monkeypatch, upstream):
+    from _gw import load_gateway
+
+    module = load_gateway(monkeypatch, **{**SMART_ENV, "INFERENCE_SLOTS_SMART": "1"}, INFERENCE_SLOTS="1",
+                          ADMISSION_QUEUE_BUFFER="0")
+    pools = module.app.state.pools
+    assert await pools["smart"].admission.try_acquire() and await pools["fast"].admission.try_acquire()
+    async with running(module) as client:
+        resp = await client.post("/v1/chat", json=body("smart"))
+    assert resp.status_code == 429 and resp.json()["error"] == "overloaded"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_smart_down_before_first_token_retries_on_fast(monkeypatch, upstream, capsys, stream):
+    from _gw import load_gateway
+
+    upstream.post(SMART_CHAT).mock(side_effect=httpx.ConnectError("refused"))
+    fast = upstream.post(CHAT_URL).mock(return_value=text_stream("from fast", usage_tokens=2))
+    module = load_gateway(monkeypatch, **SMART_ENV)
+    pools = module.app.state.pools
+    async with running(module) as client:
+        resp = await client.post("/v1/chat", json=body("smart", stream=stream))
+        assert not pools["smart"].health.up  # marked down by the failure
+        again = await client.post("/v1/chat", json=body("smart"))  # routed to fast up front
+    if stream:
+        done = parse_sse(resp.text)[-1]
+        assert done["type"] == "done" and done["model"] == "fast" and done["fallback"] is True
+    else:
+        assert resp.json()["text"] == "from fast" and resp.json()["fallback"] is True
+    assert again.json()["model"] == "fast" and fast.call_count == 2
+    assert await pools["smart"].admission.in_flight() == 0 and await pools["fast"].admission.in_flight() == 0
+    reasons = [e["reason"] for e in log_events(capsys.readouterr().out, "pool_fallback")]
+    assert reasons == ["upstream_error", "down"]
+
+
+async def test_alb_503_without_targets_counts_as_down(gateway, upstream):
+    upstream.post(SMART_CHAT).mock(return_value=httpx.Response(503, text="Service Temporarily Unavailable"))
+    upstream.post(CHAT_URL).mock(return_value=text_stream("ok", usage_tokens=1))
+    async with gateway(**SMART_ENV) as client:
+        data = (await client.post("/v1/chat", json=body("smart"))).json()
+    assert data["model"] == "fast" and data["fallback"] is True
+
+
+async def test_no_fallback_with_gpu_fallback_none(monkeypatch, upstream):
+    from _gw import load_gateway
+
+    upstream.post(SMART_CHAT).mock(side_effect=httpx.ConnectError("refused"))
+    fast = upstream.post(CHAT_URL).mock(return_value=text_stream("x"))
+    module = load_gateway(monkeypatch, **SMART_ENV, GPU_FALLBACK="none")
+    async with running(module) as client:
+        first = await client.post("/v1/chat", json=body("smart"))
+        second = await client.post("/v1/chat", json=body("smart"))
+    assert first.status_code == 503 and first.json()["error"] == "upstream"
+    assert second.status_code == 503 and second.json()["error"] == "pool_unavailable"
+    assert second.json()["reason"] == "down" and not fast.called
+
+
+async def test_fast_errors_are_not_retried(gateway, upstream):
+    fast = upstream.post(CHAT_URL).mock(side_effect=httpx.ConnectError("refused"))
+    async with gateway(**SMART_ENV) as client:
+        resp = await client.post("/v1/chat", json=body())
+    assert resp.status_code == 503 and fast.call_count == 1
+
+
+async def test_health_poll_marks_pools_down_and_up(monkeypatch, upstream, capsys):
+    from _gw import load_gateway
+
+    health = upstream.get(SMART_URL + "/health")
+    module = load_gateway(monkeypatch, **SMART_ENV)
+    app = module.app
+    smart = app.state.pools["smart"]
+    async with running(module):
+        health.mock(return_value=httpx.Response(503, json={"error": "Loading model"}))
+        await app.state.check_pool_health(smart)
+        assert not smart.health.up and smart.health.reason == "health_503"
+        health.mock(side_effect=httpx.ConnectError("refused"))
+        await app.state.check_pool_health(smart)
+        assert smart.health.reason == "health_ConnectError"
+        health.mock(return_value=httpx.Response(200, json={"status": "ok"}))
+        await app.state.check_pool_health(smart)
+        assert smart.health.up
+    assert health.calls.last.request.headers["X-Model-Pool"] == "smart"
+    out = capsys.readouterr().out
+    assert len(log_events(out, "pool_down")) == 1 and len(log_events(out, "pool_up")) == 1
+    assert [d["PoolHealthy"] for d in emf_lines(out) if "PoolHealthy" in d] == [0, 0, 1]
+
+
+async def test_request_metrics_carry_the_pool_dimension(gateway, upstream, capsys):
+    upstream.post(SMART_CHAT).mock(return_value=text_stream("a", usage_tokens=1))
+    async with gateway(**SMART_ENV) as client:
+        await client.post("/v1/chat", json=body("smart"))
+    docs = [d for d in emf_lines(capsys.readouterr().out) if "TTFTms" in d]
+    assert docs[0]["Pool"] == "smart"
+    assert docs[0]["_aws"]["CloudWatchMetrics"][0]["Dimensions"] == [["Service", "Pool"]]
+
+
+async def test_conversation_budget_fits_both_pools_under_fallback(keys_file, upstream):
+    """gpu_fallback=cpu: a smart turn may end up on fast, so the history must fit
+    the smaller of the two contexts per slot."""
+
+    def tok(request):
+        return httpx.Response(200, json={"tokens": list(range(len(json.loads(request.content)["content"].split())))})
+
+    upstream.post(INFERENCE_URL + "/tokenize").mock(side_effect=tok)
+    upstream.post(SMART_URL + "/tokenize").mock(side_effect=tok)
+    long_answer = " ".join(["word"] * 120)
+    upstream.post(CHAT_URL).mock(return_value=text_stream(long_answer, usage_tokens=120))
+    upstream.post(SMART_CHAT).mock(return_value=text_stream(long_answer, usage_tokens=120))
+    # smart: 8192 / 2 = 4096 per slot; fast: 1960 / 4 = 490 per slot.
+    for fallback, trimmed in (("cpu", True), ("none", False)):
+        app = conv_app(keys_file, INFERENCE_CTX="1960", INFERENCE_CTX_SMART="8192", GPU_FALLBACK=fallback)
+        async with running(app) as client:
+            cid = (await client.post("/v1/conversations", json={}, headers=AUTH)).json()["id"]
+            url = "/v1/conversations/{}/messages".format(cid)
+            for i in range(2):
+                await client.post(url, json={"content": "q {}".format(i), "model": "smart"}, headers=AUTH)
+            last = (await client.post(url, json={"content": "q 2", "model": "smart"}, headers=AUTH)).json()
+        assert (last["history_trimmed"] > 0) is trimmed, fallback

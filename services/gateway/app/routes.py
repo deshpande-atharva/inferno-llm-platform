@@ -39,7 +39,7 @@ from app.inference_client import InferenceClient, parse_prometheus
 from app.jwt_auth import JwksCache, JwtVerifier, looks_like_jwt
 from app.metrics import Metrics, log
 from app.pipeline import ChatPipeline, error
-from app.pools import FAST, Pool, PoolRouter, PoolSpec, pool_specs
+from app.pools import FAST, Pool, PoolHealth, PoolRouter, PoolSpec, pool_specs
 from app.ratelimit import (
     FailModeRateLimiter,
     InMemoryRateLimiter,
@@ -140,8 +140,9 @@ def create_app(settings: Settings | None = None, redis_client=None,
     redis = make_redis(settings.redis_url, settings.redis_timeout_ms) if owns_redis else redis_client
     redis_health = RedisHealth(settings.redis_retry_s, metrics)
     renewer = LeaseRenewer(redis, settings.lease_ttl_s, clock) if redis is not None else None
-    pools = PoolRouter({name: Pool(spec, make_admission(settings, redis, renewer, redis_health, metrics, spec))
-                        for name, spec in pool_specs(settings).items()})
+    pools = PoolRouter({name: Pool(spec, make_admission(settings, redis, renewer, redis_health, metrics, spec),
+                                   PoolHealth(name, metrics))
+                        for name, spec in pool_specs(settings).items()}, settings.gpu_fallback)
     admission = pools[FAST].admission
     rate_limiter = make_rate_limiter(settings, redis, renewer, redis_health, clock)
     if table is None and settings.needs_dynamodb:
@@ -174,8 +175,10 @@ def create_app(settings: Settings | None = None, redis_client=None,
         # The fast pool's clients under their pre-Phase-6 names (metrics poller, tests).
         state["inference"] = pools[FAST].client
         state["tokens"] = pools[FAST].tokens
-        poller = asyncio.create_task(state["inference"].poll_metrics(settings.metrics_poll_s, metrics))
-        background = [poller, asyncio.create_task(gauge_loop())]
+        background = [asyncio.create_task(pool.client.poll_metrics(settings.metrics_poll_s, metrics,
+                                                                   {"Pool": pool.name}))
+                      for pool in pools if pool.client is not None]
+        background += [asyncio.create_task(gauge_loop()), asyncio.create_task(health_loop())]
         # DEF-16: the fallback list protects from the first request; the model's
         # own list replaces it once llama-server answers /props and /tokenize.
         state["reserved"] = ReservedTokens()
@@ -187,6 +190,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
         log(
             event="startup",
             inference_url=settings.inference_url,
+            gpu_fallback=settings.gpu_fallback,
             pools={p.name: {"url": p.spec.url, "slots": p.spec.slots, "count": p.spec.count,
                             "ctx_per_slot": p.spec.ctx_per_slot, "admission_limit": p.spec.admission_limit}
                    for p in pools},
@@ -246,15 +250,38 @@ def create_app(settings: Settings | None = None, redis_client=None,
         naive counter it stays up after a gateway dies (Scenario H)."""
         while True:
             await asyncio.sleep(settings.metrics_poll_s)
-            try:
-                metrics.emit(InFlight=await admission.in_flight())
-            except REDIS_ERRORS as exc:
-                redis_health.failed("in_flight_gauge", exc)
+            for pool in pools:
+                try:
+                    metrics.emit_dims({"Pool": pool.name}, InFlight=await pool.admission.in_flight())
+                except REDIS_ERRORS as exc:
+                    redis_health.failed("in_flight_gauge", exc)
+
+    async def health_loop() -> None:
+        """Phase 6: GET /health per pool. llama-server says 503 while it loads
+        the model; the ALB says 503 when the pool has no healthy target."""
+        while True:
+            await asyncio.sleep(settings.pool_health_poll_s)
+            for pool in pools:
+                await check_pool_health(pool)
+
+    async def check_pool_health(pool: Pool) -> None:
+        try:
+            resp = await state["http"].get(pool.spec.url + "/health", timeout=3.0,
+                                           headers=pool.spec.upstream_headers)
+            ok = resp.status_code == 200
+            reason = "health_{}".format(resp.status_code)
+        except httpx.HTTPError as exc:
+            ok, reason = False, "health_" + type(exc).__name__
+        if ok:
+            pool.health.mark_up()
+        else:
+            pool.health.mark_down(reason)
 
     app = FastAPI(title="Inferno LLM Gateway", lifespan=lifespan)
     app.state.settings = settings
     app.state.admission = admission  # the fast pool's (pre-Phase-6 name)
     app.state.pools = pools
+    app.state.check_pool_health = check_pool_health
     app.state.renewer = renewer
     app.state.redis_health = redis_health
     app.state.rate_limiter = rate_limiter

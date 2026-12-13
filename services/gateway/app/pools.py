@@ -11,14 +11,33 @@ rule maps to the pool's target group; locally the internal-alb nginx does the
 same, or INFERENCE_URL_SMART points straight at another machine (a Mac).
 
 PoolRouter.route() turns the requested name into a Route (the pool that will
-serve it).
+serve it). SPEC gpu_fallback decides what a smart request gets when the smart
+pool cannot take it:
+
+                      gpu_fallback=cpu            gpu_fallback=none
+  not configured      fast answers (fallback)     503 pool_unavailable
+  down (health)       fast answers (fallback)     503 pool_unavailable
+  full (no lease)     fast answers if fast has    429 overloaded
+                      room, else 429 overloaded
+  502/503 before the  retried once on fast        upstream error
+  first token
+  error after the     upstream error (the client already has part of the
+  first token         answer: no retry anywhere)
+
+"down" comes from PoolHealth: a GET /health per pool every pool_health_poll_s
+(llama-server answers 503 while it loads the model; an ALB with no healthy
+target answers 503 too, e.g. the GPU service scaled to zero) and from a 502/503
+or connection error on a real request. The next good poll marks it up. The
+fast pool is never refused for being down: it is the last resort, and its
+errors are reported as before Phase 6.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.admission import AdmissionCounter
 from app.config import Settings
 from app.inference_client import InferenceClient
+from app.metrics import Metrics, log
 from app.tokens import TokenCounter
 
 FAST, SMART = "fast", "smart"
@@ -59,13 +78,44 @@ def pool_specs(settings: Settings) -> dict[str, PoolSpec]:
     return specs
 
 
+class PoolHealth:
+    """Up until proven down (a pool that never answered is tried, not refused)."""
+
+    def __init__(self, pool: str, metrics: Metrics | None = None):
+        self.pool = pool
+        self.metrics = metrics
+        self.up = True
+        self.reason: str | None = None
+
+    def mark_down(self, reason: str) -> None:
+        if self.up:
+            log(event="pool_down", pool=self.pool, reason=reason)
+        self.up, self.reason = False, reason
+        self.emit()
+
+    def mark_up(self) -> None:
+        if not self.up:
+            log(event="pool_up", pool=self.pool, was=self.reason)
+        self.up, self.reason = True, None
+        self.emit()
+
+    def emit(self) -> None:
+        if self.metrics is not None:
+            self.metrics.emit_dims({"Pool": self.pool}, PoolHealthy=1 if self.up else 0)
+
+
 @dataclass
 class Pool:
     spec: PoolSpec
     admission: AdmissionCounter
+    health: PoolHealth = field(default=None)  # type: ignore[assignment]
     # HTTP clients: created in the app lifespan (they need the shared httpx client).
     client: InferenceClient | None = None
     tokens: TokenCounter | None = None
+
+    def __post_init__(self) -> None:
+        if self.health is None:
+            self.health = PoolHealth(self.spec.name)
 
     @property
     def name(self) -> str:
@@ -95,10 +145,23 @@ class PoolUnavailable(Exception):
 
 
 class PoolRouter:
-    def __init__(self, pools: dict[str, Pool]):
+    def __init__(self, pools: dict[str, Pool], gpu_fallback: str = "cpu"):
         if FAST not in pools:
             raise ValueError("the fast pool is required")
         self.pools = pools
+        self.gpu_fallback = gpu_fallback
+
+    @property
+    def fallback_enabled(self) -> bool:
+        return self.gpu_fallback == "cpu"
+
+    def can_fall_back(self, route: "Route") -> bool:
+        """A smart request on the smart pool may move to fast (once)."""
+        return self.fallback_enabled and route.served != FAST and not route.fallback
+
+    def available(self, name: str) -> bool:
+        pool = self.pools.get(name)
+        return pool is not None and pool.health.up
 
     def __getitem__(self, name: str) -> Pool:
         return self.pools[name]
@@ -111,6 +174,9 @@ class PoolRouter:
 
     def route(self, requested: str) -> Route:
         pool = self.pools.get(requested)
-        if pool is None:
-            raise PoolUnavailable(requested, "not_configured")
-        return Route(pool, requested)
+        if pool is not None and (pool.health.up or requested == FAST):
+            return Route(pool, requested)
+        reason = "not_configured" if pool is None else "down"
+        if self.fallback_enabled:
+            return Route(self.pools[FAST], requested, reason)
+        raise PoolUnavailable(requested, reason)
