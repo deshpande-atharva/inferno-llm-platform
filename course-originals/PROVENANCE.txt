@@ -1,0 +1,43 @@
+course-originals/ - the professor's capstone starter files, unmodified
+=====================================================================
+
+DO NOT EDIT anything in this folder. It is the reference that
+scripts/professor_conformance.py runs against our stack: if a test here
+fails, our stack broke the professor's contract, not the other way round.
+SHA256SUMS pins every byte; the conformance suite refuses to run if a file
+no longer matches it.
+
+Where the bytes come from
+-------------------------
+All 21 files: the repo's first commit 954f8a0 (2026-12-11, "Project Setup on
+local done ..."), extracted with `git show 954f8a0:<path>`. That commit
+imported the starter before any phase work.
+
+Verified byte-for-byte against an independent copy (the course's W12L2
+download, folder capstone-llm-serving-new, 2026-12-11):
+  load-test/load-test-containment.yml
+  load-test/load-test.yml
+  load-test/prompts.csv
+  scripts/break_scenarios.py
+
+Not independently verifiable (no second copy exists; first commit only):
+  cdk/app.py, cdk/requirements.txt, cdk/stack.py, docker-compose.yml,
+  models/README.txt, scripts/measure_throughput.py, scripts/requirements.txt,
+  scripts/seed.py, services/gateway/{Dockerfile,main.py,requirements.txt},
+  services/inference/{Dockerfile,entrypoint.sh},
+  services/model_fetcher/{Dockerfile,fetch.py,requirements.txt}
+
+Known local edit inside the first commit:
+  cdk/cdk.json  model_bucket = info7375-models-atharva-605134 is OUR bucket
+                (the starter asks each student to fill it in); model_key is the
+                starter's documented key models/Qwen3.5-2B-Q4_K_M.gguf.
+
+Left out on purpose (ours, not the professor's):
+  README.md   (our 10-line stub; the professor's README is the text in
+               docs/course-notes/starter-README.md, local only)
+  .gitignore  (contains our CLAUDE.md / docs/ / frontend rules)
+
+Never received (referenced by the starter README): ASSIGNMENT.md, RUNBOOK.md,
+LOCAL_SETUP.md.
+
+File modes: as committed (executable bits preserved).
