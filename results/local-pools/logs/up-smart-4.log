@@ -1,0 +1,300 @@
+machine: windows
+docker compose -f docker-compose.yml -f docker-compose.windows.yml --profile full --profile smart --env-file .env.local --env-file .env.scenario up --build -d
+ Image final-project-dev-issuer Building 
+ Image final-project-gateway Building 
+ Image final-project-inference-smart Building 
+ Image final-project-dynamodb-init Building 
+ Image final-project-inference Building 
+ Image final-project-frontend Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 2.98kB done
+#1 DONE 0.0s
+
+#2 [inference-smart internal] load build definition from Dockerfile
+#2 DONE 0.0s
+
+#2 [inference internal] load build definition from Dockerfile
+#2 transferring dockerfile: 540B done
+#2 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 6)
+#2 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 6)
+#2 DONE 0.0s
+
+#3 [frontend internal] load build definition from Dockerfile
+#3 transferring dockerfile: 747B done
+#3 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 6)
+#3 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 13)
+#3 DONE 0.0s
+
+#4 [dynamodb-init internal] load build definition from Dockerfile
+#4 transferring dockerfile: 535B done
+#4 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 1)
+#4 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 1)
+#4 DONE 0.0s
+
+#5 [dev-issuer internal] load build definition from Dockerfile
+#5 transferring dockerfile: 454B done
+#5 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 3)
+#5 DONE 0.0s
+
+#6 [frontend internal] load metadata for docker.io/library/nginx:1.27-alpine
+#6 DONE 0.1s
+
+#7 [dev-issuer internal] load metadata for docker.io/library/python:3.12-slim
+#7 ...
+
+#8 [inference internal] load metadata for ghcr.io/ggml-org/llama.cpp:server-b12973
+#8 DONE 0.1s
+
+#9 [inference internal] load .dockerignore
+#9 transferring context: 2B done
+#9 DONE 0.0s
+
+#10 [inference-smart 1/3] FROM ghcr.io/ggml-org/llama.cpp:server-b12973@sha256:e386dd5d4767f6494e321f8c8091264c38521ba8f13077c701b3e1c9623a5e60
+#10 resolve ghcr.io/ggml-org/llama.cpp:server-b12973@sha256:e386dd5d4767f6494e321f8c8091264c38521ba8f13077c701b3e1c9623a5e60 0.0s done
+#10 DONE 0.0s
+
+#11 [inference-smart internal] load build context
+#11 transferring context: 35B done
+#11 DONE 0.0s
+
+#12 [inference-smart 2/3] COPY entrypoint.sh /entrypoint.sh
+#12 CACHED
+
+#12 [inference 2/3] COPY entrypoint.sh /entrypoint.sh
+#12 CACHED
+
+#13 [inference-smart 3/3] RUN chmod +x /entrypoint.sh
+#13 CACHED
+
+#14 [auth] library/python:pull token for registry-1.docker.io
+#14 DONE 0.0s
+
+#15 [auth] library/node:pull token for registry-1.docker.io
+#15 DONE 0.0s
+
+#16 [inference-smart] exporting to image
+#16 exporting layers 0.0s done
+#16 exporting manifest sha256:fc15faae4f3f646b42ab1b631711ed1e4be215e97c7a57ab66138a1adf27d55b done
+#16 exporting config sha256:a615ebe8d79918bcfa15ecc50d2af9c06d91cc91bd4bdbbbd3aede9b15611abd done
+#16 exporting attestation manifest sha256:756981926974bbb58f4b777de3a1231c4bdbb1f68f74d21cb11a04effc0f80f9 0.0s done
+#16 exporting manifest list sha256:f2206fdaafc657fb93b79814a45157d2657d4cfb2e10ce5b5fd5a4a4c7e6be4d
+#16 ...
+
+#17 [inference] exporting to image
+#17 exporting layers 0.0s done
+#17 exporting manifest sha256:4b3287e22154bbdb8b7087a26c972feed872365c96cf61571281c0ce193afdeb done
+#17 exporting config sha256:368b327b3173c31515a8cda58cd980dad4876df3e57f0ac5d62c6cbbc6349ba4 done
+#17 exporting attestation manifest sha256:1a2342e349ebf8f45760895a44fc5a7cf2af5afa9de618f39d4b6ec1778c4094 0.0s done
+#17 exporting manifest list sha256:6d30568fa0d56245f6e436710ad43ebe4bab26dd25acc896461fadff45c2ef8e 0.0s done
+#17 naming to docker.io/library/final-project-inference:latest done
+#17 unpacking to docker.io/library/final-project-inference:latest 0.0s done
+#17 DONE 0.2s
+
+#16 [inference-smart] exporting to image
+#16 exporting manifest list sha256:f2206fdaafc657fb93b79814a45157d2657d4cfb2e10ce5b5fd5a4a4c7e6be4d 0.0s done
+#16 naming to docker.io/library/final-project-inference-smart:latest done
+#16 unpacking to docker.io/library/final-project-inference-smart:latest 0.0s done
+#16 DONE 0.2s
+
+#18 [frontend internal] load metadata for docker.io/library/node:22-alpine
+#18 DONE 0.8s
+
+#19 [inference] resolving provenance for metadata file
+#19 DONE 0.0s
+
+#20 [inference-smart] resolving provenance for metadata file
+#20 DONE 0.0s
+
+#7 [gateway internal] load metadata for docker.io/library/python:3.12-slim
+#7 DONE 0.8s
+
+#21 [gateway internal] load .dockerignore
+#21 transferring context: 2B done
+#21 DONE 0.0s
+
+#22 [frontend internal] load .dockerignore
+#22 transferring context: 122B done
+#22 DONE 0.0s
+
+#23 [dev-issuer internal] load .dockerignore
+#23 transferring context: 2B done
+#23 DONE 0.0s
+
+#24 [frontend internal] load build context
+#24 DONE 0.0s
+
+#25 [dev-issuer internal] load build context
+#25 transferring context: 97B 0.0s done
+#25 DONE 0.0s
+
+#26 [gateway internal] load build context
+#26 transferring context: 2.34kB 0.0s done
+#26 DONE 0.0s
+
+#27 [frontend stage-1 1/3] FROM docker.io/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+#27 resolve docker.io/library/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10 0.1s done
+#27 DONE 0.1s
+
+#28 [dynamodb-init 1/5] FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#28 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#28 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.1s done
+#28 DONE 0.1s
+
+#29 [frontend build 1/6] FROM docker.io/library/node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
+#29 resolve docker.io/library/node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 0.1s done
+#29 DONE 0.1s
+
+#30 [dev-issuer 3/5] COPY requirements.txt .
+#30 CACHED
+
+#31 [dev-issuer 4/5] RUN pip install --no-cache-dir -r requirements.txt
+#31 CACHED
+
+#32 [dev-issuer 5/5] COPY issuer.py users.json ./
+#32 CACHED
+
+#33 [gateway 3/6] COPY requirements.txt .
+#33 CACHED
+
+#34 [gateway 4/6] RUN pip install --no-cache-dir -r requirements.txt
+#34 CACHED
+
+#35 [gateway 5/6] COPY main.py .
+#35 CACHED
+
+#36 [gateway 2/5] WORKDIR /app
+#36 CACHED
+
+#37 [gateway 6/6] COPY app/ app/
+#37 CACHED
+
+#24 [frontend internal] load build context
+#24 transferring context: 3.58kB 0.0s done
+#24 DONE 0.0s
+
+#38 [frontend build 4/6] RUN npm ci --no-audit --no-fund
+#38 CACHED
+
+#39 [frontend build 6/6] RUN npm run build
+#39 CACHED
+
+#40 [frontend stage-1 2/3] COPY nginx.conf /etc/nginx/conf.d/default.conf
+#40 CACHED
+
+#41 [frontend build 3/6] COPY package.json package-lock.json ./
+#41 CACHED
+
+#42 [frontend build 2/6] WORKDIR /app
+#42 CACHED
+
+#43 [frontend build 5/6] COPY . .
+#43 CACHED
+
+#44 [frontend stage-1 3/3] COPY --from=build /app/out /usr/share/nginx/html
+#44 CACHED
+
+#45 [dynamodb-init] exporting to image
+#45 exporting layers done
+#45 exporting manifest sha256:cdf1e7620b6d97c689e998951233235f81d26761edcce85ff6fa1e2e9af31ac1 done
+#45 exporting config sha256:859cdf621c0fd545823dfb5b4da32965ec53570b9e0dba0bc29785ddd22ece32 done
+#45 exporting attestation manifest sha256:ad26776ed67db11f8a201a8e5bcdf87fe77210f702dce22ce3338740454404e8 0.1s done
+#45 exporting manifest list sha256:836327496809eea37c7c043aa3f5ffe95d651aba0274db0d871afa06319ef5e1
+#45 exporting manifest list sha256:836327496809eea37c7c043aa3f5ffe95d651aba0274db0d871afa06319ef5e1 0.1s done
+#45 naming to docker.io/library/final-project-dynamodb-init:latest 0.0s done
+#45 unpacking to docker.io/library/final-project-dynamodb-init:latest
+#45 ...
+
+#46 [dev-issuer] exporting to image
+#46 exporting layers 0.0s done
+#46 exporting manifest sha256:faa58174f9b0085a9c315ad39a3a548d64c101de809f40050953dcdded7be477 done
+#46 exporting config sha256:160a2087cf5c600eb25711678edc0ff7b6fdd98cb47da2c75c34842c99a05911 done
+#46 exporting attestation manifest sha256:466fe3afb8245dec223e1e98b8110fb06f58e80ac8022383e3f14e5ec4b88a71 0.1s done
+#46 exporting manifest list sha256:b66366897116b698fc1c6b800773cbd126ec2cf93d7e2331251ec5a6476cb58a 0.1s done
+#46 naming to docker.io/library/final-project-dev-issuer:latest done
+#46 unpacking to docker.io/library/final-project-dev-issuer:latest 0.1s done
+#46 DONE 0.4s
+
+#45 [dynamodb-init] exporting to image
+#45 unpacking to docker.io/library/final-project-dynamodb-init:latest 0.1s done
+#45 DONE 0.4s
+
+#47 [gateway] exporting to image
+#47 exporting layers 0.0s done
+#47 exporting manifest sha256:8be2e2460bea4229dceef6232a2161b9b6d67d50ad4577666ed64a88f7936031 0.0s done
+#47 exporting config sha256:756bb6a14ed48856b882b5c59bffa205cf76d2e30e1fe1c062bd013dca0f48a3 0.0s done
+#47 exporting attestation manifest sha256:c04976a86148c476172f2e9259b0ddcf44a8b0b3442352b1263c86887fec6e9e 0.1s done
+#47 exporting manifest list sha256:8373fc29ea1e725e74667906706ad071db92bbdbe874adfe63a0ad2d5a277b40 0.2s done
+#47 naming to docker.io/library/final-project-gateway:latest 0.0s done
+#47 unpacking to docker.io/library/final-project-gateway:latest 0.0s done
+#47 DONE 0.5s
+
+#48 [frontend] exporting to image
+#48 exporting layers 0.0s done
+#48 exporting manifest sha256:8dcd30e601411d7051d1dd7e5c1ff1f76258db9bdcd6186584a5e7d4d6f26f95 0.1s done
+#48 exporting config sha256:70350017e34af3fc9e5be70e92bc2100d7db4341cb929a55f8dfa381c486ccd2 0.0s done
+#48 exporting attestation manifest sha256:b19462f29cc187eceba795a509ca3bd1233fd8af002ae1f1aa0a7af517fa9fd4 0.1s done
+#48 exporting manifest list sha256:3fa62e65bf92f27b44a4ce2f303ce3d36824a93577f95914726cc81734685126 0.1s done
+#48 naming to docker.io/library/final-project-frontend:latest
+#48 naming to docker.io/library/final-project-frontend:latest 0.1s done
+#48 unpacking to docker.io/library/final-project-frontend:latest 0.1s done
+#48 DONE 0.7s
+
+#49 [dynamodb-init] resolving provenance for metadata file
+#49 ...
+
+#50 [dev-issuer] resolving provenance for metadata file
+#50 DONE 0.2s
+
+#51 [gateway] resolving provenance for metadata file
+#51 DONE 0.1s
+
+#49 [dynamodb-init] resolving provenance for metadata file
+#49 DONE 0.2s
+
+#52 [frontend] resolving provenance for metadata file
+#52 DONE 0.0s
+ Image final-project-dev-issuer Built 
+ Image final-project-frontend Built 
+ Image final-project-inference-smart Built 
+ Image final-project-dynamodb-init Built 
+ Image final-project-inference Built 
+ Image final-project-gateway Built 
+ Container final-project-inference-1 Running 
+ Container final-project-frontend-1 Running 
+ Container final-project-dynamodb-local-1 Running 
+ Container final-project-dev-issuer-1 Running 
+ Container final-project-redis-1 Running 
+ Container final-project-internal-alb-1 Running 
+ Container final-project-alb-1 Running 
+ Container final-project-gateway-1 Recreate 
+ Container final-project-inference-smart-1 Recreate 
+ Container final-project-gateway-1 Recreated 
+ Container final-project-inference-smart-1 Recreated 
+ Container final-project-dynamodb-init-1 Starting 
+ Container final-project-inference-1 Waiting 
+ Container final-project-inference-smart-1 Starting 
+ Container final-project-internal-alb-1 Waiting 
+ Container final-project-redis-1 Waiting 
+ Container final-project-inference-1 Healthy 
+ Container final-project-internal-alb-1 Healthy 
+ Container final-project-redis-1 Healthy 
+ Container final-project-inference-smart-1 Started 
+ Container final-project-dynamodb-init-1 Started 
+ Container final-project-dynamodb-init-1 Waiting 
+ Container final-project-dynamodb-init-1 Exited 
+ Container final-project-gateway-1 Starting 
+ Container final-project-gateway-1 Started 
+docker compose -f docker-compose.yml -f docker-compose.windows.yml --profile full --profile smart --env-file .env.local --env-file .env.scenario ps
+NAME                              IMAGE                                                                     COMMAND                  SERVICE           CREATED          STATUS                            PORTS
+final-project-alb-1               nginx:1.27-alpine                                                         "/docker-entrypoint."   alb               8 minutes ago    Up 8 minutes (healthy)            0.0.0.0:8080->80/tcp, [::]:8080->80/tcp
+final-project-dev-issuer-1        sha256:2498a90d6c8ef4d759d0e8c5a46f150b74918639e7c5ad412e2e7f3e8beeb21f   "uvicorn issuer:crea"   dev-issuer        6 hours ago      Up 54 minutes (healthy)           127.0.0.1:9000->9000/tcp
+final-project-dynamodb-local-1    amazon/dynamodb-local:2.5.4                                               "java -jar DynamoDBL"   dynamodb-local    8 hours ago      Up 54 minutes                     127.0.0.1:8002->8000/tcp
+final-project-frontend-1          sha256:eeff09a6fd9f60d7d5291984680acb5cebec7d08710524251d56f404ea25267d   "/docker-entrypoint."   frontend          27 minutes ago   Up 27 minutes (healthy)           80/tcp, 3000/tcp
+final-project-gateway-1           final-project-gateway                                                     "uvicorn main:app --"   gateway           4 seconds ago    Up Less than a second             0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+final-project-inference-1         sha256:8da80be270da9c1ba005f1c63c1b0bdaa54559aacd51938f38f4601abefd5875   "/entrypoint.sh"         inference         8 hours ago      Up 54 minutes (healthy)           127.0.0.1:8081->8080/tcp
+final-project-inference-smart-1   final-project-inference-smart                                             "/entrypoint.sh"         inference-smart   4 seconds ago    Up 2 seconds (health: starting)   127.0.0.1:8082->8080/tcp
+final-project-internal-alb-1      nginx:1.27-alpine                                                         "/docker-entrypoint."   internal-alb      8 minutes ago    Up 8 minutes (healthy)            80/tcp
+final-project-redis-1             redis:7.4-alpine                                                          "docker-entrypoint.s"   redis             8 hours ago      Up 54 minutes (healthy)           127.0.0.1:6379->6379/tcp
+waiting for http://127.0.0.1:8080 (gateway + model), up to 600s...
+ready: http://127.0.0.1:8080 (+ smart pool)
+UI: http://127.0.0.1:8080/  (log in as alice / bob / admin / trial / demo, password inferno-dev; make demo-seed fills demo)

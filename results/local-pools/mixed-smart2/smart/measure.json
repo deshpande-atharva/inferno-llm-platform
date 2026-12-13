@@ -1,0 +1,27 @@
+{
+  "model": "smart",
+  "slots": 2,
+  "max_tokens": 200,
+  "repeats": 3,
+  "single": {
+    "ok": 3,
+    "failed": 0,
+    "output_tokens": 200,
+    "ttft_ms": 1149.3,
+    "tps": 3.57,
+    "seconds": 61.72
+  },
+  "full_load": {
+    "ok": 2,
+    "failed": 0,
+    "output_tokens": 200.0,
+    "ttft_ms": 3996.1,
+    "tps": 3.53,
+    "seconds": 60.74
+  },
+  "aggregate_tps": 6.57,
+  "single_tps": 3.57,
+  "scaling_efficiency": 0.92,
+  "seconds_per_request_full_load": 60.74,
+  "max_rate_rps": 0.033
+}

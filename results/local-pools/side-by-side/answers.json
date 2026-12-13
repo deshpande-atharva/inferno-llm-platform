@@ -1,0 +1,127 @@
+[
+  {
+    "prompt": "A train leaves at 14:35 and arrives at 17:10. The trip has a 12-minute stop. How many minutes is the train moving? Answer with the number and one line of working.",
+    "answers": [
+      {
+        "model": "fast",
+        "served": "fast",
+        "fallback": false,
+        "text": "**45 minutes**\n\nWorking: 17:10 minus 14:35 equals 2 hours 35 minutes, and adding the 12-minute stop to that gives a total travel time of 2 hours 47 minutes. Subtracting the 12-minute stop leaves 2 hours 35 minutes, which converts to 150 minutes, but since the question asks for the moving time specifically, the train is moving for the duration of the journey minus the stop: 150 - 12 = 138 minutes. *Correction*: The train leaves at 14:35 and arrives at 17:10. The difference is 2 hours 35 minutes (150 minutes). Subtracting the 12-minute stop yields 138 minutes. However, the phrasing \"How many minutes is the train moving\" implies the total active travel time excluding stops. Let's re-evaluate: 17:10 - 14:35 = 2 hours 35 minutes = 150 minutes. The stop is 12 minutes. Therefore, moving time = 150 - 12 = 138 minutes.",
+        "output_tokens": 260,
+        "ttft_ms": 1842.3,
+        "total_ms": 21342.6,
+        "tokens_per_second": 13.33
+      },
+      {
+        "model": "smart",
+        "served": "smart",
+        "fallback": false,
+        "text": "195",
+        "output_tokens": 4,
+        "ttft_ms": 4053.5,
+        "total_ms": 4479.5,
+        "tokens_per_second": 9.39
+      }
+    ]
+  },
+  {
+    "prompt": "Write exactly three bullet points on why rate limiting by tokens is better than by requests for an LLM API. No more than 15 words per bullet.",
+    "answers": [
+      {
+        "model": "fast",
+        "served": "fast",
+        "fallback": false,
+        "text": "* Prevents abuse by blocking excessive token usage per request.\n* Maintains stable API rates even when many users send identical requests.\n* Ensures consistent performance and prevents unnecessary resource consumption.",
+        "output_tokens": 40,
+        "ttft_ms": 937.1,
+        "total_ms": 3467.1,
+        "tokens_per_second": 15.81
+      },
+      {
+        "model": "smart",
+        "served": "smart",
+        "fallback": false,
+        "text": "* Tokens align billing directly with actual work, preventing overpayment for wasted requests.\n* It naturally throttles inefficient prompts, ensuring high-quality outputs without hitting request caps.\n* This method scales better for batch processing, as costs reflect true computational usage.",
+        "output_tokens": 52,
+        "ttft_ms": 2180.2,
+        "total_ms": 9183.6,
+        "tokens_per_second": 7.42
+      }
+    ]
+  },
+  {
+    "prompt": "Write a Python function is_palindrome(s) that ignores case, spaces and punctuation. Code only.",
+    "answers": [
+      {
+        "model": "fast",
+        "served": "fast",
+        "fallback": false,
+        "text": "```python\nimport re\n\ndef is_palindrome(s):\n    # Convert to lowercase\n    s = s.lower()\n    # Remove all non-alphanumeric characters\n    s = re.sub(r'[^a-zA-Z0-9]', '', s)\n    # Check if string equals its reverse\n    return s == s[::-1]\n```",
+        "output_tokens": 74,
+        "ttft_ms": 699.4,
+        "total_ms": 5545.5,
+        "tokens_per_second": 15.27
+      },
+      {
+        "model": "smart",
+        "served": "smart",
+        "fallback": false,
+        "text": "```python\nimport re\n\ndef is_palindrome(s):\n    cleaned = re.sub(r'[^a-zA-Z0-9]', '', s.lower())\n    return cleaned == cleaned[::-1]\n```",
+        "output_tokens": 44,
+        "ttft_ms": 2464.5,
+        "total_ms": 8223.1,
+        "tokens_per_second": 7.64
+      }
+    ]
+  },
+  {
+    "prompt": "Which is heavier, a kilogram of feathers or a kilogram of steel? One sentence.",
+    "answers": [
+      {
+        "model": "fast",
+        "served": "fast",
+        "fallback": false,
+        "text": "A kilogram of steel is heavier than a kilogram of feathers because both weigh exactly one kilogram, so they are equally heavy.",
+        "output_tokens": 25,
+        "ttft_ms": 1285.2,
+        "total_ms": 2778.9,
+        "tokens_per_second": 16.74
+      },
+      {
+        "model": "smart",
+        "served": "smart",
+        "fallback": false,
+        "text": "They are exactly the same weight, as both are defined as having a mass of one kilogram.",
+        "output_tokens": 20,
+        "ttft_ms": 4220.0,
+        "total_ms": 7275.1,
+        "tokens_per_second": 6.55
+      }
+    ]
+  },
+  {
+    "prompt": "Summarize in two sentences: Little's law says the average number of items in a system equals the arrival rate times the average time each item spends in the system. It holds for any stable system regardless of the arrival distribution.",
+    "answers": [
+      {
+        "model": "fast",
+        "served": "fast",
+        "fallback": false,
+        "text": "Little's Law states that the average number of items in a system equals the arrival rate multiplied by the average time each item spends in the system. This relationship holds true for all stable systems, independent of the specific distribution of arrival times.",
+        "output_tokens": 48,
+        "ttft_ms": 1685.0,
+        "total_ms": 4697.7,
+        "tokens_per_second": 15.93
+      },
+      {
+        "model": "smart",
+        "served": "smart",
+        "fallback": false,
+        "text": "Little's Law states that the average number of items in a system equals the product of the arrival rate and the average time items spend in the system. This fundamental relationship applies to any stable system, regardless of the specific distribution of arrival patterns.",
+        "output_tokens": 49,
+        "ttft_ms": 3552.4,
+        "total_ms": 9551.5,
+        "tokens_per_second": 8.17
+      }
+    ]
+  }
+]

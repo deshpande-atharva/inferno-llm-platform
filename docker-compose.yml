@@ -40,7 +40,7 @@ services:
       INFERENCE_URL: "${INFERENCE_URL:-http://host.docker.internal:8080}"
       # Phase 6 model pools (cdk/stack.py DEFAULTS *_smart, gpu_fallback). Empty URL = no smart pool.
       INFERENCE_URL_SMART: "${INFERENCE_URL_SMART:-}"
-      INFERENCE_SLOTS_SMART: "${INFERENCE_SLOTS_SMART:-2}"
+      INFERENCE_SLOTS_SMART: "${INFERENCE_SLOTS_SMART:-1}"
       INFERENCE_COUNT_SMART: "${INFERENCE_COUNT_SMART:-1}"
       INFERENCE_CTX_SMART: "${INFERENCE_CTX_SMART:-8192}"
       GPU_FALLBACK: "${GPU_FALLBACK:-cpu}"
@@ -156,7 +156,7 @@ services:
       - "127.0.0.1:8082:8080"
     environment:
       MODEL_PATH: "/models/${MODEL_FILE_SMART:-Qwen3.5-4B-Q4_K_M.gguf}"
-      LLAMA_PARALLEL: "${INFERENCE_SLOTS_SMART:-2}"
+      LLAMA_PARALLEL: "${INFERENCE_SLOTS_SMART:-1}"
       LLAMA_CTX: "${INFERENCE_CTX_SMART:-8192}"
       LLAMA_THREADS: "${INFERENCE_THREADS_SMART:-4}"
     volumes:

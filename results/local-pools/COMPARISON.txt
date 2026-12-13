@@ -1,0 +1,107 @@
+Fast vs Smart pools, local (Phase 6)
+====================================
+
+Machine: Intel i7-1165G7 (4 cores / 8 threads), WSL2 with 12 GB, Docker.
+Both pools on the SAME CPU: inference (fast) and inference-smart each get 4 threads.
+Image: ghcr.io/ggml-org/llama.cpp:server-b12973 (CPU), Q4_K_M GGUFs.
+  fast  = Qwen3.5-2B-Q4_K_M  (4 slots, ctx 8192 -> 2048 per slot)
+  smart = Qwen3.5-4B-Q4_K_M  (1 | 2 | 4 slots, ctx 8192), sha256 00fe7986...69ef11a4 = Hugging Face
+Path: client -> public alb (nginx) -> gateway (model field) -> internal-alb
+  (X-Model-Pool) -> pool. Hardened profile (auth jwt + grader API key: rate
+  limits do not shape the numbers). Non-streaming, max_tokens 200, the same
+  TCP prompt, 3 sequential requests then N at once (scripts/measure_throughput.py
+  --model, which counts a fallback as a failure: none happened).
+Driver: ALB_IDLE_TIMEOUT_S=180 scripts/measure_pools.sh results/local-pools "1 2 4" 2
+Raw: <run>/measure.txt, measure.json, memory.txt; load-times.txt; logs/.
+
+1. Smart slots (fast idle) -> the local default
+-----------------------------------------------
+ smart slots | agg tok/s | tok/s per req | TTFT full load | s per req | max rate (Little)
+ ------------+-----------+---------------+----------------+-----------+------------------
+      1      |   6.17    |     6.25      |     0.45 s     |   32.4    |  0.031 req/s
+      2      |   6.26    |     3.43      |     5.4 s      |   63.8    |  0.031 req/s
+      4      |   8.57    |     2.53      |    14.2 s      |   93.3    |  0.043 req/s
+ (single request alone: 6.4 / 8.0 / 6.3 tok/s, TTFT 0.3-0.5 s)
+
+ Default: INFERENCE_SLOTS_SMART=1 (docker-compose.yml, .env.local.example).
+ - 2 slots: +1% throughput for 2x seconds per request and 12x TTFT. The 4
+   threads are already saturated by one 4B decode; a second slot only splits them.
+ - 4 slots: +39% throughput (batching amortizes the weight reads) but TTFT
+   14 s and 93 s per request: a non-streaming answer passes the 60 s ALB idle
+   timeout (see 4).
+ - 1 slot keeps smart a low-latency lane; the 2nd concurrent smart request is
+   answered by fast (gpu_fallback=cpu, reason "full", badge "Fast (Smart was
+   busy)") instead of waiting 30+ s.
+ - Not transferable to AWS: the GPU pool keeps inference_slots_smart=4 (a T4
+   decodes the 9B in VRAM; slots there are cheap). To be measured in Phase 9.
+
+2. Fast vs Smart, each alone
+----------------------------
+                         fast (2B, 4 slots)      smart (4B, 1 slot)
+ single tok/s            12.4 - 18.7             6.4
+ single TTFT (cached)    0.14 - 0.59 s           0.48 s
+ full-load agg tok/s     17.4 - 26.0             6.2
+ full-load s per req     31 - 46                 32
+ max rate (Little)       0.087 - 0.130 req/s     0.031 req/s
+ load time (warm cache)  6.0 s                   7.5 - 13.1 s  (30.7 s cold page cache)
+ memory (docker stats)   2.5 - 3.4 GiB*          2.1 GiB (2.3 at 2 slots, 2.6 at 4)
+
+ Fast is 2-3x the smart pool in tokens/s on this CPU and admits ~3-4x the
+ request rate. Fast numbers vary +-25% between runs with smart idle (same
+ config; laptop turbo/thermals), so compare ranges, not single runs.
+ * fast RSS grows over the session (2.5 -> 3.7 GiB) as llama-server's prompt
+   cache fills; it stays well under its 8 GiB limit.
+ To serve 1 smart request/s at 32 s each, Little's law needs 32 busy slots:
+ on CPU that is ~32 tasks. This is the case for the GPU pool.
+
+3. Both pools loaded at once (smart 2 slots + fast 4 slots)
+-----------------------------------------------------------
+                         alone                   mixed
+ fast agg tok/s          19.3 (smart2 idle run)  10.1   (-48%)
+ fast tok/s per req      5.2                     2.6
+ fast s per req          41.5                    79.0
+ smart agg tok/s         6.3                     6.6
+ smart s per req         63.8                    60.7
+ The two runs start together but their phases do not line up exactly (each
+ does 3 sequential requests first). Fast loses half its throughput: 8
+ llama-server threads on 4 physical cores. Smart barely moves; likely its
+ full-load phase ran while fast was in its lighter single-request phase
+ (not measured per second). On AWS the pools do not share hardware (Fargate vs GPU instance), so
+ this contention is local only; locally it means smart traffic slows fast.
+
+4. Finding: non-streaming smart answers vs the 60 s idle timeout (Scenario C)
+-----------------------------------------------------------------------------
+ First run used the default ALB_IDLE_TIMEOUT_S=60 (kept in alb60/): every
+ full-load smart request at 2 and 4 slots, and fast's full-load phase in the
+ mixed run, came back 504 from the public alb at 60.05 s (gateway logged no
+ 5xx: the edge cut it). 200 tokens at 3.4 tok/s = 59 s of decode + TTFT.
+ Streaming answers are not affected (bytes keep flowing): the UI streams.
+ The measurements above use 180 s (the value Lecture 2 uses for Scenario B).
+ Consequences: smart stays at 1 slot locally (32 s per request); non-
+ streaming API clients that pick smart on CPU should keep max_tokens low or
+ stream.
+
+5. Answer quality, same prompts (side-by-side/answers.txt)
+----------------------------------------------------------
+ 5 prompts, one request at a time, max_tokens 400 (scripts/compare_pools.py).
+ 1 train minutes (answer 155 - 12 = 143)   fast: 45 then 138 (self-corrects
+                                            wrongly, 260 tokens)
+                                            smart: 195, no working (wrong)
+ 2 three bullets, <= 15 words              fast: generic, one off-topic
+                                            smart: on topic (billing = work)
+ 3 is_palindrome                           both correct; smart shorter
+ 4 feathers vs steel                       fast: contradicts itself
+                                            smart: correct
+ 5 two-sentence summary                    both correct
+ Smart wins 2 and 4, ties 3 and 5, both fail 1 (non-thinking mode, the
+ arithmetic needs reasoning). Smart costs ~2x the time per token and its TTFT
+ here is 2-4 s (fresh prompts: no prompt-cache reuse of the system prompt
+ prefill, which the repeated-prompt measurements above do get).
+
+Reproduce
+---------
+ make up SMART=1
+ export API_KEY=<grader key from scripts/mint_api_key.py>
+ ALB_IDLE_TIMEOUT_S=180 scripts/measure_pools.sh results/local-pools "1 2 4" 2
+ ALB_IDLE_TIMEOUT_S=180 make up SMART=1   # smart back at its default 1 slot
+ python3 scripts/compare_pools.py --url http://127.0.0.1:8080

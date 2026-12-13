@@ -1,0 +1,4 @@
+smart slots=1 make-up-to-ready=50s container_started=2026-12-13T07:26:23.005583454Z first_ready_line=""
+smart slots=2 make-up-to-ready=18s container_started=2026-12-13T07:30:51.733146706Z first_ready_line=""
+smart slots=4 make-up-to-ready=21s container_started=2026-12-13T07:34:50.441888174Z first_ready_line=""
+smart slots=2 make-up-to-ready=40s container_started=2026-12-13T07:39:56.646411333Z first_ready_line=""
