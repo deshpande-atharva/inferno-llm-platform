@@ -74,6 +74,8 @@ def test_api_behavior_is_uncached_uncompressed_and_reaches_the_alb(template):
     assert alb_origin["CustomOriginConfig"]["OriginProtocolPolicy"] == "http-only"
     # The site itself: S3 through Origin Access Control, page rewrite on viewer request.
     assert cfg["DefaultCacheBehavior"]["FunctionAssociations"][0]["EventType"] == "viewer-request"
+    # The UI's JS budget is gzipped bytes: CloudFront must compress the site.
+    assert cfg["DefaultCacheBehavior"]["Compress"] is True
     template.resource_count_is("AWS::CloudFront::OriginAccessControl", 1)
     template.has_resource_properties("AWS::S3::Bucket", {
         "PublicAccessBlockConfiguration": Match.object_like({"BlockPublicAcls": True, "RestrictPublicBuckets": True}),
