@@ -39,7 +39,7 @@ from app.inference_client import InferenceClient, parse_prometheus
 from app.jwt_auth import JwksCache, JwtVerifier, looks_like_jwt
 from app.metrics import Metrics, log
 from app.pipeline import ChatPipeline, error
-from app.pools import FAST, Pool, PoolHealth, PoolRouter, PoolSpec, pool_specs
+from app.pools import FAST, POOL_NAMES, Pool, PoolHealth, PoolRouter, PoolSpec, pool_specs
 from app.ratelimit import (
     FailModeRateLimiter,
     InMemoryRateLimiter,
@@ -368,23 +368,43 @@ def create_app(settings: Settings | None = None, redis_client=None,
                      "max_tokens_policy": settings.max_tokens_policy,
                      "max_input_tokens": settings.max_input_tokens,
                      "title_words": settings.conversation_title_words},
-            # Phase 6 adds the smart pool and the request field that picks it.
-            "models": [{"id": "fast", "available": True}, {"id": "smart", "available": False}],
+            # Phase 6: the pools the request field `model` picks. available = configured
+            # and healthy; with gpu_fallback=cpu an unavailable smart still answers (from fast).
+            "models": [model_info(name) for name in POOL_NAMES],
+            "gpu_fallback": settings.gpu_fallback,
         }
 
-    async def inference_live() -> dict:
-        """llama-server's own gauges, read now (one cheap GET per admin poll)."""
+    def model_info(name: str) -> dict:
+        if not pools.configured(name):
+            return {"id": name, "available": False, "reason": "not_configured", "slots": 0}
+        pool = pools[name]
+        return {"id": name, "available": pool.health.up, "reason": pool.health.reason,
+                "slots": pool.spec.slots * pool.spec.count}
+
+    async def inference_live(pool: Pool) -> dict:
+        """llama-server's own gauges, read now (one cheap GET per pool per admin poll)."""
         out: dict = {"slots_busy": None, "requests_queued": None, "inference_up": False}
         try:
-            resp = await state["http"].get(settings.inference_url + "/metrics", timeout=2.0)
+            resp = await state["http"].get(pool.spec.url + "/metrics", timeout=2.0,
+                                           headers=pool.spec.upstream_headers)
             if resp.status_code == 200:
                 prom = parse_prometheus(resp.text)
                 out["inference_up"] = True
                 out["slots_busy"] = prom.get("llamacpp:requests_processing")
                 out["requests_queued"] = prom.get("llamacpp:requests_deferred")
         except httpx.HTTPError as exc:
-            log(event="admin_stats_inference_failed", error=type(exc).__name__)
+            log(event="admin_stats_inference_failed", pool=pool.name, error=type(exc).__name__)
         return out
+
+    async def pool_live(pool: Pool) -> dict:
+        try:
+            in_flight = await pool.admission.in_flight()
+        except REDIS_ERRORS as exc:
+            redis_health.failed("admin_in_flight", exc)
+            in_flight = None
+        return {**await inference_live(pool), "slots_total": pool.spec.slots * pool.spec.count,
+                "in_flight": in_flight, "admission_limit": pool.spec.admission_limit,
+                "healthy": pool.health.up}
 
     @app.get("/v1/admin/stats")
     async def admin_stats(authorization: str | None = Header(default=None)):
@@ -396,11 +416,7 @@ def create_app(settings: Settings | None = None, redis_client=None,
         except AuthError as exc:
             return auth_failure(exc, "/v1/admin/stats")
         metrics.emit(AdminStatsRequests=1)
-        try:
-            in_flight = await admission.in_flight()
-        except REDIS_ERRORS as exc:
-            redis_health.failed("admin_in_flight", exc)
-            in_flight = None
+        live = {pool.name: await pool_live(pool) for pool in pools}
         window = await stats.read(settings.admin_stats_window_min, settings.admin_stats_top_users)
         if window is not None:
             for row in window["users"]:
@@ -410,12 +426,11 @@ def create_app(settings: Settings | None = None, redis_client=None,
                                     if rate_limiter.enabled else None)
         return {
             "now": time.time(),
+            # Top-level gauges: the fast pool (the pre-Phase-6 shape); every pool under "pools".
             "live": {
-                **await inference_live(),
-                "slots_total": settings.inference_slots * settings.inference_count,
-                "in_flight": in_flight,
-                "admission_limit": settings.admission_limit,
+                **{k: v for k, v in live[FAST].items() if k != "healthy"},
                 "redis_degraded": redis_health.degraded,
+                "pools": live,
             },
             "stats_enabled": stats.enabled,
             "stats_available": window is not None,

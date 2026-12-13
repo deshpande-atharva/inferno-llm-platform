@@ -256,7 +256,7 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
                                   else result.output_tokens + TEMPLATE_TOKENS_PER_MESSAGE)
                         turn.append(Message(answer_id, "assistant", result.text, tokens, now,
                                             truncated=result.truncated, truncated_reason=result.truncated_reason,
-                                            blocked=result.blocked))
+                                            blocked=result.blocked, model=result.model))
                     t1 = time.perf_counter()
                     saved = await repo.append_turn(uid, conv_id, turn)
                     metrics.emit(ConversationTurns=1)
