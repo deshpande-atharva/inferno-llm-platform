@@ -72,7 +72,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
     if not url.split("://", 1)[-1]:
         print("no URL for {}: set EVAL_URL (or ALB_DNS) or pass --url".format(model.key))
         return 2
-    qs = questions.load()
+    qs_all = qs = questions.load()
     if args.ids:
         wanted = set(args.ids.split(","))
         qs = [q for q in qs if q.id in wanted]
@@ -80,7 +80,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
     with httpx.Client(timeout=timeout, headers=api_headers()) as client:
         target = targets.make_target(model.target.kind, client, url, model.target.pool)
         try:
-            out = collect.collect(model, target, url, qs, repeats=args.repeats, fresh=args.fresh)
+            out = collect.collect(model, target, url, qs, repeats=args.repeats, fresh=args.fresh, qs_all=qs_all)
         except collect.StaleAnswers as exc:
             print(exc)
             return 2

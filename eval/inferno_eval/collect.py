@@ -61,6 +61,13 @@ def file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def prompts_sha256(qs: list[Question]) -> str:
+    """What was ASKED: id, prompt, max_tokens. Grader fixes (a wrong forbidden word,
+    a regex) do not change the answers, so they must not invalidate them."""
+    asked = [[q.id, q.prompt, q.max_tokens] for q in sorted(qs, key=lambda q: q.id)]
+    return hashlib.sha256(json.dumps(asked, ensure_ascii=True).encode()).hexdigest()
+
+
 @dataclass(frozen=True)
 class Job:
     question: Question
@@ -96,16 +103,17 @@ class StaleAnswers(RuntimeError):
 
 def collect(model: ModelSpec, target: Target, url: str, qs: list[Question], *, repeats: int = 1,
             results: Path = RESULTS_DIR, sleep: Callable[[float], None] = time.sleep,
-            log: Callable[[str], None] = print, fresh: bool = False) -> Path:
+            log: Callable[[str], None] = print, fresh: bool = False,
+            qs_all: list[Question] | None = None) -> Path:
     out = answers_path(model.key, results)
     out.parent.mkdir(parents=True, exist_ok=True)
     meta_path = out.with_suffix(".meta.json")
     if out.exists() and meta_path.exists():
-        old = json.loads(meta_path.read_text()).get("questions_sha256")
-        if old != file_sha256(QUESTIONS_PATH):
+        old = json.loads(meta_path.read_text()).get("prompts_sha256")
+        if old != prompts_sha256(qs_all or qs):
             if not fresh:
                 raise StaleAnswers(
-                    "{} was collected for another questions.jsonl (sha256 {}...); use --fresh to start over "
+                    "{} was collected for other prompts (prompts sha256 {}...); use --fresh to start over "
                     "(the old files are kept as *.old)".format(out, str(old)[:12]))
             for p in (out, meta_path):
                 p.replace(p.with_name(p.name + ".old"))
@@ -119,7 +127,8 @@ def collect(model: ModelSpec, target: Target, url: str, qs: list[Question], *, r
         "target": {"kind": model.target.kind, "url": url, "pool": model.target.pool},
         "sampling": ("gateway production settings (temperature 0.7, top-p 0.8, top-k 20, thinking off)"
                      if model.target.kind == "gateway" else dict(CANDIDATE_SAMPLING, enable_thinking=False)),
-        "questions_sha256": file_sha256(QUESTIONS_PATH), "repeats": repeats,
+        "questions_sha256": file_sha256(QUESTIONS_PATH), "prompts_sha256": prompts_sha256(qs_all or qs),
+        "repeats": repeats,
         "variance_ids": list(VARIANCE_IDS),
     })
     session = {"git_sha": git_sha(), "started": datetime.now(UTC).isoformat(timespec="seconds"),
