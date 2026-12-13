@@ -40,6 +40,8 @@ SERVICE_DIRS = {
     "Gateway": "gateway",
     "Inference": "inference",
     "ModelFetcher": "model_fetcher",
+    # Phase 6: the smart pool's llama-server on GPU (built only with -c gpu_enabled=true).
+    "InferenceGpu": "inference_gpu",
 }
 SERVICES_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "services")
 # The UI's static export (cd frontend && npm run build). Optional at synth time.
