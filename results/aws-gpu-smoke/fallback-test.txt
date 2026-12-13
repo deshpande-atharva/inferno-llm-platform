@@ -1,0 +1,12 @@
+Fallback test (gpu_fallback=cpu), 2026-12-13 UTC
+19:18:52  ecs UpdateService desiredCount=0 on the GPU service (autoscaling off, nothing scales it back)
+19:18:57  smart request: model=smart, fallback=false (task still draining)
+19:19:13  smart request: model=fast, fallback=true  (21 s after scale-to-0)
+          streaming smart request: done event {"model": "fast", "fallback": true}
+Gateway log (CloudWatch, LlmServingStack-GatewayLogs):
+  {"event": "pool_fallback", "user_id": "smoke", "model": "smart", "served": "fast", "reason": "down", "upstream_status": null, "ts": 1797189552.653}
+  {"event": "pool_fallback", "user_id": "smoke", "model": "smart", "served": "fast", "reason": "down", "upstream_status": null, "ts": 1797189574.216}
+UI mapping (frontend/src/components/chat/MessageView.tsx modelBadgeCopy): reason "down" -> badge
+"Fast (Smart unavailable)" ("full" -> "Fast (Smart was busy)"). /v1/chat carries only model +
+fallback (professor's body unchanged); the reason goes to the conversation endpoint, which needs a
+signed-in user, and the UI was not deployed (web_enabled=false), so the badge was not rendered on AWS.

@@ -86,6 +86,8 @@ def test_managed_instances_capacity_provider(gpu):
                 "InstanceRequirements": {
                     "AllowedInstanceTypes": ["g4dn.xlarge"],
                     "AcceleratorCount": {"Min": 1},
+                    # Required by ECS when AcceleratorCount.Min > 0 (first AWS deploy failed without it).
+                    "AcceleratorTypes": ["gpu"],
                     "AcceleratorManufacturers": ["nvidia"],
                     "VCpuCount": {"Min": 4},
                     "MemoryMiB": {"Min": 16384},
@@ -176,3 +178,90 @@ def test_gpu_service_dir_is_explicit():
     assert stack.SERVICE_DIRS["InferenceGpu"] == "inference_gpu"
     root = os.path.join(os.path.dirname(__file__), "..", "..", "services", "inference_gpu", "Dockerfile")
     assert os.path.exists(root)
+
+
+# --- Phase 9 fixes from the AWS GPU smoke test (2026-12-13) -------------------
+
+def container_env(template: Template, name: str) -> dict:
+    for task in template.find_resources("AWS::ECS::TaskDefinition").values():
+        for c in task["Properties"]["ContainerDefinitions"]:
+            if c["Name"] == name:
+                return {e["Name"]: e["Value"] for e in c.get("Environment", [])}
+    raise AssertionError("no container " + name)
+
+
+def test_capacity_provider_pins_idle_scale_in(gpu):
+    gpu.has_resource_properties("AWS::ECS::CapacityProvider", {
+        "ManagedInstancesProvider": {"InfrastructureOptimization": {"ScaleInAfter": 300}},
+    })
+
+
+def test_scale_in_after_is_a_spec_knob():
+    t = synth(gpu_enabled="true", gpu_scale_in_after_s="0", gpu_idle_host_alarm_minutes="5")
+    t.has_resource_properties("AWS::ECS::CapacityProvider", {
+        "ManagedInstancesProvider": {"InfrastructureOptimization": {"ScaleInAfter": 0}},
+    })
+
+
+@pytest.mark.parametrize("value", ["-2", "3601"])
+def test_scale_in_after_range(value):
+    with pytest.raises(ValueError, match="gpu_scale_in_after_s"):
+        synth(gpu_enabled="true", gpu_scale_in_after_s=value)
+
+
+def test_never_scaling_in_is_refused_with_the_alarm():
+    with pytest.raises(ValueError, match="-1 keeps idle GPU hosts"):
+        synth(gpu_enabled="true", gpu_scale_in_after_s="-1")
+
+
+def test_smart_target_group_deregistration_delay_30s(gpu):
+    """30 s: the longest in-flight smart request (512 tokens at ~21 tok/s, full load) is 24 s."""
+    (rule,) = gpu.find_resources("AWS::ElasticLoadBalancingV2::ListenerRule").values()
+    tg_id = rule["Properties"]["Actions"][0]["TargetGroupArn"]["Ref"]
+    attrs = gpu.find_resources("AWS::ElasticLoadBalancingV2::TargetGroup")[tg_id]["Properties"]["TargetGroupAttributes"]
+    assert {"Key": "deregistration_delay.timeout_seconds", "Value": "30"} in attrs
+
+
+def test_warmup_env_on_both_pools(gpu):
+    fast, smart = container_env(gpu, "Inference"), container_env(gpu, "InferenceGpu")
+    assert (fast["LLAMA_WARMUP"], fast["INFERENCE_POOL"], fast["LLAMA_WARMUP_TIMEOUT_S"]) == ("1", "fast", "240")
+    assert (smart["LLAMA_WARMUP"], smart["INFERENCE_POOL"], smart["LLAMA_WARMUP_TIMEOUT_S"]) == ("1", "smart", "600")
+    assert fast["METRIC_NAMESPACE"] == smart["METRIC_NAMESPACE"] == "INFO7375/LLM"
+
+
+def test_warmup_can_be_turned_off():
+    t = synth(gpu_enabled="true", inference_warmup="false")
+    assert container_env(t, "Inference")["LLAMA_WARMUP"] == "0"
+    assert container_env(t, "InferenceGpu")["LLAMA_WARMUP"] == "0"
+    with pytest.raises(ValueError, match="inference_warmup"):
+        synth(inference_warmup="yes")
+
+
+def test_idle_gpu_host_alarm(gpu):
+    alarms = gpu.find_resources("AWS::CloudWatch::Alarm", {"Properties": {"Threshold": 1}})
+    (alarm,) = [a["Properties"] for k, a in alarms.items() if "GpuIdleHost" in k]
+    assert (alarm["EvaluationPeriods"], alarm["DatapointsToAlarm"]) == (15, 15)
+    assert alarm["ComparisonOperator"] == "GreaterThanOrEqualToThreshold"
+    assert alarm["TreatMissingData"] == "notBreaching"
+    by_id = {m["Id"]: m for m in alarm["Metrics"]}
+    assert by_id["expr_1"]["Expression"] == "IF(desired == 0 AND hosts > 0, hosts, 0)"
+    assert by_id["hosts"]["MetricStat"]["Metric"]["MetricName"] == "ContainerInstanceCount"
+    assert by_id["desired"]["MetricStat"]["Metric"]["MetricName"] == "DesiredTaskCount"
+    assert len(alarm["AlarmActions"]) == 1
+    gpu.resource_count_is("AWS::SNS::Topic", 1)
+    gpu.resource_count_is("AWS::SNS::Subscription", 0)
+
+
+def test_alert_email_subscribes(gpu):
+    t = synth(gpu_enabled="true", alert_email="ops@example.com")
+    t.has_resource_properties("AWS::SNS::Subscription", {"Protocol": "email", "Endpoint": "ops@example.com"})
+
+
+def test_alarm_must_outlast_a_normal_scale_in():
+    with pytest.raises(ValueError, match="gpu_idle_host_alarm_minutes"):
+        synth(gpu_enabled="true", gpu_scale_in_after_s="600", gpu_idle_host_alarm_minutes="10")
+
+
+def test_no_alarm_or_topic_without_gpu(cpu_only):
+    cpu_only.resource_count_is("AWS::SNS::Topic", 0)
+    assert not [k for k in cpu_only.find_resources("AWS::CloudWatch::Alarm") if "GpuIdleHost" in k]

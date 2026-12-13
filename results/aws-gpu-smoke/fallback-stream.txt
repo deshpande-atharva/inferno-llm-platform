@@ -1,0 +1,4 @@
+data: {"type": "delta", "text": "**Blue**"}
+
+data: {"type": "done", "output_tokens": 4, "thinking_tokens": 0, "ttft_ms": 166.8, "total_ms": 404.0, "tokens_per_second": 16.87, "model": "fast", "fallback": true}
+

@@ -1,0 +1,73 @@
+AWS GPU smoke test - SUMMARY
+Date: 2026-12-13 (UTC). Region us-east-1. Branch gpu-smoke-test. Time box 2 h; used 51 min
+(first deploy 18:39:40 -> destroy done 19:30:11).
+Goal: prove the GPU path works end to end (not full measurement; that is Phase 9).
+
+RESULT: PASS. The smart pool (Qwen3.5-9B Q4_K_M on a g4dn.xlarge T4 via ECS Managed Instances)
+deployed, went healthy, served non-streaming and streaming chats through the public ALB, ran
+fully on the GPU, and the gateway fell back to fast when smart was scaled to 0. Stack destroyed,
+nothing billable left. Estimated session cost ~$0.45.
+
+Deploy (cdk deploy LlmServingStack, image assets built locally):
+  -c gpu_enabled=true -c gpu_instance_type=g4dn.xlarge -c gpu_capacity=on_demand
+  -c model_key_smart=9b -c inference_count_smart=1 -c inference_min_count_smart=1
+  -c inference_max_count_smart=1 -c inference_count=1 -c inference_min_count=1
+  -c inference_max_count=1 -c inference_autoscaling=false -c auth_mode=none
+  -c safety_mode=layered -c alb_idle_timeout_s=180 -c web_enabled=false
+  Attempt 1 FAILED (18:54): ECS CreateCapacityProvider 400 "non-zero accelerator count but no
+  accelerator types". Fixed in cdk/inferno_constructs/gpu_pool.py (accelerator_types=[GPU]) +
+  test, commit 0a30564. Attempt 2 OK: 618 s (18:59:22 -> 19:10:01).
+
+Pre-flight: caller atharva-cli; quota "Running On-Demand G and VT instances" = 8 vCPU;
+  2B in S3 (1,280,835,840 B); 9B downloaded from unsloth/Qwen3.5-9B-GGUF, sha256
+  03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8 = Hugging Face, 5,680,522,464 B,
+  uploaded with scripts/seed.py in 288 s; cdk synth OK.
+
+Checks                                                     Result   File
+1. GPU task healthy + cold-start timeline                   PASS     cold-start-timeline.txt
+   task created -> healthy 333 s: launch+boot 94 s, image pulls 108 s (model download 55.1 s
+   at 103 MB/s runs inside it), start 15 s, model load 63 s, health checks 54 s.
+   FIRST request then took 116 s (CUDA JIT for sm_75; 120 MB ComputeCache). After that
+   TTFT 79-114 ms. Task created -> first fast answer ~7.5 min.
+2. GPU offload + versions                                   PASS     gpu-offload-evidence.txt,
+   llama-server --list-devices: CUDA0 Tesla T4; VRAM 5,811 MiB used     versions.txt,
+   of 15,360; 97-98% GPU util at 68-71 W (70 W cap) during decode.      nvidia-smi.txt,
+   Driver 580.178.04 (CUDA 13.0), container CUDA runtime 12.8,          llama-server-gpu.log,
+   llama.cpp build 12973. (Our log verbosity hides the "offloaded       model-fetcher-gpu.log
+   N/N layers" line; VRAM + util + device list prove it instead.)
+3. One fast + one smart chat via public ALB                 PASS     chat-fast.json, chat-smart*.json
+   fast 13.0 tok/s; smart 37.6-38.9 tok/s; no thinking tokens; blocked=false.
+4. Streaming                                                PASS     stream-smart.txt, stream-fast.txt
+   smart TTFT 243 ms, 40.0 tok/s; fast TTFT 735 ms; deltas + done event.
+5. measure_throughput --slots 4 (200 tokens)                PASS     throughput-{smart,fast}.{txt,json}
+                         single TTFT / tok/s    4 at once aggregate   per request   Little max
+   smart (9B, T4)        106 ms / 38.1          80.6 tok/s            9.9 s         0.40 req/s
+   fast  (2B, Fargate)   189 ms / 12.7          18.7 tok/s            42.7 s        0.09 req/s
+   0 failed requests in both runs.
+6. Fallback (smart scaled to 0)                             PASS     fallback-test.txt, fallback-*.
+   21 s after desiredCount=0: {"model":"fast","fallback":true} (non-stream and stream done
+   event); gateway log pool_fallback reason "down" = UI badge "Fast (Smart unavailable)".
+   The badge itself was not rendered (UI not deployed; the conversation API needs sign-in).
+7. Teardown                                                 PASS     teardown-check.txt
+   cdk destroy 19:21:10 -> 19:30:11. No EC2 instances (checked plain, by id, by
+   AmazonECSManaged tag), NAT gateways, load balancers, ECS clusters/services, ElastiCache,
+   EIPs or non-default VPCs remain. 2 retained GPU log groups deleted.
+
+Findings (details and fixes: docs/REFERENCE_SPEC.md "Phase 9 (partial)"):
+ F1 AcceleratorTypes required by ECS Managed Instances (fixed, tested).
+ F2 First-request CUDA JIT: +116 s after the target is already healthy. Scenario E risk.
+    Implemented after the run (not yet on AWS): SPEC inference_warmup, one loopback generation
+    before llama-server listens (both pools). Phase 9 verifies.
+ F3 Scale-to-0 does not terminate the host with the task. Measured: host terminated by ECS
+    idle scale-in 41 s after the task stopped (2 min 35 s after the scale-to-0 call), but the
+    delay is an undocumented default (scaleInAfter unset). Implemented after the run (not yet
+    on AWS): SPEC gpu_scale_in_after_s = 300 (CFN override), alarm GpuIdleHostAlarm (GPU host
+    running 15 min while smart desires 0) + SNS topic. The GPU deregistration delay was already
+    30 s: the 102 s stop is 30 s drain + container stop. Worst case without the fix: $4.54/night.
+ F4 A plain DescribeInstances did not list the Managed Instances host; query by id or tag.
+ F5 g4dn.xlarge has VRAM headroom (5.8 of 15.4 GB used): try inference_slots_smart=8 in Phase 9.
+
+Session cost estimate: GPU host 18.4 min ~$0.17; other infra ~30 min ~$0.18; failed attempt
+ ~$0.05; NAT data + EBS < $0.05. Total ~$0.45 (range $0.40-0.60). Confirm in Cost Explorer
+ after ~24 h. Kept: S3 9B model (~$0.13/month), ECR CDK assets (+3.1 GB today, ~$0.31/month).
+ Pre-existing, untouched: CloudFormation stack Week7CdnEdgeStack in DELETE_FAILED.

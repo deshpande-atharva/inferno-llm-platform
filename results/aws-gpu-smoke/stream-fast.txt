@@ -1,0 +1,12 @@
+1797189228.442 data: {"type": "delta", "text": "On"}
+1797189228.447 
+1797189228.590 data: {"type": "delta", "text": "e, two, t"}
+1797189228.595 
+1797189228.747 data: {"type": "delta", "text": "hree, "}
+1797189228.751 
+1797189228.904 data: {"type": "delta", "text": "fou"}
+1797189228.908 
+1797189229.060 data: {"type": "delta", "text": "r, five, six, seven, eight, nine, ten."}
+1797189229.065 
+1797189229.069 data: {"type": "done", "output_tokens": 21, "thinking_tokens": 0, "ttft_ms": 734.9, "total_ms": 2306.9, "tokens_per_second": 13.36, "model": "fast", "fallback": false}
+1797189229.074 

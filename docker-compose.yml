@@ -145,6 +145,9 @@ services:
       LLAMA_PARALLEL: "${INFERENCE_SLOTS:-4}"
       LLAMA_CTX: "${INFERENCE_CTX:-8192}"
       LLAMA_THREADS: "${INFERENCE_THREADS:-4}"
+      LLAMA_WARMUP: "${INFERENCE_WARMUP:-true}"
+      LLAMA_WARMUP_TIMEOUT_S: "${HEALTH_GRACE_S:-240}"
+      INFERENCE_POOL: "fast"
     volumes:
       - ./models:/models:ro
 
@@ -159,6 +162,9 @@ services:
       LLAMA_PARALLEL: "${INFERENCE_SLOTS_SMART:-1}"
       LLAMA_CTX: "${INFERENCE_CTX_SMART:-8192}"
       LLAMA_THREADS: "${INFERENCE_THREADS_SMART:-4}"
+      LLAMA_WARMUP: "${INFERENCE_WARMUP:-true}"
+      LLAMA_WARMUP_TIMEOUT_S: "${HEALTH_GRACE_S:-240}"
+      INFERENCE_POOL: "smart"
     volumes:
       - ./models:/models:ro
 
