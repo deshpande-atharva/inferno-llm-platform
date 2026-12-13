@@ -5,6 +5,10 @@
 #   ALB_NAME            public | internal (tag in the access log)
 #   ALB_LISTEN_PORT     port inside the container
 #   ALB_UPSTREAM        target, e.g. http://gateway:8000 or http://inference:8080
+#   ALB_UPSTREAM_SMART  Phase 6: target for requests with header X-Model-Pool: smart
+#                       (the AWS internal listener rule: header -> GPU target group).
+#                       Any other value or no header -> ALB_UPSTREAM (the default
+#                       action). Set it to ALB_UPSTREAM when there is no second pool.
 #   ALB_IDLE_TIMEOUT_S  SPEC alb_idle_timeout_s: max SILENCE (no bytes) on a
 #                       connection before it is closed. Like the ALB, it is an
 #                       idle timeout, not a total one: a stream that keeps
@@ -15,13 +19,22 @@
 #     upstream connection is dropped (the target is NOT told to stop working)
 #   - upstream unreachable -> 502
 #   - responses are passed through unbuffered (SSE streams flow token by token)
-# What does not: no health-check-driven target registration, a single target.
+# What does not: no health-check-driven target registration, one target per pool.
+# A smart target that is not running (no `smart` profile) cannot be resolved ->
+# 502, which the gateway treats as "smart pool down" (gpu_fallback).
 
 log_format alb_json escape=json
     '{"component":"alb","alb":"${ALB_NAME}","ts":$msec,"status":$status,'
     '"request_time":$request_time,"upstream_status":"$upstream_status",'
     '"upstream_response_time":"$upstream_response_time",'
-    '"method":"$request_method","uri":"$uri","bytes_sent":$bytes_sent}';
+    '"method":"$request_method","uri":"$uri","bytes_sent":$bytes_sent,'
+    '"pool":"$http_x_model_pool"}';
+
+# Phase 6 listener rule: X-Model-Pool: smart -> the smart pool, anything else -> default.
+map $http_x_model_pool $alb_pool_upstream {
+    smart   ${ALB_UPSTREAM_SMART};
+    default ${ALB_UPSTREAM};
+}
 
 # Health checks and metric polls would drown out the real traffic in the log.
 map $uri $alb_loggable {
@@ -39,7 +52,7 @@ server {
     # nginx start before its target and follow it when the target container is
     # recreated with a new IP (break scenarios recreate containers).
     resolver 127.0.0.11 valid=10s ipv6=off;
-    set $alb_upstream ${ALB_UPSTREAM};
+    set $alb_upstream $alb_pool_upstream;
 
     access_log /dev/stdout alb_json if=$alb_loggable;
 

@@ -20,8 +20,16 @@
 #     --env-file .env.local up --build
 #   On a Mac the full profile runs amd64 llama.cpp under emulation: VERY slow.
 #
+# SMART profile (Phase 6, `make up SMART=1`): a second llama-server
+# "inference-smart" with the bigger model (MODEL_FILE_SMART), reached through the
+# SAME internal-alb with header X-Model-Pool: smart (the AWS listener rule). The
+# Makefile then sets INFERENCE_URL_SMART=http://internal-alb:8080 for the gateway.
+# On a Mac, run a second native llama-server instead and set INFERENCE_URL_SMART
+# in .env.local (e.g. http://host.docker.internal:8082).
+#
 # Host ports: 8080 public ALB, 8000 gateway (direct, bypasses the ALB),
-# 8081 llama-server (direct, debugging only), 6379 redis, 8002 dynamodb-local.
+# 8081 llama-server (direct, debugging only), 8082 smart llama-server (direct),
+# 6379 redis, 8002 dynamodb-local.
 # API keys live in dynamodb-local (persistent volume): python3 scripts/mint_api_key.py
 services:
   gateway:
@@ -30,6 +38,13 @@ services:
       - "8000:8000"
     environment:
       INFERENCE_URL: "${INFERENCE_URL:-http://host.docker.internal:8080}"
+      # Phase 6 model pools (cdk/stack.py DEFAULTS *_smart, gpu_fallback). Empty URL = no smart pool.
+      INFERENCE_URL_SMART: "${INFERENCE_URL_SMART:-}"
+      INFERENCE_SLOTS_SMART: "${INFERENCE_SLOTS_SMART:-2}"
+      INFERENCE_COUNT_SMART: "${INFERENCE_COUNT_SMART:-1}"
+      INFERENCE_CTX_SMART: "${INFERENCE_CTX_SMART:-8192}"
+      GPU_FALLBACK: "${GPU_FALLBACK:-cpu}"
+      POOL_HEALTH_POLL_S: "${POOL_HEALTH_POLL_S:-5}"
       INFERENCE_READ_TIMEOUT_S: "${INFERENCE_READ_TIMEOUT_S:-60}"
       SAFETY_MODE: "${SAFETY_MODE:-off}"
       # Phase 3c safety (same names and defaults as cdk/stack.py DEFAULTS)
@@ -133,6 +148,20 @@ services:
     volumes:
       - ./models:/models:ro
 
+  # Phase 6: the smart pool (bigger model, own slots). Same image as inference.
+  inference-smart:
+    profiles: ["smart"]
+    build: ./services/inference
+    ports:
+      - "127.0.0.1:8082:8080"
+    environment:
+      MODEL_PATH: "/models/${MODEL_FILE_SMART:-Qwen3.5-4B-Q4_K_M.gguf}"
+      LLAMA_PARALLEL: "${INFERENCE_SLOTS_SMART:-2}"
+      LLAMA_CTX: "${INFERENCE_CTX_SMART:-8192}"
+      LLAMA_THREADS: "${INFERENCE_THREADS_SMART:-4}"
+    volumes:
+      - ./models:/models:ro
+
   # Stand-in for the INTERNAL ALB (gateway -> inference), same idle timeout as
   # the public one, like the single alb_idle_timeout_s SPEC value in CDK.
   internal-alb:
@@ -142,6 +171,8 @@ services:
       ALB_NAME: "internal"
       ALB_LISTEN_PORT: "8080"
       ALB_UPSTREAM: "http://inference:8080"
+      # Phase 6: X-Model-Pool: smart -> here (resolved per request: absent = 502 = pool down)
+      ALB_UPSTREAM_SMART: "http://inference-smart:8080"
       ALB_IDLE_TIMEOUT_S: "${ALB_IDLE_TIMEOUT_S:-60}"
     volumes:
       - ./local/alb/default.conf.template:/etc/nginx/templates/default.conf.template:ro

@@ -11,6 +11,12 @@ scripts/break_scenarios.py --local, so they all talk to the same containers.
 
 MACHINE defaults to mac on macOS (Darwin) and windows everywhere else.
 
+SMART=1 (Phase 6, windows): adds --profile smart (the inference-smart container,
+the 4B model); the Makefile then gives the gateway
+INFERENCE_URL_SMART=http://internal-alb:8080 (header-routed like the AWS ALB).
+On mac the smart pool is a second native llama-server: set INFERENCE_URL_SMART
+in .env.local instead.
+
 Env files, later ones win:
   .env.local     (per-machine SPEC values, git-ignored; falls back to
                   .env.local.example when it does not exist)
@@ -22,6 +28,7 @@ CLI (used by the Makefile):
   python3 scripts/local_stack.py args      -> compose arguments, one line
   python3 scripts/local_stack.py url       -> base URL the load tests should hit
   python3 scripts/local_stack.py inference-url -> llama-server, straight (readiness checks)
+  python3 scripts/local_stack.py smart-url -> the smart llama-server, straight (SMART=1)
 """
 
 from __future__ import annotations
@@ -51,6 +58,19 @@ INFERENCE_URLS = {
     "windows": "http://127.0.0.1:8081",
     "mac": "http://127.0.0.1:8080",
 }
+# Phase 6: the smart pool's llama-server, straight (windows: inference-smart's 8080
+# on 127.0.0.1:8082; mac: a second native llama-server, by convention on :8082).
+SMART_URLS = {
+    "windows": "http://127.0.0.1:8082",
+    "mac": "http://127.0.0.1:8082",
+}
+# What the gateway container uses for the smart pool with SMART=1 on windows.
+SMART_GATEWAY_URL = "http://internal-alb:8080"
+
+
+def smart_enabled(env: dict | None = None) -> bool:
+    env = os.environ if env is None else env
+    return env.get("SMART", "").strip().lower() in ("1", "true", "yes")
 
 ENV_LOCAL = ".env.local"
 ENV_EXAMPLE = ".env.local.example"
@@ -75,10 +95,12 @@ def env_files(root: Path = REPO_ROOT) -> list[str]:
     return files
 
 
-def compose_args(machine: str, root: Path = REPO_ROOT) -> list[str]:
+def compose_args(machine: str, root: Path = REPO_ROOT, env: dict | None = None) -> list[str]:
     """Arguments that go between `docker compose` and the subcommand."""
     if machine == "windows":
         args = ["-f", "docker-compose.yml", "-f", "docker-compose.windows.yml", "--profile", "full"]
+        if smart_enabled(env):
+            args += ["--profile", "smart"]
     elif machine == "mac":
         args = ["-f", "docker-compose.yml", "--profile", "deps"]
     else:
@@ -102,9 +124,9 @@ def inference_url(machine: str | None = None) -> str:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[1] not in ("machine", "args", "url", "inference-url"):
+    if len(argv) != 2 or argv[1] not in ("machine", "args", "url", "inference-url", "smart-url"):
         print(__doc__.strip().splitlines()[0])
-        print("usage: local_stack.py machine|args|url|inference-url", file=sys.stderr)
+        print("usage: local_stack.py machine|args|url|inference-url|smart-url", file=sys.stderr)
         return 2
     machine = detect_machine()
     if argv[1] == "machine":
@@ -113,6 +135,8 @@ def main(argv: list[str]) -> int:
         print(" ".join(compose_args(machine)))
     elif argv[1] == "inference-url":
         print(inference_url(machine))
+    elif argv[1] == "smart-url":
+        print(SMART_URLS[machine])
     else:
         print(base_url(machine))
     return 0

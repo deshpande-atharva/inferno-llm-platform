@@ -66,3 +66,12 @@ def test_frontend_server_compresses_text_assets():
     types = re.search(r"^\s*gzip_types ([^;]+);", conf, re.M)
     assert types and "application/javascript" in types.group(1) and "text/css" in types.group(1)
     assert "expires" not in conf  # one Cache-Control header per response
+
+
+def test_internal_alb_routes_the_smart_pool_by_header():
+    """Phase 6: same rule as the AWS internal listener (X-Model-Pool: smart)."""
+    internal = (ROOT / "local/alb/default.conf.template").read_text()
+    assert "map $http_x_model_pool $alb_pool_upstream" in internal
+    rule = internal.split("map $http_x_model_pool $alb_pool_upstream {", 1)[1].split("\n}", 1)[0]
+    assert "smart   ${ALB_UPSTREAM_SMART};" in rule and "default ${ALB_UPSTREAM};" in rule
+    assert "set $alb_upstream $alb_pool_upstream;" in internal
