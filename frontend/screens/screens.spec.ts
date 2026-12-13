@@ -5,12 +5,12 @@ import { idle, login, send } from "../e2e/helpers";
 
 // Design review screenshots on the seeded demo account (make demo-seed first;
 // `make shots` does both). Every screen x desktop/mobile x light/dark.
-const ROUND = process.env.SHOTS_ROUND ?? "round3";
+const ROUND = process.env.SHOTS_ROUND ?? "round4";
 const DIR = path.resolve(__dirname, "../../results/ui", ROUND);
 // Not test-results/: Playwright empties that folder when a run starts.
 const IDS_FILE = path.resolve(__dirname, "../.cache/demo-conversations.json");
 
-type DemoIds = Record<"code" | "cap" | "long" | "email" | "truncated" | "table", string>;
+type DemoIds = Record<"code" | "cap" | "long" | "email" | "truncated" | "table" | "models", string>;
 
 function demoIds(): DemoIds {
   if (!fs.existsSync(IDS_FILE)) throw new Error(`${IDS_FILE} missing: run make demo-seed first`);
@@ -83,6 +83,12 @@ test("chat screens", async ({ page }) => {
 
   await openConversation(page, ids.table);
   await shot(page, "07-table");
+
+  // Phase 6: one answer per model badge state (seeded): Fast, Smart, Fast (Smart was busy).
+  await openConversation(page, ids.models);
+  await expect(page.getByTestId("model-badge")).toHaveCount(3);
+  await expect(page.locator('[data-testid="model-badge"][data-fallback="full"]')).toBeVisible();
+  await shot(page, "11-model-badges");
 
   // Error card: the gateway's exact per-user 429 body, served by a route stub so
   // every theme/viewport gets the same card (the real 429 is in e2e/inferno.spec.ts).

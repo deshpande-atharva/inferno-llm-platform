@@ -50,6 +50,7 @@ from app.dynamo import DYNAMO_ERRORS
 from app.ids import is_ulid, new_ulid
 from app.metrics import Metrics, log
 from app.pipeline import ChatPipeline, TurnHooks, TurnResult, error
+from app.pools import PoolUnavailable
 from app.schemas import CreateConversation, PostMessage, RenameConversation
 from app.tokens import TEMPLATE_TOKENS_PER_MESSAGE, TokenCount, estimate_tokens
 
@@ -73,11 +74,11 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
     def not_found() -> JSONResponse:
         return error(404, {"error": "not_found", "detail": "no such conversation"})
 
-    async def count_message(msg: dict) -> int:
-        """Exact count from /tokenize (one cheap call per turn, no slot); the
-        conservative estimate x tokenize_fallback_multiplier if it fails."""
+    async def count_message(msg: dict, pool: str) -> int:
+        """Exact count from the pool's /tokenize (one cheap call per turn, no slot);
+        the conservative estimate x tokenize_fallback_multiplier if it fails."""
         try:
-            return await pipeline.tokens().tokenize([msg])
+            return await pipeline.tokens(pool).tokenize([msg])
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
             return math.ceil(estimate_tokens([msg]) * settings.tokenize_fallback_multiplier)
 
@@ -210,14 +211,27 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
                     error=type(exc).__name__)
 
         try:
+            # Phase 6: the pool first; its context size sets the history budget.
+            try:
+                route = pipeline.route(body.model)
+            except PoolUnavailable as exc:
+                with anyio.CancelScope(shield=True):
+                    await release()
+                return pipeline.pool_unavailable(identity, exc)
+            pool = route.served
             t0 = time.perf_counter()
             stored = await repo.messages(conv_id)
             load_ms = (time.perf_counter() - t0) * 1000
             new_msg = {"role": "user", "content": body.content}
-            new_tokens = await count_message(new_msg)
+            new_tokens = await count_message(new_msg, pool)
             answer_tokens = min(body.max_tokens, settings.max_output_tokens)
-            budget = history_budget(settings.max_input_tokens, settings.ctx_per_slot,
-                                    await pipeline.system_prompt_tokens(), answer_tokens)
+            # gpu_fallback=cpu may move a smart turn to fast after this point
+            # (smart full or failing): the history must fit either pool.
+            ctx_per_slot = route.pool.spec.ctx_per_slot
+            if pipeline.pools.can_fall_back(route):
+                ctx_per_slot = min(ctx_per_slot, pipeline.pools["fast"].spec.ctx_per_slot)
+            budget = history_budget(settings.max_input_tokens, ctx_per_slot,
+                                    await pipeline.system_prompt_tokens(pool), answer_tokens)
             history = build_history(stored, new_msg, new_tokens, budget)
             if history is None:
                 with anyio.CancelScope(shield=True):
@@ -242,7 +256,8 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
                                   else result.output_tokens + TEMPLATE_TOKENS_PER_MESSAGE)
                         turn.append(Message(answer_id, "assistant", result.text, tokens, now,
                                             truncated=result.truncated, truncated_reason=result.truncated_reason,
-                                            blocked=result.blocked))
+                                            blocked=result.blocked, model=result.model,
+                                            fallback_reason=result.fallback_reason))
                     t1 = time.perf_counter()
                     saved = await repo.append_turn(uid, conv_id, turn)
                     metrics.emit(ConversationTurns=1)
@@ -278,7 +293,7 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
                 "conversation_id": conv_id, "message_id": answer_id,
                 "history_messages": history.used, "history_trimmed": history.dropped})
             return await pipeline.run(identity, history.messages, body.max_tokens, body.stream, request, hooks,
-                                      safety_messages=[new_msg])
+                                      safety_messages=[new_msg], model=body.model, route=route)
         except DYNAMO_ERRORS as exc:
             with anyio.CancelScope(shield=True):
                 await release()

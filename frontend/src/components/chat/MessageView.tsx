@@ -68,6 +68,52 @@ export function TruncatedBadge({ reason }: { reason: string | null }) {
   );
 }
 
+const MODEL_NAMES: Record<string, string> = { fast: "Fast", smart: "Smart" };
+
+/** Pure: the badge words for the pool that answered (tested without rendering). */
+export function modelBadgeCopy(
+  model: string | null | undefined,
+  fallbackReason: string | null | undefined,
+): { label: string; hint: string } | null {
+  if (!model) return null; // answers saved before Phase 6
+  const name = MODEL_NAMES[model] ?? model;
+  if (!fallbackReason) {
+    return {
+      label: name,
+      hint: model === "smart" ? "Answered by the larger Smart model." : "Answered by the Fast model.",
+    };
+  }
+  const busy = fallbackReason === "full";
+  return {
+    label: `${name} (Smart ${busy ? "was busy" : "unavailable"})`,
+    hint: busy
+      ? "You asked for Smart, but every Smart slot was taken, so Fast answered instead of making you wait."
+      : "You asked for Smart, but it isn't running right now, so Fast answered.",
+  };
+}
+
+export function ModelBadge({ model, fallbackReason }: { model?: string | null; fallbackReason?: string | null }) {
+  const copy = modelBadgeCopy(model, fallbackReason);
+  if (!copy) return null;
+  return (
+    <span
+      className="group/model relative inline-flex h-6 items-center rounded-md border border-line px-2 text-xs text-muted"
+      data-testid="model-badge"
+      data-model={model ?? undefined}
+      data-fallback={fallbackReason ?? undefined}
+    >
+      {copy.label}
+      <span className="sr-only">: {copy.hint}</span>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute bottom-full left-0 z-20 mb-2 hidden w-64 rounded-xl border border-line bg-card p-3 text-sm text-ink-2 shadow-card group-hover/model:block"
+      >
+        {copy.hint}
+      </span>
+    </span>
+  );
+}
+
 function Stats({ m }: { m: ChatMessage }) {
   const meta = m.meta;
   if (!meta || meta.outputTokens === undefined) return null;
@@ -107,6 +153,7 @@ export function MessageView({ m, showStats }: { m: ChatMessage; showStats: boole
       <div className="mt-2 flex h-8 items-center gap-3">
         {!m.streaming && (
           <>
+            <ModelBadge model={m.model} fallbackReason={m.fallbackReason} />
             <TruncatedBadge reason={m.truncated ? m.truncatedReason : null} />
             {showStats && <Stats m={m} />}
             {!m.blocked && m.content && (

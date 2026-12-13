@@ -45,6 +45,12 @@ UNITS = {
     "MeRequests": "Count",
     "AdminStatsRequests": "Count",
     "StatsDropped": "Count",
+    # Phase 6
+    "PoolUnavailable": "Count",
+    "PoolFallbacks": "Count",
+    "PoolHealthy": "Count",
+    "HealthyTargets": "Count",
+    "CapacityLookupFailures": "Count",
 }
 
 

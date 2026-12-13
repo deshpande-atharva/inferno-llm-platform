@@ -6,7 +6,7 @@ import { PageShell, Section } from "@/components/PageShell";
 import { SHORTCUTS } from "@/components/ShortcutsDialog";
 import { UsageDetails, useLiveUsage } from "@/components/UsageMeter";
 import { RequireAuth, useInferno } from "@/lib/session";
-import { effectiveMaxTokens, useSettings } from "@/lib/settings";
+import { effectiveMaxTokens, smartStatus, useSettings } from "@/lib/settings";
 import { type ThemeChoice, getTheme, setTheme } from "@/lib/theme";
 
 export default function SettingsPage() {
@@ -31,7 +31,7 @@ function Settings() {
   const cap = me.caps.max_output_tokens;
   const value = effectiveMaxTokens(s, cap);
   const session = auth.session();
-  const smart = me.models.find((m) => m.id === "smart");
+  const smart = smartStatus(me);
   const presets = [
     { label: "Short", v: 128 },
     { label: "Medium", v: 256 },
@@ -45,22 +45,25 @@ function Settings() {
       </p>
 
       <div className="mt-8">
-        <Section title="Model" hint="Which model pool answers. Both run on infrastructure we operate.">
+        <Section
+          title="Model"
+          hint="Which model pool answers. Both run on infrastructure we operate. Each answer is labeled with the model that wrote it."
+        >
           <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Model">
             <ModelCard
               icon={Cpu}
               name="Fast"
               detail="Qwen3.5 2B, quantized, on CPU. Quick for everyday questions."
-              selected={s.model === "fast"}
+              selected={s.model === "fast" || smart.disabled}
               onSelect={() => update({ model: "fast" })}
             />
             <ModelCard
               icon={Sparkles}
               name="Smart"
-              detail="A larger model on the GPU pool, for harder problems."
+              detail="A larger model, for harder problems. Slower per token."
               selected={s.model === "smart"}
-              disabled={!smart?.available}
-              badge={smart?.available ? undefined : "Coming with the GPU pool"}
+              disabled={smart.disabled}
+              badge={smart.note}
               onSelect={() => update({ model: "smart" })}
             />
           </div>

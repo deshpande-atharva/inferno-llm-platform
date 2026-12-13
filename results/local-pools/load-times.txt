@@ -1,0 +1,4 @@
+2026-12-13T07:45:35Z smart slots=1 alb_idle_timeout_s=180 make-up-to-ready=48s container_started=2026-12-13T07:45:02.899232479Z model_loaded_at_uptime=0.30.655.640
+2026-12-13T07:49:19Z smart slots=2 alb_idle_timeout_s=180 make-up-to-ready=13s container_started=2026-12-13T07:49:11.78644877Z model_loaded_at_uptime=0.07.503.855
+2026-12-13T07:53:42Z smart slots=4 alb_idle_timeout_s=180 make-up-to-ready=18s container_started=2026-12-13T07:53:29.98167283Z model_loaded_at_uptime=0.09.628.922
+2026-12-13T07:59:07Z smart slots=2 alb_idle_timeout_s=180 make-up-to-ready=24s container_started=2026-12-13T07:58:52.643781579Z model_loaded_at_uptime=0.13.143.422

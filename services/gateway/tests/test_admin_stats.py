@@ -149,8 +149,10 @@ async def test_admin_stats_endpoint(upstream, keys, capsys):
         resp = await client.get("/v1/admin/stats", headers=bearer(ADMIN))
     assert resp.status_code == 200
     body = resp.json()
-    assert body["live"] == {"slots_busy": 3, "requests_queued": 1, "inference_up": True, "slots_total": 4,
-                            "in_flight": 0, "admission_limit": 6, "redis_degraded": False}
+    fast = {"slots_busy": 3, "requests_queued": 1, "inference_up": True, "slots_total": 4,
+            "in_flight": 0, "admission_limit": 6}
+    # Pre-Phase-6 top-level shape (the fast pool) + every pool under "pools".
+    assert body["live"] == {**fast, "redis_degraded": False, "pools": {"fast": {**fast, "healthy": True}}}
     assert body["stats_available"] and body["window_min"] == 15 and len(body["minutes"]) == 15
     assert body["totals"]["admitted"] == 4 and body["totals"]["rejected"] == {"rpm": 1}
     assert body["totals"]["output_tokens"] == 12 and body["totals"]["input_tokens"] == 200

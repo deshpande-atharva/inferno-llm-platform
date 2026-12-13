@@ -60,6 +60,7 @@ class TokenCounter:
         tokenize_url: str,
         http: httpx.AsyncClient | None,
         timeout_s: float,
+        headers: dict[str, str] | None = None,
     ):
         self.mode = mode
         self.limit = limit
@@ -68,13 +69,15 @@ class TokenCounter:
         self.tokenize_url = tokenize_url
         self.http = http
         self.timeout_s = timeout_s
+        self.headers = dict(headers or {})  # Phase 6: X-Model-Pool
 
     async def tokenize(self, messages: list[dict]) -> int:
         """Exact count from llama-server /tokenize. Raises httpx.HTTPError or ValueError."""
         if self.http is None:
             raise ValueError("no http client")
         resp = await self.http.post(
-            self.tokenize_url, json={"content": message_text(messages)}, timeout=self.timeout_s
+            self.tokenize_url, json={"content": message_text(messages)}, timeout=self.timeout_s,
+            headers=self.headers,
         )
         resp.raise_for_status()
         tokens = resp.json()["tokens"]

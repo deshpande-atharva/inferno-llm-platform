@@ -1,0 +1,92 @@
+// Phase 6: model pools in the UI (settings gating, what is sent, the per-message badge).
+import { render, screen } from "@testing-library/react";
+import { copyFor } from "@/components/chat/ErrorNotice";
+import { MessageView, modelBadgeCopy } from "@/components/chat/MessageView";
+import { GatewayError, errorFromResponse } from "@/lib/errors";
+import { DEFAULT_SETTINGS, effectiveModel, smartStatus } from "@/lib/settings";
+import type { Me } from "@/lib/types";
+import type { ChatMessage } from "@/lib/useChat";
+
+type Models = Pick<Me, "models" | "gpu_fallback">;
+const me = (smart: Me["models"][number] | null, gpu_fallback: "cpu" | "none" = "cpu"): Models => ({
+  models: [{ id: "fast", available: true, reason: null, slots: 4 }, ...(smart ? [smart] : [])],
+  gpu_fallback,
+});
+const UP = { id: "smart", available: true, reason: null, slots: 2 } as const;
+const DOWN = { id: "smart", available: false, reason: "health_503", slots: 2 } as const;
+const ABSENT = { id: "smart", available: false, reason: "not_configured", slots: 0 } as const;
+
+test("the model sent: smart only where a smart pool exists", () => {
+  const smart = { ...DEFAULT_SETTINGS, model: "smart" as const };
+  expect(effectiveModel(DEFAULT_SETTINGS, me(UP))).toBe("fast");
+  expect(effectiveModel(smart, me(UP))).toBe("smart");
+  // Down right now: still sent; the gateway's gpu_fallback decides and the badge says so.
+  expect(effectiveModel(smart, me(DOWN))).toBe("smart");
+  expect(effectiveModel(smart, me(ABSENT))).toBe("fast");
+  expect(effectiveModel(smart, me(null))).toBe("fast");
+  expect(effectiveModel(smart, null)).toBe("fast");
+});
+
+test("the Smart card: enabled, unavailable (with or without fallback), or not on this deployment", () => {
+  expect(smartStatus(me(UP))).toEqual({ disabled: false });
+  expect(smartStatus(me(DOWN))).toEqual({ disabled: false, note: "Unavailable right now; Fast answers meanwhile" });
+  expect(smartStatus(me(DOWN, "none"))).toEqual({ disabled: false, note: "Unavailable right now" });
+  expect(smartStatus(me(ABSENT))).toEqual({ disabled: true, note: "Not running on this deployment" });
+});
+
+test.each([
+  ["smart", null, "Smart"],
+  ["fast", null, "Fast"],
+  ["fast", "full", "Fast (Smart was busy)"],
+  ["fast", "down", "Fast (Smart unavailable)"],
+  ["fast", "not_configured", "Fast (Smart unavailable)"],
+  ["fast", "upstream_error", "Fast (Smart unavailable)"],
+] as const)("badge for model=%s fallback=%s -> %s", (model, reason, label) => {
+  expect(modelBadgeCopy(model, reason)?.label).toBe(label);
+});
+
+const answer = (over: Partial<ChatMessage> = {}): ChatMessage => ({
+  id: "a1",
+  role: "assistant",
+  content: "An answer.",
+  truncated: false,
+  truncatedReason: null,
+  blocked: false,
+  ...over,
+});
+
+test("every answer shows the model that wrote it, even with stats hidden", () => {
+  render(<MessageView m={answer({ model: "smart" })} showStats={false} />);
+  const badge = screen.getByTestId("model-badge");
+  expect(badge).toHaveTextContent("Smart");
+  expect(badge.dataset.model).toBe("smart");
+  expect(badge.dataset.fallback).toBeUndefined();
+});
+
+test("a fallback answer says why, for screen readers too", () => {
+  render(<MessageView m={answer({ model: "fast", fallbackReason: "full" })} showStats={false} />);
+  const badge = screen.getByTestId("model-badge");
+  expect(badge).toHaveTextContent("Fast (Smart was busy)");
+  expect(badge.dataset.fallback).toBe("full");
+  expect(badge).toHaveTextContent(/every Smart slot was taken/);
+});
+
+test("answers saved before Phase 6 (no model) and streaming answers have no badge", () => {
+  const { rerender } = render(<MessageView m={answer({ model: null })} showStats={false} />);
+  expect(screen.queryByTestId("model-badge")).toBeNull();
+  rerender(<MessageView m={answer({ model: "fast", streaming: true })} showStats={false} />);
+  expect(screen.queryByTestId("model-badge")).toBeNull();
+});
+
+test("503 pool_unavailable (gpu_fallback=none) -> a wait card pointing at Settings", async () => {
+  const resp = new Response(JSON.stringify({ error: "pool_unavailable", model: "smart", reason: "down", retry_after_s: 20 }), {
+    status: 503,
+    headers: { "Retry-After": "20" },
+  });
+  const e = await errorFromResponse(resp);
+  expect([e.kind, e.code, e.retryAfterS, e.retryable]).toEqual(["unavailable", "pool_unavailable", 20, true]);
+  const copy = copyFor(e);
+  expect(copy.title).toBe("The Smart model isn't available right now");
+  expect(copy.settingsLink).toBe(true);
+  expect(copyFor(new GatewayError({ kind: "unavailable", status: 503, code: "store_unavailable" })).title).not.toMatch(/Smart/);
+});
