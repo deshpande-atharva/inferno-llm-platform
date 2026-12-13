@@ -47,6 +47,8 @@ UNITS = {
     "StatsDropped": "Count",
     # Phase 6
     "PoolUnavailable": "Count",
+    "PoolFallbacks": "Count",
+    "PoolHealthy": "Count",
 }
 
 
