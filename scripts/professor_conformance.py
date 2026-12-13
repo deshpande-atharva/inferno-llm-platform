@@ -58,6 +58,7 @@ import httpx
 REPO = Path(__file__).resolve().parent.parent
 ORIG = REPO / "course-originals"
 RESULTS = REPO / "results" / "conformance"
+GRADER_SEGMENT = re.compile(r"/g/(?!<token>)[A-Za-z0-9_\-]+")  # same pattern as scripts/redact_report.py
 PY = sys.executable
 
 # The response keys of the professor's /v1/chat (services/gateway/main.py) and its done event.
@@ -94,7 +95,8 @@ class Ctx:
         return self.url + "/g/" + self.grader_token if self.grader_token else self.url
 
     def redact(self, text: str) -> str:
-        return text.replace(self.grader_token, "<token>") if self.grader_token else text
+        text = text.replace(self.grader_token, "<token>") if self.grader_token else text
+        return GRADER_SEGMENT.sub("/g/<token>", text)  # backstop: any other /g/<token> too
 
     def write_log(self, test_id: str, text: str) -> None:
         self.out_dir.mkdir(parents=True, exist_ok=True)
@@ -473,22 +475,39 @@ def t_measure(ctx: Ctx) -> str:
     return measure_ok(original_script(ctx, "G1", ["measure_throughput.py", "--slots", str(slots)]), slots)
 
 
-def artillery(ctx: Ctx, test_id: str, yml: str) -> dict[str, Any]:
+def artillery_start(ctx: Ctx, test_id: str, yml: str) -> tuple[subprocess.Popen[str], Path]:
     if shutil.which("artillery") is None:
         raise Fail("precondition: artillery not on PATH")
     report = ctx.out_dir / "{}-artillery.json".format(test_id)
     ctx.out_dir.mkdir(parents=True, exist_ok=True)
-    proc = run(["artillery", "run", "--output", str(report), "--target", ctx.base, yml],
-               cwd=ORIG / "load-test", timeout=ctx.timeout_s)
-    ctx.write_log(test_id, "exit {}\n{}".format(proc.returncode, proc.stdout[-6000:] + proc.stderr[-2000:]))
+    proc = subprocess.Popen(["artillery", "run", "--output", str(report), "--target", ctx.base, yml],
+                            cwd=ORIG / "load-test", stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return proc, report
+
+
+def artillery_finish(ctx: Ctx, test_id: str, proc: subprocess.Popen[str], report: Path) -> dict[str, Any]:
+    try:
+        stdout, stderr = proc.communicate(timeout=ctx.timeout_s)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        stdout, stderr = proc.communicate()
+    ctx.write_log(test_id, "exit {}\n{}".format(proc.returncode, stdout[-6000:] + stderr[-2000:]))
     check(proc.returncode == 0 and report.exists(), "artillery exit {}".format(proc.returncode))
     # Artillery writes its report itself (target URL in it): redact the token there too.
     report.write_text(ctx.redact(report.read_text()))
-    counters = json.loads(report.read_text())["aggregate"].get("counters", {})
+    aggregate = json.loads(report.read_text())["aggregate"]
+    counters = aggregate.get("counters", {})
     codes = {int(k.rsplit(".", 1)[1]): v for k, v in counters.items() if k.startswith("http.codes.")}
     errors = {k: v for k, v in counters.items() if k.startswith("errors.")}
+    times = aggregate.get("summaries", {}).get("http.response_time", {})
     return {"codes": codes, "errors": errors, "created": counters.get("vusers.created", 0),
-            "failed": counters.get("vusers.failed", 0)}
+            "failed": counters.get("vusers.failed", 0),
+            "median_ms": times.get("median"), "p95_ms": times.get("p95")}
+
+
+def artillery(ctx: Ctx, test_id: str, yml: str) -> dict[str, Any]:
+    proc, report = artillery_start(ctx, test_id, yml)
+    return artillery_finish(ctx, test_id, proc, report)
 
 
 def t_containment(ctx: Ctx) -> str:
@@ -512,13 +531,131 @@ def t_scenario_a(ctx: Ctx) -> str:
     return measure_ok(original_script(ctx, "G4", ["measure_throughput.py", "--slots", "1"]), 1)
 
 
-def t_scenario_b(ctx: Ctx) -> str:
-    out = original_script(ctx, "G5", ["break_scenarios.py", "run", "B"])
-    rows = re.findall(r"long #(\d+): status=(\d+) ttft_ms=(\S+)", out)
+def utc_iso(t: float) -> str:
+    return datetime.datetime.fromtimestamp(t, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def gateway_events(since: float, until: float) -> list[dict[str, Any]]:
+    """The gateway's JSON log events between two times (docker compose logs --since/--until)."""
+    sys.path.insert(0, str(REPO / "scripts"))
+    import local_stack  # noqa: PLC0415
+
+    out = run([*local_stack.compose_cmd(), "logs", "--no-color", "--no-log-prefix",
+               "--since", utc_iso(since), "--until", utc_iso(until), "gateway"], cwd=REPO).stdout
+    return parse_events(out)
+
+
+def parse_events(text: str) -> list[dict[str, Any]]:
+    events = []
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                continue
+    return events
+
+
+def p99(values: list[float]) -> float | None:
+    """Nearest-rank p99 (with ~12 short requests this is the slowest one)."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(0, -(-99 * len(ordered) // 100) - 1)]
+
+
+def requests_of(events: list[dict[str, Any]], user: str) -> list[dict[str, Any]]:
+    """request_complete events of one claimed user_id (the grader URL prefixes it with grader:)."""
+    return [e for e in events if e.get("event") == "request_complete"
+            and str(e.get("user_id", "")).rsplit(":", 1)[-1] == user]
+
+
+def short_ttft_p99(events: list[dict[str, Any]]) -> float | None:
+    return p99([e["ttft_ms"] for e in requests_of(events, "artillery") if e.get("ttft_ms") is not None])
+
+
+LONG_ROW = re.compile(r"^long #(\d+): (?:status=(\d+) ttft_ms=(\S+) wall=([\d.]+)s|(\w+) after ([\d.]+)s)",
+                      re.MULTILINE)
+
+
+def long_rows(out: str) -> list[dict[str, Any]]:
+    rows = []
+    for m in LONG_ROW.finditer(out):
+        rows.append({"i": int(m.group(1)), "status": int(m.group(2)) if m.group(2) else None,
+                     "ttft_ms": m.group(3), "wall_s": float(m.group(4) or m.group(6)),
+                     "client_error": m.group(5)})
+    return rows
+
+
+def timeout_source(row: dict[str, Any], gateway_long: list[dict[str, Any]]) -> str:
+    """Which limit ended a long prompt that did not get a 200 (an observation, not a pass rule)."""
+    if row["status"] == 200:
+        return "served"
+    statuses = sorted({e.get("status") for e in gateway_long})
+    if row["status"] == 504 and 504 in statuses:
+        return "gateway 504 (inference_read_timeout_s=60: no upstream byte for 60 s)"
+    if row["status"] == 504:
+        return "alb 504 (idle timeout; gateway logged {})".format(statuses or "nothing")
+    return "status {} / {} (gateway logged {})".format(row["status"], row["client_error"], statuses)
+
+
+def judge_b(base: dict[str, Any], scen: dict[str, Any], rows: list[dict[str, Any]],
+            ttft_base: float | None, ttft_scen: float | None, gateway_long: list[dict[str, Any]]) -> str:
+    """W12L2 3.2.3 "What to look for" as pass rules; long-prompt outcomes are observations."""
     check(len(rows) == 6, "{} long-prompt results, expected 6".format(len(rows)))
-    bad = [(i, s) for i, s, t in rows if s != "200" or t == "None"]
-    check(not bad, "long prompts not served (original intent: 200 with ttft_ms): {}".format(bad))
-    return "6 long prompts served, ttft_ms {}".format([t for _, _, t in rows])
+    rejected = [(r["i"], r["status"]) for r in rows if r["status"] is not None and 400 <= r["status"] < 500]
+    check(not rejected, "long prompts rejected (must be accepted, not 4xx): {}".format(rejected))
+    check(ttft_base is not None and ttft_scen is not None,
+          "short-request TTFT missing from gateway logs: baseline {} scenario {}".format(ttft_base, ttft_scen))
+    check(ttft_scen > ttft_base, "short TTFT p99 did not jump: baseline {:.0f} ms, scenario {:.0f} ms".format(
+        ttft_base, ttft_scen))
+    for key in ("median_ms", "p95_ms"):
+        check(base[key] is not None and scen[key] is not None and scen[key] > base[key],
+              "short {} did not rise: baseline {} scenario {}".format(key, base[key], scen[key]))
+    seen = sorted({timeout_source(r, gateway_long) for r in rows})
+    return ("short TTFT p99 {:.0f} -> {:.0f} ms ({:.1f}x); short median {:.0f} -> {:.0f} ms, p95 {:.0f} -> {:.0f} ms; "
+            "long prompts accepted (no 4xx): statuses {}; observed: {}").format(
+        ttft_base, ttft_scen, ttft_scen / max(ttft_base, 0.1), base["median_ms"], scen["median_ms"],
+        base["p95_ms"], scen["p95_ms"], [r["status"] or r["client_error"] for r in rows], "; ".join(seen))
+
+
+def flush_slots(ctx: Ctx) -> list[int]:
+    """W12L2 3.2.3 step 1: four short different prompts at once, so no slot keeps a cached long prompt."""
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+    def one(i: int) -> int:
+        body = {"messages": [{"role": "user", "content": "Flush request {}: name a color.".format(i)}],
+                "max_tokens": 20, "user_id": "flush"}
+        return post(ctx, "/v1/chat", body, base=ctx.base).status_code
+
+    with ThreadPoolExecutor(4) as pool:
+        return list(pool.map(one, range(1, 5)))
+
+
+def t_scenario_b(ctx: Ctx) -> str:
+    """W12L2 3.2.3: baseline containment run, flush, containment again with `run B` started ~30 s in."""
+    t0 = time.time()
+    flushed = flush_slots(ctx)
+    base = artillery(ctx, "G5-baseline", "load-test-containment.yml")
+    t1 = time.time()
+    flush_slots(ctx)
+    proc, report = artillery_start(ctx, "G5-scenario", "load-test-containment.yml")
+    try:
+        time.sleep(B_LONG_DELAY_S)
+        out = original_script(ctx, "G5", ["break_scenarios.py", "run", "B"])
+    except BaseException:
+        proc.kill()
+        raise
+    scen = artillery_finish(ctx, "G5-scenario", proc, report)
+    t2 = time.time()
+    base_events, scen_events = gateway_events(t0, t1), gateway_events(t1, t2 + 5)
+    gateway_long = requests_of(scen_events, "scenario-b")
+    ctx.write_log("G5-gateway", "\n".join(json.dumps(e) for e in requests_of(base_events, "artillery")
+                                           + requests_of(scen_events, "artillery") + gateway_long))
+    ctx.log("G5 flush {} | baseline codes {} | scenario codes {}".format(flushed, base["codes"], scen["codes"]))
+    return judge_b(base, scen, long_rows(out), short_ttft_p99(base_events), short_ttft_p99(scen_events),
+                   gateway_long)
 
 
 def t_scenario_c(ctx: Ctx) -> str:
@@ -556,6 +693,12 @@ def t_scenario_e(ctx: Ctx) -> str:
 
 
 C_NOTE = "configured as cdk/stack.py DEFAULTS + the original scenario context"
+# Where the W12L2 notebook's deploy command adds -c flags the original break_scenarios.py
+# context lacks. B, W12L2 3.2.3: "Deploy Scenario B, with the longer idle timeout
+# (`-c alb_idle_timeout_s=180 `) so slow prefills on long prompts aren't cut off at 60 seconds:
+#   cdk deploy --require-approval never -c inference_slots=4 -c inference_ctx=16384 -c alb_idle_timeout_s=180"
+NOTEBOOK_CONTEXT: dict[str, dict[str, str]] = {"B": {"alb_idle_timeout_s": "180"}}
+B_LONG_DELAY_S = 30.0  # W12L2 3.2.3 step 3: "About 30 seconds later, while Artillery is still running"
 TESTS: list[Test] = [
     Test("S1", "static", "originals are pristine", "course-originals/SHA256SUMS",
          ("every file in course-originals/ matches its SHA256SUMS digest",), t_pinned),
@@ -625,10 +768,17 @@ TESTS: list[Test] = [
     Test("G4", "load", "Scenario A (slots=1)", "W12L2 A part 2: measure --slots 1",
          (C_NOTE + " (inference_slots=1)", "original measure_throughput.py --slots 1: exit 0, 3 / 0 and 1 / 0"),
          t_scenario_a, scenario="A"),
-    Test("G5", "load", "Scenario B (long prompts)", "W12L2 3.2 run B",
-         (C_NOTE + " (inference_slots=4, inference_ctx=16384)",
-          "original `break_scenarios.py run B`: exit 0, 6 long prompts, each status 200 with a ttft_ms "
-          "(the professor's ~2,900-token prompt fits a 4,096-token slot)"), t_scenario_b, scenario="B"),
+    Test("G5", "load", "Scenario B (long prompts)", "W12L2 3.2.3 deploy + steps 1-3 + What to look for",
+         (C_NOTE + " (inference_slots=4, inference_ctx=16384) + the notebook's -c alb_idle_timeout_s=180",
+          "procedure (notebook): flush 4 slots; baseline = original load-test-containment.yml; flush; "
+          "containment again with the original `break_scenarios.py run B` started 30 s in",
+          "'Short requests suffer: compare Artillery's response times (median and p95)' -> scenario median "
+          "AND p95 above the baseline's",
+          "'watch the \"Time to first token\" p99 panel jump' -> p99 of the short requests' ttft_ms "
+          "(gateway request_complete logs) above the baseline's",
+          "long prompts accepted: exit 0, 6 long rows, none answered 4xx (no input_too_long 400)",
+          "observation, not a rule: long prompts that time out on CPU, and which timeout fired "
+          "(gateway 504 at inference_read_timeout_s=60 vs alb idle 504)"), t_scenario_b, scenario="B"),
     Test("G6", "load", "Scenario C (idle timeout 15 s)", "W12L2 3.4 run C",
          (C_NOTE + " (alb_idle_timeout_s=15)",
           "original `run C`: both non-stream answers 504 in under 30 s; both streams 200 ending in done"),
@@ -650,7 +800,8 @@ TESTS: list[Test] = [
 # --------------------------------------------------------------------------- configure (local)
 
 def config_for(scenario: str | None, grader: tuple[str, str] | None = None) -> dict[str, str]:
-    """What the original `break_scenarios.py deploy <scenario>` would deploy: DEFAULTS + its context.
+    """What the original `break_scenarios.py deploy <scenario>` would deploy: DEFAULTS + its context,
+    plus any -c flag the W12L2 notebook's own deploy command adds (NOTEBOOK_CONTEXT).
     grader: (sha256, expires) of the run's token, as cdk/cdk.context.json carries it on AWS
     (scripts/grader_token.py): every deploy on that machine keeps it, the originals' too."""
     cfg = {k: str(v) for k, v in our_defaults().items()}
@@ -658,6 +809,7 @@ def config_for(scenario: str | None, grader: tuple[str, str] | None = None) -> d
         cfg.update({"grader_url_sha256": grader[0], "grader_url_expires": grader[1]})
     if scenario:
         cfg.update({k: str(v) for k, v in original_scenarios()[scenario]["context"].items()})
+        cfg.update(NOTEBOOK_CONTEXT.get(scenario, {}))
     return cfg
 
 
@@ -686,6 +838,18 @@ def gateway_env() -> dict[str, str]:
     return dict(item.split("=", 1) for item in json.loads(env) if "=" in item)
 
 
+def reset_stack(ctx: Ctx, sets: list[str]) -> subprocess.CompletedProcess[str]:
+    """break_scenarios.py reset, which first saves every container's logs (since the last deploy) to
+    <run dir>/container-logs/ before up -d recreates them, so a later question (which timeout fired?)
+    can always be answered. The saved files are redacted like every other result file."""
+    logs_root = ctx.out_dir / "container-logs"
+    proc = run([PY, "scripts/break_scenarios.py", "reset", "--local", "--apply",
+                "--results-dir", os.path.relpath(logs_root, REPO), *sets], cwd=REPO, timeout=900)
+    for path in logs_root.rglob("*.txt") if logs_root.exists() else []:
+        path.write_text(ctx.redact(path.read_text(errors="replace")))
+    return proc
+
+
 def apply_config(ctx: Ctx, cfg: dict[str, str]) -> None:
     if not ctx.configure:
         ctx.applied = {}
@@ -693,8 +857,7 @@ def apply_config(ctx: Ctx, cfg: dict[str, str]) -> None:
     if cfg == ctx.applied:
         return
     sets = [arg for k, v in sorted(cfg.items()) for arg in ("--set", "{}={}".format(k, v))]
-    proc = run([PY, "scripts/break_scenarios.py", "reset", "--local", "--apply", "--no-save-logs", *sets],
-               cwd=REPO, timeout=900)
+    proc = reset_stack(ctx, sets)
     if proc.returncode != 0:
         raise Fail("precondition: could not configure the local stack: {}".format(proc.stderr[-300:]))
     env = gateway_env()
@@ -773,7 +936,7 @@ def main(argv: list[str] | None = None) -> int:
         ctx.grader_token, ctx.grader_expires = mint_grader_token()
     results = run_tests(select(args.group, args.ids), ctx)
     if ctx.configure and ctx.applied:
-        run([PY, "scripts/break_scenarios.py", "reset", "--local", "--apply", "--no-save-logs"], cwd=REPO, timeout=900)
+        reset_stack(ctx, [])
     ctx.out_dir.mkdir(parents=True, exist_ok=True)
     (ctx.out_dir / "results.json").write_text(json.dumps({
         "url": ctx.url, "group": args.group, "configured": ctx.configure,
