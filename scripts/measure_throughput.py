@@ -108,6 +108,41 @@ def write_json(path, data) -> None:
         fh.write("\n")
 
 
+async def measure(client, url, slots, max_tokens=200, repeats=3, model=None):
+    """Phase 1 (one at a time) + Phase 2 (all slots busy). Prints the two summaries
+    and returns the --json numbers, or None if either phase had no successful request.
+    Also used by eval/ (Phase 7a)."""
+    print("Warming up (first request may include model page-in)...")
+    await one_request(client, url, 16, model)
+
+    single = []
+    for _ in range(repeats):
+        single.append(await one_request(client, url, max_tokens, model))
+    single_ok = summarize("Phase 1 - one request at a time", single)
+
+    print()
+    start = time.time()
+    full = await asyncio.gather(*[one_request(client, url, max_tokens, model) for _ in range(slots)])
+    elapsed = time.time() - start
+    full_ok = summarize("Phase 2 - {} requests at once (all slots busy)".format(slots), full)
+
+    if not single_ok or not full_ok:
+        return None
+
+    total_tokens = sum(r["tokens"] for r in full_ok)
+    aggregate = total_tokens / elapsed
+    single_tps = statistics.median(r["tps"] for r in single_ok)
+    t_full = statistics.median(r["wall"] for r in full_ok)
+    return {
+        "model": model, "slots": slots, "max_tokens": max_tokens, "repeats": repeats,
+        "single": numbers(single_ok, len(single)), "full_load": numbers(full_ok, len(full)),
+        "aggregate_tps": round(aggregate, 2), "single_tps": round(single_tps, 2),
+        "scaling_efficiency": round(aggregate / max(single_tps * slots, 0.001), 3),
+        "seconds_per_request_full_load": round(t_full, 2),
+        "max_rate_rps": round(slots / t_full, 3),
+    }
+
+
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default=default_url(os.environ),
@@ -126,40 +161,15 @@ async def main():
     async with httpx.AsyncClient(timeout=httpx.Timeout(300.0), headers=auth_headers(os.environ)) as client:
         print("Target: {}  slots: {}  max_tokens: {}  model: {}\n".format(
             args.url, args.slots, args.max_tokens, model or "(not sent)"))
+        result = await measure(client, args.url, args.slots, args.max_tokens, args.repeats, model)
 
-        print("Warming up (first request may include model page-in)...")
-        await one_request(client, args.url, 16, model)
-
-        single = []
-        for _ in range(args.repeats):
-            single.append(await one_request(client, args.url, args.max_tokens, model))
-        single_ok = summarize("Phase 1 - one request at a time", single)
-
-        print()
-        start = time.time()
-        full = await asyncio.gather(
-            *[one_request(client, args.url, args.max_tokens, model) for _ in range(args.slots)]
-        )
-        elapsed = time.time() - start
-        full_ok = summarize("Phase 2 - {} requests at once (all slots busy)".format(args.slots), full)
-
-    if not single_ok or not full_ok:
+    if result is None:
         return
 
-    total_tokens = sum(r["tokens"] for r in full_ok)
-    aggregate = total_tokens / elapsed
-    single_tps = statistics.median(r["tps"] for r in single_ok)
-    t_full = statistics.median(r["wall"] for r in full_ok)
-
+    aggregate, single_tps = result["aggregate_tps"], result["single_tps"]
+    t_full = result["seconds_per_request_full_load"]
     if args.json_path:
-        write_json(args.json_path, {
-            "model": model, "slots": args.slots, "max_tokens": args.max_tokens, "repeats": args.repeats,
-            "single": numbers(single_ok, len(single)), "full_load": numbers(full_ok, len(full)),
-            "aggregate_tps": round(aggregate, 2), "single_tps": round(single_tps, 2),
-            "scaling_efficiency": round(aggregate / max(single_tps * args.slots, 0.001), 3),
-            "seconds_per_request_full_load": round(t_full, 2),
-            "max_rate_rps": round(args.slots / t_full, 3),
-        })
+        write_json(args.json_path, result)
 
     print("\nAggregate tokens/s at full load : {:.1f}".format(aggregate))
     print("Single-slot tokens/s            : {:.1f}".format(single_tps))
