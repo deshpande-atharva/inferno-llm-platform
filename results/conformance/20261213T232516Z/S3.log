@@ -1,0 +1,6 @@
+reset {} -> synth exit 0
+A {'inference_slots': '1'} -> synth exit 0
+B {'inference_slots': '4', 'inference_ctx': '16384'} -> synth exit 0
+C {'alb_idle_timeout_s': '15'} -> synth exit 0
+D {'safety_mode': 'input_output'} -> synth exit 0
+F {'enable_thinking': 'true'} -> synth exit 0

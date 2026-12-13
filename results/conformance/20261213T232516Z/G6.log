@@ -1,0 +1,6 @@
+$ break_scenarios.py run C
+exit 0
+non-stream #1: status=504 after 15.0s
+non-stream #2: status=504 after 15.0s
+stream     #1: status=200 first_byte=0.2s total=36.9s final_event=done
+stream     #2: status=200 first_byte=0.2s total=38.1s final_event=done
