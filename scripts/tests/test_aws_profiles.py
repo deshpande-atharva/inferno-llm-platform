@@ -12,7 +12,8 @@ FUTURE = "2026-12-20T23:59:00Z"
 def facts(**over):
     base = {"fast_target": True, "smart_service": True, "smart_target": True, "fast_desired": 1,
             "smart_desired": 1, "scheduled_actions": 2,
-            "gateway_env": {"GRADER_URL_SHA256": "a" * 64, "GRADER_URL_EXPIRES": FUTURE}}
+            "gateway_env": {"GRADER_URL_SHA256": "a" * 64, "GRADER_URL_EXPIRES": FUTURE,
+                            "ADMISSION_QUEUE_BUFFER": "0"}}
     return {**base, **over}
 
 
@@ -20,7 +21,7 @@ def test_profiles():
     assert ap.profile_context("production")["inference_autoscaling"] == "true"
     g = ap.profile_context("grading")
     assert g == {"inference_autoscaling": "false", "gpu_enabled": "true", "inference_count": "1",
-                 "inference_count_smart": "1"}
+                 "inference_count_smart": "1", "admission_queue_buffer": "0"}
     assert ap.profile_context("scenario-A")["inference_autoscaling"] == "false"
     assert ap.profile_context("scenario-B")["inference_autoscaling"] == "false"
     assert ap.profile_context("scenario-E")["inference_autoscaling"] == "true"
@@ -51,9 +52,12 @@ def test_verify_grading_needs_fixed_capacity_and_a_live_token():
     assert any("autoscaling is ON" in p for p in ap.evaluate("grading", facts(scheduled_actions=0), NOW))
     assert any("scale-to-zero" in p for p in ap.evaluate("grading", {**fixed, "scheduled_actions": 2}, NOW))
     assert any("1 fast + 1 smart" in p for p in ap.evaluate("grading", {**fixed, "smart_desired": 0}, NOW))
-    expired = {**fixed, "gateway_env": {"GRADER_URL_SHA256": "a" * 64, "GRADER_URL_EXPIRES": "2026-12-01T00:00:00Z"}}
+    expired = {**fixed, "gateway_env": {"GRADER_URL_SHA256": "a" * 64, "GRADER_URL_EXPIRES": "2026-12-01T00:00:00Z",
+                                        "ADMISSION_QUEUE_BUFFER": "0"}}
     assert any("expired" in p for p in ap.evaluate("grading", expired, NOW))
     assert any("no smart" in p for p in ap.evaluate("grading", {**fixed, "smart_service": False}, NOW))
+    buffer2 = {**fixed, "gateway_env": {**fixed["gateway_env"], "ADMISSION_QUEUE_BUFFER": "2"}}
+    assert any("ADMISSION_QUEUE_BUFFER=0" in p for p in ap.evaluate("grading", buffer2, NOW))
 
 
 def test_grading_deploy_needs_a_token(tmp_path):

@@ -9,7 +9,8 @@ passes its flags, so "forgot -c inference_autoscaling=true" cannot happen.
 Profiles:
   production   autoscaling ON (fast 1-3 tasks, smart 1-2 + the scale-to-zero schedule), GPU on.
   grading      the TAs' window (the 4-user test): FIXED capacity, 1 fast + 1 smart (GPU) task,
-               autoscaling OFF, so no scale-to-zero schedule exists. Refuses to deploy without
+               autoscaling OFF, so no scale-to-zero schedule exists; admission_queue_buffer 0
+               (in-flight limit = slots, overload answers 429 instead of 504). Refuses to deploy without
                an unexpired grader URL token (scripts/grader_token.py new).
   scenario-X   our break_scenarios.py SCENARIOS[X] context (A/B: autoscaling off, E: on);
                GPU off (default).
@@ -41,8 +42,10 @@ STACK_NAME = "LlmServingStack"
 
 BASE_PROFILES: dict[str, dict[str, str]] = {
     "production": {"inference_autoscaling": "true", "gpu_enabled": "true"},
+    # admission_queue_buffer 0: local sustained overload gave 5 x 504 with buffer 2 and 0 x 504
+    # with buffer 0 (excess requests get a fast 429 instead of waiting past the read timeout).
     "grading": {"inference_autoscaling": "false", "gpu_enabled": "true",
-                "inference_count": "1", "inference_count_smart": "1"},
+                "inference_count": "1", "inference_count_smart": "1", "admission_queue_buffer": "0"},
 }
 
 
@@ -132,6 +135,9 @@ def evaluate(profile: str, facts: dict[str, Any], now: datetime | None = None) -
             problems.append("grading needs 1 fast + 1 smart task, found desired {} + {}".format(
                 facts["fast_desired"], facts["smart_desired"]))
         env = facts["gateway_env"]
+        if env.get("ADMISSION_QUEUE_BUFFER") != want["admission_queue_buffer"]:
+            problems.append("grading needs ADMISSION_QUEUE_BUFFER={} on the gateway, found {!r}".format(
+                want["admission_queue_buffer"], env.get("ADMISSION_QUEUE_BUFFER")))
         if not env.get("GRADER_URL_SHA256"):
             problems.append("the gateway has no GRADER_URL_SHA256 (grader URL off)")
         else:

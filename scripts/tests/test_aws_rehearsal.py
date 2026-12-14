@@ -26,6 +26,15 @@ def test_the_grading_profile_is_never_overridden():
         assert not set(ar.step_sets(s["step"])) & set(ar.grading())
 
 
+def test_every_step_runs_with_admission_queue_buffer_0():
+    # Local sustained overload: buffer 2 gave 5 x 504, buffer 0 gave 0 (fast 429 instead).
+    assert ar.defaults()["admission_queue_buffer"] == "2"  # SPEC default unchanged
+    for s in ar.STEPS:
+        assert ar.effective(s["step"])["admission_queue_buffer"] == "0", s["scenario"]
+        assert ar.context(s["step"])["admission_queue_buffer"] == "0", s["scenario"]
+    assert "-c admission_queue_buffer=0" in " ".join("-c {}={}".format(k, v) for k, v in ar.context(0).items())
+
+
 def test_guards_flag_anything_that_changes_task_counts():
     sns = {"Topic": {"Type": "AWS::SNS::Topic"}}
     ok = {"Resources": {**sns, "A": {"Type": "AWS::CloudWatch::Alarm", "Properties": {"AlarmActions": [

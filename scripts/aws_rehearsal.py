@@ -1,8 +1,8 @@
 """Phase 9 AWS rehearsal: the ordered incremental deploys on ONE stack (no destroy between).
 
-Every step deploys the grading profile (fixed 1 fast + 1 GPU task, autoscaling off) plus
-that step's scenario settings, and sets the PREVIOUS step's scenario settings back to
-their DEFAULTS value in the same deploy, so each scenario runs on base + only its own
+Every step deploys the grading profile (fixed 1 fast + 1 GPU task, autoscaling off,
+admission_queue_buffer 0) plus that step's scenario settings, and sets the PREVIOUS step's
+scenario settings back to their DEFAULTS value in the same deploy, so each scenario runs on base + only its own
 settings (as the W12L2 notebook does), with no extra deploys.
 
   python3 scripts/aws_rehearsal.py steps            # the -c list and aws_up.sh command per step
