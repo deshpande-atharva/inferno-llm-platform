@@ -1,0 +1,16 @@
+id    res      sec  test                                      evidence
+L1    PASS     0.4  gateway health                            200 {"status":"ok"}
+L2    PASS     0.1  /debug/config                             200, safety_mode=off enable_thinking=False
+L3    PASS     0.1  /debug/slots                              4 slots, n_ctx [2048, 2048, 2048, 2048]
+L4    PASS     0.1  /debug/metrics                            200, 45 llamacpp: lines
+L5    PASS     2.8  chat, notebook body                       200, 30 tokens, ttft 290.5 ms
+L6    PASS     1.9  streaming chat                            21 deltas then done
+L7    PASS     0.2  real users still need auth                bare host: chat 401, /debug/config 404
+L8    PASS     0.2  wrong grader token                        wrong token: 404 {"detail": "Not Found"} on chat and /debug
+L9    PASS     0.2  grader is not admin                       grader URL: admin stats 401, conversations 401
+L10   PASS    11.3  token never logged                        token absent from 132 gateway CloudWatch lines (LlmServingStack-GatewayLogs64F6314F-oLzghqUeQyAz)
+G1    PASS    80.7  original measure_throughput.py            3/0 then 4/0, aggregate 28.3 tok/s
+G2    PASS   262.7  original load-test-containment.yml        12 of 12 requests 200
+G3    PASS    85.1  original load-test.yml (collapse)         codes {429: 20, 200: 10} for 30 requests
+
+13 of 13 PASS, 0 FAIL (no skips: a test that cannot run is a FAIL)

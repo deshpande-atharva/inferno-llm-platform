@@ -1,0 +1,84 @@
+AWS rehearsal 2026-12-14 (us-east-1), branch aws-rehearsal. One stack, incremental deploys, no destroy between.
+Profile: grading (1 fast Fargate task + 1 smart g4dn.xlarge GPU task, autoscaling off,
+admission_queue_buffer 0). Deploys only via scripts/aws_up.sh --profile grading (aws_rehearsal.py command N).
+
+Timeline (uptime counted from the base deploy start, 17:57:02Z)
+  0   base deploy start (cdk 623 s), verify OK at 11 min
+  11  warm-up check; 12-19 conformance L1-L10 G1-G3; 19-20 G8; 21-36 acceptance smart (10 min) + fast (5 min)
+  37  smart measure; 37-40 step 1 D (+G7); 40-54 step 2 B (+measure, G5); 54-64 step 3 A (+G4, containment,
+      collapse); 64-69 step 4 F (+G9); 69-74 step 5 C (+G6); 74-89 hands-on window (UI, C settings, accept-1 + accept-2);
+      89 destroy start (19:26:15Z); 119 destroy DELETE_FAILED; 152 destroyed after a forced step (INCIDENT below)
+  Deploy failures: 0. Extra deploys: 0.
+
+Base (grading profile)
+  services 1/1 each (gateway, fast, smart GPU), 3 target groups healthy; /debug/config admission_limit 4
+  warm-up (warmup-check.txt): smart load 63.2 s + generate 114.4 s (CUDA JIT) BEFORE health;
+    first smart request after deploy TTFT 450.9 ms (smoke test before the fix: 116.2 s); fast 652.9 ms
+  conformance results/conformance/20261214T180843Z: 13/13 PASS
+    L1-L10 PASS (health, debug x3 via grader URL, chat, stream, bare host 401/404, wrong token 404,
+    grader not admin, token absent from 132 CloudWatch lines)
+    G1 PASS original measure_throughput.py: fast aggregate 28.3 tok/s, 28.3 s per request at 4 slots
+    G2 PASS original containment: 12/12 x 200
+    G3 PASS original collapse: 10 x 200, 20 x 429, 0 x 504
+  G8 PASS (20261214T181617Z): second fast target healthy 61 s after update-service 2; fetcher download 3.6 s;
+    desired restored to 1
+  originals: notebook curls via grader URL OK (originals-curls.txt)
+  smart measure (measure-smart.txt): single 35.7 tok/s, aggregate 75.5 tok/s, 10.6 s per request, 0.38 req/s
+
+4-user acceptance (4 Cognito accounts accept-1..4, tier-pro, --api ui via CloudFront SiteUrl)
+  smart 10 min (strict): PASS. 68/68 ok, all answered by smart, 0 fallbacks, TTFT p50 542 / p95 720 /
+    max 774 ms; 0 errors, 0 timeouts, 0 per-user 429s, 0 failed UI side requests
+  fast 5 min (TTFT recorded only): PASS. 21/21 ok, TTFT p95 3,278 ms (recorded), total p50 28.4 s; 0 errors/429s
+
+Scenarios (each = grading base + only its own settings; previous scenario reverted in the same deploy)
+  D  G7 PASS (20261214T183703Z): input_output filter: spell LEAKED, others blocked (the "before" picture)
+  B  G5 PASS (20261214T184217Z): short TTFT p99 295 -> 29,669 ms (100.7x), p95 15.8 -> 57.0 s;
+     long prompts [429, 429, 429, 200, 200, 200], no 400, 0 x 504; notebook measure: 31.8 tok/s, 0.16 req/s
+  A  G4 PASS (20261214T185522Z): slots 1, 14.7 tok/s; notebook containment 12/12 x 200 (max 13.6 s);
+     notebook collapse 5 x 200, 25 x 429, 0 x 504
+  F  G9 PASS (20261214T190625Z): thinking_tokens 193 of 200
+  C  G6 PASS (20261214T190948Z): non-stream 504 at 15.1 / 15.0 s, stream 200 + done x 2
+
+Deviations from the plan
+  1. Step 10 browser check (accept-1 forced password change in a browser) not run by the operator session (no
+     browser); ui_tokens.py did the forced change for accept-1..4. The user's own accept-1 browser login ran
+     in the hands-on window (C settings): login OK on SiteUrl, answer badge Smart. (First attempt used the
+     temporary password, already replaced by the forced change; the current one worked.)
+  2. User decision mid-run: no second acceptance run and no extra deploy back to base; hands-on window on C.
+  3. The original break_scenarios.py "deploy X --apply" was replaced by its printed -c on the grading base
+     (approved earlier; aws_rehearsal.py).
+
+Secrets: grader token and passwords only in the operator's scratch files (0600); Artillery reports redacted
+(scripts/redact_report.py); token grep over results/aws-rehearsal: 0 hits.
+
+Destroy (started 19:26:15Z, uptime 89 min)
+  cdk destroy rc=1 at 19:56:32Z: DELETE_FAILED, GpuPoolServiceE1EBBEC4 "Resource timed out waiting for
+  completion". The GPU ECS service sat in DRAINING with 0 tasks from ~19:34; its container instance
+  (g4dn.xlarge, ECS Managed Instances) stayed ACTIVE with agentConnected=false and the EC2 instance RUNNING.
+  Everything else that depends on the service (cluster, capacity provider, internal ALB, VPC) was left.
+
+INCIDENT: GPU host kept running after the first destroy failed
+  19:26:15Z destroy start (uptime 89 min). ~19:34 GPU service DRAINING, 0 tasks; never went INACTIVE.
+  19:49Z operator check reported the GPU instance as gone: WRONG. The query filtered DescribeInstances by
+         state; ECS Managed Instances hosts are not listed by filtered queries (tag, type or state), only
+         by instance id. The g4dn.xlarge was running and billing the whole time.
+  19:56:32Z cdk destroy rc=1, DELETE_FAILED (GpuPoolService timed out). By id: i-0a8d038712b038953 running,
+         container instance ACTIVE, agentConnected=false. Read-only investigation only (rules).
+  19:58Z    cdk destroy retry (allowed action, user OK). 20:20Z still stuck the same way.
+  20:20Z    user approved forced steps 1 -> 2 -> 3, only for this stack's GPU container instance, GPU service
+            and i-0a8d038712b038953, and running past 2 h 45 min for the teardown only.
+  20:21Z    ownership evidence: instance tags aws:ecs:clusterName = LlmServingStack-ClusterEB0386A7-4BH31aIMEk3W
+            (the stack's cluster per CloudFormation) and aws:ecs:capacityProviderName = the stack's GpuPoolCapacity.
+  20:22:05Z step 1: ecs deregister-container-instance --force -> DEREGISTERING.
+  20:25:06Z GPU service INACTIVE, instance shutting-down (ECS terminated it). Steps 2 and 3 NOT needed.
+  20:29:28Z cdk destroy retry rc=0: LlmServingStack destroyed (uptime 152 min; limit 165 min held).
+  20:29:54Z nothing-billable check clean (teardown-check.txt); GPU log group deleted.
+  Extra GPU time vs a clean destroy (~19:35): ~55 min of g4dn.xlarge, about $0.52.
+  Fixes (committed with these results):
+    - scripts/aws_up.sh unstick [--apply] (scripts/aws_teardown.py): read-only plan by default; --apply runs
+      the same 1 -> 2 -> 3 sequence with an ownership guard (never touches an instance whose
+      aws:ecs:clusterName is not the stack's cluster) and reports a refused terminate. Tested with a fake AWS
+      layer (scripts/tests/test_aws_teardown.py) and read-only against the live stack.
+    - Lesson for the nothing-billable check: look up every GPU host BY ID (ECS container instances,
+      or the cluster's registered hosts recorded before destroy); filtered DescribeInstances misses them.
+  Total uptime: 17:57:02Z -> 20:29:28Z = 152 min.

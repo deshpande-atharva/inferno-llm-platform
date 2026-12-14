@@ -1,0 +1,9 @@
+AI agent detected
+[WARNING] aws-cdk-lib.aws_ecs.ClusterProps#containerInsights is deprecated, and will be removed in the next major release.
+  See {@link containerInsightsV2 }
+LlmServingStack: destroying... [1/1]
+LlmServingStack | DELETE_FAILED | AWS::ECS::Service | GpuPoolServiceE1EBBEC4 Resource timed out waiting for completion (RequestToken: a3f65a85-d4e6-7091-a016-afa1a7dcaf21)
+[FAIL]  LlmServingStack: destroy failed DeploymentError: The stack named LlmServingStack is in a failed state. You may need to delete it from the AWS console : DELETE_FAILED (The following resource(s) failed to delete: [GpuPoolServiceE1EBBEC4]. ): Resource timed out waiting for completion (RequestToken: a3f65a85-d4e6-7091-a016-afa1a7dcaf21)
+The stack named LlmServingStack is in a failed state. You may need to delete it from the AWS console : DELETE_FAILED (The following resource(s) failed to delete: [GpuPoolServiceE1EBBEC4]. ): Resource timed out waiting for completion (RequestToken: a3f65a85-d4e6-7091-a016-afa1a7dcaf21)
+rc=1
+19:56:32Z

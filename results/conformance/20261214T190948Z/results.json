@@ -1,0 +1,14 @@
+{
+  "url": "http://LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com",
+  "group": "static",
+  "configured": false,
+  "results": [
+    {
+      "id": "G6",
+      "status": "PASS",
+      "evidence": "non-stream [('504', '15.1'), ('504', '15.0')] / stream [('200', 'done'), ('200', 'done')]",
+      "seconds": 112.6,
+      "title": "Scenario C (idle timeout 15 s)"
+    }
+  ]
+}

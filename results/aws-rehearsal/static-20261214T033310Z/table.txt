@@ -1,0 +1,11 @@
+id    res      sec  test                                      evidence
+S1    PASS     0.0  originals are pristine                    21 files match SHA256SUMS
+S2    PASS     0.0  original SPEC keys and defaults           all 14 original keys present with the original default values
+S3    PASS    25.5  original break-scenario deploys synthesi  6 original deploy contexts synthesize: reset, A, B, C, D, F
+S4    PASS     8.2  stack name and outputs                    stack LlmServingStack has outputs PublicAlbDns, ClusterName, GatewayServiceName, InferenceServiceName, DashboardUrl
+S5    PASS     0.0  model upload key                          seed.py key models/Qwen3.5-2B-Q4_K_M.gguf = cdk.json model_key; fetcher reads ['MODEL_BUCKET', 'MODEL_KEY', 'MODEL_PATH']
+S6    PASS     4.2  secure by default (F3)                    no -c: AUTH_MODE=jwt EXPOSE_DEBUG=grader GRADING_ANONYMOUS_TIER=''
+S7    PASS    11.6  our scenarios: autoscaling A/B off, E on  scalable targets in synth: A=0 B=0 E=1
+S8    PASS     7.6  original A/B deploys: autoscaling off     original A/B: no scalable target
+
+8 of 8 PASS, 0 FAIL (no skips: a test that cannot run is a FAIL)

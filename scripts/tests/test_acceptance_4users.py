@@ -131,6 +131,30 @@ def test_ui_user_loop_me_then_conversation_then_messages(tmp_path):
                                   acc.random.Random(1), results, lambda o: None))
     finally:
         acc.httpx.AsyncClient = real
-    assert calls[0] == ("GET", "/v1/me", "Bearer tok-b") and calls[1][1] == "/v1/conversations"
-    assert calls[2][1] == "/v1/conversations/c1/messages"
-    assert results and all(r.model_sent == "smart" and r.kind == "ok" for r in results)
+    # Page load: /v1/me, the sidebar list; first message: create, stream; then the UI's tail.
+    assert calls[0] == ("GET", "/v1/me", "Bearer tok-b")
+    assert calls[1][:2] == ("GET", "/v1/conversations")  # list (?limit=50)
+    assert calls[2][:2] == ("POST", "/v1/conversations")
+    assert calls[3][:2] == ("POST", "/v1/conversations/c1/messages")
+    assert calls[4][:2] == ("GET", "/v1/conversations/c1") and calls[5][:2] == ("GET", "/v1/me")
+    # Exactly one model request (the message POST) per turn: no title, retry or warm-up calls.
+    turns = [c for c in calls if c[1].endswith("/messages")]
+    assert len(turns) == len(results) and all(c[0] == "POST" for c in turns)
+    assert results and all(r.model_sent == "smart" and r.kind == "ok" and r.side is None for r in results)
+
+
+def test_failed_ui_side_request_fails_the_run_but_is_not_a_turn():
+    async def go():
+        def handler(req):
+            return httpx.Response(503, json={"error": "conversation_store_unavailable"})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await acc.ui_side_request(client, "http://x", "u-1", 2, "/v1/conversations/c1")
+
+    side = asyncio.run(go())
+    assert side.side == "GET /v1/conversations/c1" and side.kind == "http_error" and side.status == 503
+    ok = acc.Outcome("u-1", 1, 0.0, 200, 300.0, 1000.0, 5, "ok")
+    s = acc.summarize([ok, side], 1000)
+    assert s["requests"] == 1 and s["per_user"]["u-1"]["requests"] == 1 and s["errors"] == 0
+    assert s["side_failures"][0]["request"] == "GET /v1/conversations/c1"
+    assert not s["rules"]["0 failed UI side requests (list, reload, /v1/me)"] and not s["pass"]
+    assert acc.summarize([ok], 1000)["pass"]

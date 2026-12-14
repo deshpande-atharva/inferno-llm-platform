@@ -1,0 +1,14 @@
+4-user acceptance test: api ui, 4 users, 300.0 s, model fast, max_tokens 256, think 15.0-45.0 s, one credential per user
+requests 21  outcomes {'ok': 21}
+model sent ['fast']  answered by {'fast': 21}  fallbacks {}
+TTFT ms p50 1616.2 p95 3278.2 p99 3805.7 max 3805.7
+total ms p50 28354.8 p95 43054.9
+per user: {'accept-3': {'requests': 5, 'ok': 5, 'rate_limited': 0}, 'accept-1': {'requests': 6, 'ok': 6, 'rate_limited': 0}, 'accept-4': {'requests': 5, 'ok': 5, 'rate_limited': 0}, 'accept-2': {'requests': 5, 'ok': 5, 'rate_limited': 0}}
+failed UI side requests: 0
+PASS 0 errors
+PASS 0 failed UI side requests (list, reload, /v1/me)
+PASS 0 timeouts
+PASS 0 per-user 429s
+PASS every user got answers
+RECORDED (not graded) TTFT p95 3278.2 ms
+RESULT: PASS

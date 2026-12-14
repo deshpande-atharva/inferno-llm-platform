@@ -1,0 +1,288 @@
+AI agent detected
+[WARNING] aws-cdk-lib.aws_ecs.ClusterProps#containerInsights is deprecated, and will be removed in the next major release.
+  See {@link containerInsightsV2 }
+/tmp/tmpwd6rylq_/lib/program.js:1:64029
+WARNING Enable the 'circuitBreaker' property to trigger a quicker deployment failure if tasks are failing to start up (without this setting deployments may take up to 3 hours to fail). (Construct Annotations)
+   LlmServingStack/InferenceService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:shouldUseCircuitBreaker'
+
+/tmp/tmpwd6rylq_/lib/program.js:1:64029
+WARNING Enable the 'circuitBreaker' property to trigger a quicker deployment failure if tasks are failing to start up (without this setting deployments may take up to 3 hours to fail). (Construct Annotations)
+   LlmServingStack/GatewayService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:shouldUseCircuitBreaker'
+
+/tmp/tmpwd6rylq_/lib/program.js:1:64029
+WARNING Enable the 'circuitBreaker' property to trigger a quicker deployment failure if tasks are failing to start up (without this setting deployments may take up to 3 hours to fail). (Construct Annotations)
+   LlmServingStack/GpuPool/Service
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:shouldUseCircuitBreaker'
+
+/tmp/tmpwd6rylq_/lib/program.js:1:64029
+WARNING minHealthyPercent has not been configured so the default value of 50% is used. The number of running tasks will decrease below the desired count during deployments etc. See https://github.com/aws/aws-cdk/issues/31705 (Construct Annotations)
+   LlmServingStack/InferenceService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:minHealthyPercent'
+
+/tmp/tmpwd6rylq_/lib/program.js:1:64029
+WARNING minHealthyPercent has not been configured so the default value of 50% is used. The number of running tasks will decrease below the desired count during deployments etc. See https://github.com/aws/aws-cdk/issues/31705 (Construct Annotations)
+   LlmServingStack/GatewayService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:minHealthyPercent'
+
+*  Synthesis time: 3.25s
+
+LlmServingStack: start: Building LlmServingStack/Custom::S3AutoDeleteObjectsCustomResourceProvider Code
+LlmServingStack: success: Built LlmServingStack/Custom::S3AutoDeleteObjectsCustomResourceProvider Code
+LlmServingStack: start: Building WebSite/Deploy/AwsCliLayer/Code
+LlmServingStack: success: Built WebSite/Deploy/AwsCliLayer/Code
+LlmServingStack: start: Building Custom::CDKBucketDeployment8693BB64968944B69AAFB0CC9EB8756C512MiB/Code
+LlmServingStack: success: Built Custom::CDKBucketDeployment8693BB64968944B69AAFB0CC9EB8756C512MiB/Code
+LlmServingStack: start: Building WebSite/Deploy/Asset1
+LlmServingStack: success: Built WebSite/Deploy/Asset1
+LlmServingStack: start: Building WebSite/Deploy/Asset2
+LlmServingStack: success: Built WebSite/Deploy/Asset2
+LlmServingStack: start: Building LlmServingStack Template
+LlmServingStack: success: Built LlmServingStack Template
+LlmServingStack: start: Building InferenceTask/Inference/AssetImage
+LlmServingStack: start: Publishing LlmServingStack/Custom::S3AutoDeleteObjectsCustomResourceProvider Code (<account>-us-east-1-6e7d8835)
+LlmServingStack: start: Publishing WebSite/Deploy/Asset1 (<account>-us-east-1-5b2ab328)
+LlmServingStack: start: Publishing WebSite/Deploy/Asset2 (<account>-us-east-1-13a2443f)
+LlmServingStack: start: Publishing Custom::CDKBucketDeployment8693BB64968944B69AAFB0CC9EB8756C512MiB/Code (<account>-us-east-1-bd2578d2)
+LlmServingStack: start: Publishing WebSite/Deploy/AwsCliLayer/Code (<account>-us-east-1-9d3f9ec6)
+LlmServingStack: start: Publishing LlmServingStack Template (<account>-us-east-1-8ce0590b)
+LlmServingStack: success: Published LlmServingStack/Custom::S3AutoDeleteObjectsCustomResourceProvider Code (<account>-us-east-1-6e7d8835)
+LlmServingStack: success: Published WebSite/Deploy/Asset2 (<account>-us-east-1-13a2443f)
+LlmServingStack: success: Published Custom::CDKBucketDeployment8693BB64968944B69AAFB0CC9EB8756C512MiB/Code (<account>-us-east-1-bd2578d2)
+LlmServingStack: success: Published LlmServingStack Template (<account>-us-east-1-8ce0590b)
+LlmServingStack: success: Published WebSite/Deploy/Asset1 (<account>-us-east-1-5b2ab328)
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 540B done
+#1 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 6)
+#1 DONE 0.0s
+
+#2 [internal] load metadata for ghcr.io/ggml-org/llama.cpp:server-b12973
+#2 DONE 0.1s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM ghcr.io/ggml-org/llama.cpp:server-b12973@sha256:e386dd5d4767f6494e321f8c8091264c38521ba8f13077c701b3e1c9623a5e60
+#4 resolve ghcr.io/ggml-org/llama.cpp:server-b12973@sha256:e386dd5d4767f6494e321f8c8091264c38521ba8f13077c701b3e1c9623a5e60 0.0s done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 6.20kB done
+#5 DONE 0.0s
+
+#6 [2/3] COPY entrypoint.sh /entrypoint.sh
+#6 CACHED
+
+#7 [3/3] RUN chmod +x /entrypoint.sh
+#7 CACHED
+
+#8 exporting to image
+#8 exporting layers done
+#8 exporting manifest sha256:7ba28b3e7e7eeb2d09eb26f8fa582f0bc182c59342e3528d449d47d5d7aeb090 done
+#8 exporting config sha256:72cbaa979834e684ab2dd0d95b35ff6c12cd2232694c2f74d8619b7314fcd23e done
+#8 naming to docker.io/library/cdkasset-c33d32f9a10bafba0d8419568a5c369c8cff4806df564d65b4cdb0dba607f64c:latest done
+#8 unpacking to docker.io/library/cdkasset-c33d32f9a10bafba0d8419568a5c369c8cff4806df564d65b4cdb0dba607f64c:latest done
+#8 DONE 0.1s
+
+ [33m1 warning found (use docker --debug to expand):
+[0m - FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 6)
+LlmServingStack: success: Built InferenceTask/Inference/AssetImage
+LlmServingStack: start: Publishing InferenceTask/Inference/AssetImage (<account>-us-east-1-96d2afe0)
+LlmServingStack: start: Building GpuPool/Task/InferenceGpu/AssetImage
+The push refers to repository [<account>.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-<account>-us-east-1]
+442f0db0bd90: Waiting
+061e132f6062: Waiting
+e00ef8e18a98: Waiting
+07873f573b71: Waiting
+4f4fb700ef54: Waiting
+77cb2cba9048: Waiting
+442f0db0bd90: Layer already exists
+061e132f6062: Layer already exists
+e00ef8e18a98: Layer already exists
+07873f573b71: Layer already exists
+47142d734c90: Waiting
+47142d734c90: Layer already exists
+4f4fb700ef54: Layer already exists
+77cb2cba9048: Waiting
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 889B done
+#1 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 7)
+#1 DONE 0.0s
+
+#2 [internal] load metadata for ghcr.io/ggml-org/llama.cpp:server-cuda12-b12973
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context:
+LlmServingStack: success: Published WebSite/Deploy/AwsCliLayer/Code (<account>-us-east-1-9d3f9ec6)
+#3 transferring context: 2B done
+#3 DONE 0.1s
+
+#4 [internal] load build context
+#4 transferring context: 6.58kB done
+#4 DONE 0.0s
+
+#5 [1/3] FROM ghcr.io/ggml-org/llama.cpp:server-cuda12-b12973@sha256:aeea46f3c9140f5d63c15a17a3386499980b60ad993b683a562a48417b037085
+#5 resolve ghcr.io/ggml-org/llama.cpp:server-cuda12-b12973@sha256:aeea46f3c9140f5d63c15a17a3386499980b60ad993b683a562a48417b037085 0.0s done
+#5 CACHED
+
+#6 [2/3] COPY entrypoint.sh /entrypoint.sh
+#6 DONE 0.0s
+77cb2cba9048: Pushed
+
+#7 [3/3] RUN chmod +x /entrypoint.sh
+c33d32f9a10bafba0d8419568a5c369c8cff4806df564d65b4cdb0dba607f64c: digest: sha256:7ba28b3e7e7eeb2d09eb26f8fa582f0bc182c59342e3528d449d47d5d7aeb090 size: 1810
+LlmServingStack: success: Published InferenceTask/Inference/AssetImage (<account>-us-east-1-96d2afe0)
+#7 DONE 0.6s
+
+#8 exporting to image
+#8 exporting layers
+#8 exporting layers 0.2s done
+#8 exporting manifest sha256:5917b8862d9b32e851534b26fbcc8cd40e64318fe8763db76e38c54145ca6c98 0.0s done
+#8 exporting config sha256:dee07de3908192be085a3eda21782c858e5700f3b90ca875919dcc2aad77149a 0.0s done
+#8 naming to docker.io/library/cdkasset-f2c3cb30774a9c807205a5571af60536c659fffb0aa80e396c658d2279250aac:latest done
+#8 unpacking to docker.io/library/cdkasset-f2c3cb30774a9c807205a5571af60536c659fffb0aa80e396c658d2279250aac:latest 0.0s done
+#8 DONE 0.3s
+
+ [33m1 warning found (use docker --debug to expand):
+[0m - FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 7)
+LlmServingStack: success: Built GpuPool/Task/InferenceGpu/AssetImage
+LlmServingStack: start: Publishing GpuPool/Task/InferenceGpu/AssetImage (<account>-us-east-1-8539a9d7)
+LlmServingStack: start: Building GatewayTask/Gateway/AssetImage
+The push refers to repository [<account>.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-<account>-us-east-1]
+5a7813e071bf: Waiting
+a102f36d092c: Waiting
+05ec76e31584: Waiting
+398182656c47: Waiting
+73389fbd088f: Waiting
+cbb9175a9bc5: Waiting
+398182656c47: Waiting
+5a7813e071bf: Waiting
+a102f36d092c: Layer already exists
+05ec76e31584: Layer already exists
+398182656c47: Layer already exists
+5a7813e071bf: Layer already exists
+3d6ab8c799cd: Layer already exists
+545a3ada5b6b: Waiting
+c7cfc32a7532: Waiting
+7209097bfb98: Waiting
+73389fbd088f: Layer already exists
+cbb9175a9bc5: Layer already exists
+fc3f86f82aee: Waiting
+545a3ada5b6b: Layer already exists
+c7cfc32a7532: Layer already exists
+7209097bfb98: Layer already exists
+4f4fb700ef54: Layer already exists
+1f722d4f004e: Waiting
+fc3f86f82aee: Layer already exists
+073ba4954643: Layer already exists
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 535B done
+#1 WARN: FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 1)
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.12-slim
+#2 DONE 0.1s
+
+#3 [internal] load .dockerignore
+#3 transferring context:
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/6] FROM docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+#4 resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 0.0s done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 653.72kB 0.0s done
+#5 DONE 0.1s
+
+#6 [2/6] WORKDIR /app
+#6 CACHED
+
+#7 [3/6] COPY requirements.txt .
+#7 CACHED
+
+#8 [4/6] RUN pip install --no-cache-dir -r requirements.txt
+#8 CACHED
+
+#9 [5/6] COPY main.py .
+#9 CACHED
+
+#10 [6/6] COPY app/ app/
+#10 DONE 0.0s
+
+#11 exporting to image
+#11 exporting layers 0.1s done
+#11 exporting manifest sha256:e7f325a1ebc5a05d0a9641f954087e238e0e4d33060cd204e5f50f086289b850 0.0s done
+#11 exporting config sha256:f80b18b535bb23db0dcb257c072be924f504179f23acbc9a0511008fd7fe1a58
+#11 exporting config sha256:f80b18b535bb23db0dcb257c072be924f504179f23acbc9a0511008fd7fe1a58 0.0s done
+#11 naming to docker.io/library/cdkasset-d9a19d7c8d6a81bee92d9e58ebbc0e4f81ae1ccc8ab5a856f87cb0843477247d:latest done
+#11 unpacking to docker.io/library/cdkasset-d9a19d7c8d6a81bee92d9e58ebbc0e4f81ae1ccc8ab5a856f87cb0843477247d:latest 0.0s done
+#11 DONE 0.2s
+
+ [33m1 warning found (use docker --debug to expand):
+[0m - FromPlatformFlagConstDisallowed: FROM --platform flag should not use constant value "linux/amd64" (line 1)
+LlmServingStack: success: Built GatewayTask/Gateway/AssetImage
+LlmServingStack: start: Publishing GatewayTask/Gateway/AssetImage (<account>-us-east-1-40cfadc7)
+1f722d4f004e: Pushed
+The push refers to repository [<account>.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-<account>-us-east-1]
+f2c3cb30774a9c807205a5571af60536c659fffb0aa80e396c658d2279250aac: digest: sha256:5917b8862d9b32e851534b26fbcc8cd40e64318fe8763db76e38c54145ca6c98 size: 3149
+LlmServingStack: success: Published GpuPool/Task/InferenceGpu/AssetImage (<account>-us-east-1-8539a9d7)
+286d8c291daa: Waiting
+40748add9f4f: Waiting
+30cf67d7101c: Waiting
+e3e428093f5e: Waiting
+377ff3b60028: Waiting
+2667f2e677b3: Waiting
+286d8c291daa: Waiting
+40748add9f4f: Layer already exists
+30cf67d7101c: Layer already exists
+e3e428093f5e: Layer already exists
+5fb17ec19541: Waiting
+286d8c291daa: Layer already exists
+e9fddab9bf54: Layer already exists
+36d544e771d6: Waiting
+5fb17ec19541: Layer already exists
+377ff3b60028: Layer already exists
+2667f2e677b3: Layer already exists
+36d544e771d6: Pushed
+d9a19d7c8d6a81bee92d9e58ebbc0e4f81ae1ccc8ab5a856f87cb0843477247d: digest: sha256:e7f325a1ebc5a05d0a9641f954087e238e0e4d33060cd204e5f50f086289b850 size: 2002
+LlmServingStack: success: Published GatewayTask/Gateway/AssetImage (<account>-us-east-1-40cfadc7)
+LlmServingStack: creating CloudFormation changeset...
+LlmServingStack: deploying... [1/1]
+
+[OK]  LlmServingStack
+
+*  Deployment time: 623.32s
+
+Outputs:
+LlmServingStack.ClusterName = LlmServingStack-ClusterEB0386A7-4BH31aIMEk3W
+LlmServingStack.DashboardUrl = https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#dashboards:name=info7375-llm-serving
+LlmServingStack.GatewayServiceName = LlmServingStack-GatewayService20F4B805-DFKOtqYPhvPe
+LlmServingStack.HostedUiUrl = https://inferno-<account>.auth.us-east-1.amazoncognito.com
+LlmServingStack.InferenceServiceName = LlmServingStack-InferenceService1C7A7625-p7hF7fYkhTEu
+LlmServingStack.PublicAlbDns = LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com
+LlmServingStack.SiteBucketName = llmservingstack-websitesitebucket21c27b7a-jdlgfb6ozoir
+LlmServingStack.SiteUrl = https://d10hz2cswyxai4.cloudfront.net
+LlmServingStack.SmartModel = models/Qwen3.5-9B-Q4_K_M.gguf (5.68 GB, ~8.2 GB VRAM of 16 on g4dn.xlarge)
+LlmServingStack.SmartServiceName = LlmServingStack-GpuPoolServiceE1EBBEC4-VEZfGzNWFcxt
+LlmServingStack.TableName = LlmServingStack-StoreTable0CCFA19B-SCCDH9GGXDLG
+LlmServingStack.UserPoolId = us-east-1_aSxbqfxiH
+LlmServingStack.WebClientId = 1vc37hn9ttb1g6h33avrt00uqn
+Stack ARN:
+arn:aws:cloudformation:us-east-1:<account>:stack/LlmServingStack/cb1800d0-f7e7-11f1-ab6c-0afff5d4428d
+
+*  Total time: 645.47s
+
+cd cdk && cdk deploy --require-approval never -c inference_autoscaling=false -c gpu_enabled=true -c inference_count=1 -c inference_count_smart=1 -c admission_queue_buffer=0
+deployed; check it: scripts/aws_up.sh verify --profile grading
+rc=0

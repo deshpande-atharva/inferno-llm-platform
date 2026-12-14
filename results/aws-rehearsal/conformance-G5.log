@@ -1,0 +1,8 @@
+G5 flush [200, 200, 200, 200] | baseline codes {200: 12} | scenario codes {429: 2, 200: 10}
+G5   PASS Scenario B (long prompts)                short TTFT p99 295 -> 29669 ms (100.7x); short median 15526 -> 15840 ms, p95 15840 -> 56972 ms; no long prompt
+
+id    res      sec  test                                      evidence
+G5    PASS   549.6  Scenario B (long prompts)                 short TTFT p99 295 -> 29669 ms (100.7x); short median 15526 -> 15840 ms, p95 15840 -> 56972 ms; no long prompt rejected for size (no 400): statuses [429, 429, 429, 200, 200, 200]; observed: admission 429 (in-flight limit = slots + admission_queue_buffer; F5); served; admission_rejected events for long prompts: 3
+
+1 of 1 PASS, 0 FAIL (no skips: a test that cannot run is a FAIL)
+-> /home/atharva/final-project/results/conformance/20261214T184217Z

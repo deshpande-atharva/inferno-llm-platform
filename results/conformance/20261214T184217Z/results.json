@@ -1,0 +1,14 @@
+{
+  "url": "http://LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com",
+  "group": "static",
+  "configured": false,
+  "results": [
+    {
+      "id": "G5",
+      "status": "PASS",
+      "evidence": "short TTFT p99 295 -> 29669 ms (100.7x); short median 15526 -> 15840 ms, p95 15840 -> 56972 ms; no long prompt rejected for size (no 400): statuses [429, 429, 429, 200, 200, 200]; observed: admission 429 (in-flight limit = slots + admission_queue_buffer; F5); served; admission_rejected events for long prompts: 3",
+      "seconds": 549.6,
+      "title": "Scenario B (long prompts)"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+AI agent detected
+[WARNING] aws-cdk-lib.aws_ecs.ClusterProps#containerInsights is deprecated, and will be removed in the next major release.
+  See {@link containerInsightsV2 }
+LlmServingStack: destroying... [1/1]
+[OK]  LlmServingStack: destroyed
+rc=0
+20:29:28Z

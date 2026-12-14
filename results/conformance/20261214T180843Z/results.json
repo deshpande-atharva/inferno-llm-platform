@@ -1,0 +1,98 @@
+{
+  "url": "http://LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com",
+  "group": "static",
+  "configured": false,
+  "results": [
+    {
+      "id": "L1",
+      "status": "PASS",
+      "evidence": "200 {\"status\":\"ok\"}",
+      "seconds": 0.4,
+      "title": "gateway health"
+    },
+    {
+      "id": "L2",
+      "status": "PASS",
+      "evidence": "200, safety_mode=off enable_thinking=False",
+      "seconds": 0.1,
+      "title": "/debug/config"
+    },
+    {
+      "id": "L3",
+      "status": "PASS",
+      "evidence": "4 slots, n_ctx [2048, 2048, 2048, 2048]",
+      "seconds": 0.1,
+      "title": "/debug/slots"
+    },
+    {
+      "id": "L4",
+      "status": "PASS",
+      "evidence": "200, 45 llamacpp: lines",
+      "seconds": 0.1,
+      "title": "/debug/metrics"
+    },
+    {
+      "id": "L5",
+      "status": "PASS",
+      "evidence": "200, 30 tokens, ttft 290.5 ms",
+      "seconds": 2.8,
+      "title": "chat, notebook body"
+    },
+    {
+      "id": "L6",
+      "status": "PASS",
+      "evidence": "21 deltas then done",
+      "seconds": 1.9,
+      "title": "streaming chat"
+    },
+    {
+      "id": "L7",
+      "status": "PASS",
+      "evidence": "bare host: chat 401, /debug/config 404",
+      "seconds": 0.2,
+      "title": "real users still need auth"
+    },
+    {
+      "id": "L8",
+      "status": "PASS",
+      "evidence": "wrong token: 404 {\"detail\": \"Not Found\"} on chat and /debug",
+      "seconds": 0.2,
+      "title": "wrong grader token"
+    },
+    {
+      "id": "L9",
+      "status": "PASS",
+      "evidence": "grader URL: admin stats 401, conversations 401",
+      "seconds": 0.2,
+      "title": "grader is not admin"
+    },
+    {
+      "id": "L10",
+      "status": "PASS",
+      "evidence": "token absent from 132 gateway CloudWatch lines (LlmServingStack-GatewayLogs64F6314F-oLzghqUeQyAz)",
+      "seconds": 11.3,
+      "title": "token never logged"
+    },
+    {
+      "id": "G1",
+      "status": "PASS",
+      "evidence": "3/0 then 4/0, aggregate 28.3 tok/s",
+      "seconds": 80.7,
+      "title": "original measure_throughput.py"
+    },
+    {
+      "id": "G2",
+      "status": "PASS",
+      "evidence": "12 of 12 requests 200",
+      "seconds": 262.7,
+      "title": "original load-test-containment.yml"
+    },
+    {
+      "id": "G3",
+      "status": "PASS",
+      "evidence": "codes {429: 20, 200: 10} for 30 requests",
+      "seconds": 85.1,
+      "title": "original load-test.yml (collapse)"
+    }
+  ]
+}

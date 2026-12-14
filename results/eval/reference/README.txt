@@ -1,10 +1,10 @@
 reference grader: a stronger reference model (not human).
 
 The user chose not to hand-grade (2026-12-13). The 10 blind items in
-results/eval/human/to_grade.txt (codes H01-H10, model names hidden) were scored
+results/eval/blind/to_grade.txt (codes H01-H10, model names hidden) were scored
 by a stronger reference model (an AI model, not a human) with the same
 1-5 rubric as eval/judge_prompt.txt, BEFORE any 9B judge verdict or the key
-(results/eval/human/key.json) was opened. reference_scores.csv was written
+(results/eval/blind/key.json) was opened. reference_scores.csv was written
 first and not edited after the judge results were read.
 
 This is NOT human validation. It checks the 9B judge against a stronger model,

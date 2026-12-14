@@ -1,0 +1,8 @@
+Base deploy 2026-12-14 (grading profile), deploy 17:57-18:07 UTC (cdk 623 s), verify OK.
+Services 1/1 running each (gateway, fast, smart GPU); 3 target groups healthy.
+Warm-up (inference_warmup=true), from CloudWatch Logs warmup_done:
+  smart (g4dn T4): load 63.2 s, generate 114.4 s (CUDA JIT, jit_cache 120 MB), total 177.6 s BEFORE health
+  fast (Fargate):  load 2.1 s, generate 0.7 s, total 2.8 s
+First requests after deploy via the grader URL (non-stream, 32 tokens):
+  smart: TTFT 450.9 ms, 41.5 tok/s  (smoke test before the fix: TTFT 116.2 s)
+  fast:  TTFT 652.9 ms, 12.6 tok/s

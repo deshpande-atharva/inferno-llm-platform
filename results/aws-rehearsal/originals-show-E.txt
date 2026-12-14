@@ -1,0 +1,14 @@
+Scenario E: BONUS: Scale-out lag (cold start of an LLM task)
+
+Deploy:
+  cd cdk && cdk deploy --require-approval never
+
+Steps:
+  - Start load-test.yml (collapse rate).
+  - After 30s: aws ecs update-service --cluster $CLUSTER --service $INFERENCE_SERVICE --desired-count 2
+  - Time how long until the second target is healthy (EC2 console > Target groups).
+  - Read download_seconds in the fetcher logs (RUNBOOK step 10).
+
+What to observe:
+  - Model download + load happen before the task can take traffic.
+  - Queue keeps growing during that window. What would autoscaling need to know earlier?

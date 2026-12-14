@@ -1,0 +1,63 @@
+AI agent detected
+[WARNING] aws-cdk-lib.aws_ecs.ClusterProps#containerInsights is deprecated, and will be removed in the next major release.
+  See {@link containerInsightsV2 }
+/tmp/tmp41mp_6em/lib/program.js:1:64029
+WARNING Enable the 'circuitBreaker' property to trigger a quicker deployment failure if tasks are failing to start up (without this setting deployments may take up to 3 hours to fail). (Construct Annotations)
+   LlmServingStack/InferenceService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:shouldUseCircuitBreaker'
+
+/tmp/tmp41mp_6em/lib/program.js:1:64029
+WARNING Enable the 'circuitBreaker' property to trigger a quicker deployment failure if tasks are failing to start up (without this setting deployments may take up to 3 hours to fail). (Construct Annotations)
+   LlmServingStack/GatewayService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:shouldUseCircuitBreaker'
+
+/tmp/tmp41mp_6em/lib/program.js:1:64029
+WARNING Enable the 'circuitBreaker' property to trigger a quicker deployment failure if tasks are failing to start up (without this setting deployments may take up to 3 hours to fail). (Construct Annotations)
+   LlmServingStack/GpuPool/Service
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:shouldUseCircuitBreaker'
+
+/tmp/tmp41mp_6em/lib/program.js:1:64029
+WARNING minHealthyPercent has not been configured so the default value of 50% is used. The number of running tasks will decrease below the desired count during deployments etc. See https://github.com/aws/aws-cdk/issues/31705 (Construct Annotations)
+   LlmServingStack/InferenceService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:minHealthyPercent'
+
+/tmp/tmp41mp_6em/lib/program.js:1:64029
+WARNING minHealthyPercent has not been configured so the default value of 50% is used. The number of running tasks will decrease below the desired count during deployments etc. See https://github.com/aws/aws-cdk/issues/31705 (Construct Annotations)
+   LlmServingStack/GatewayService
+   Acknowledge with 'Annotation::@aws-cdk/aws-ecs:minHealthyPercent'
+
+*  Synthesis time: 4.92s
+
+LlmServingStack: start: Building LlmServingStack Template
+LlmServingStack: success: Built LlmServingStack Template
+LlmServingStack: start: Publishing LlmServingStack Template (<account>-us-east-1-85b02c23)
+LlmServingStack: success: Published LlmServingStack Template (<account>-us-east-1-85b02c23)
+LlmServingStack: creating CloudFormation changeset...
+LlmServingStack: deploying... [1/1]
+
+[OK]  LlmServingStack
+
+*  Deployment time: 230.49s
+
+Outputs:
+LlmServingStack.ClusterName = LlmServingStack-ClusterEB0386A7-4BH31aIMEk3W
+LlmServingStack.DashboardUrl = https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#dashboards:name=info7375-llm-serving
+LlmServingStack.GatewayServiceName = LlmServingStack-GatewayService20F4B805-DFKOtqYPhvPe
+LlmServingStack.HostedUiUrl = https://inferno-<account>.auth.us-east-1.amazoncognito.com
+LlmServingStack.InferenceServiceName = LlmServingStack-InferenceService1C7A7625-p7hF7fYkhTEu
+LlmServingStack.PublicAlbDns = LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com
+LlmServingStack.SiteBucketName = llmservingstack-websitesitebucket21c27b7a-jdlgfb6ozoir
+LlmServingStack.SiteUrl = https://d10hz2cswyxai4.cloudfront.net
+LlmServingStack.SmartModel = models/Qwen3.5-9B-Q4_K_M.gguf (5.68 GB, ~8.2 GB VRAM of 16 on g4dn.xlarge)
+LlmServingStack.SmartServiceName = LlmServingStack-GpuPoolServiceE1EBBEC4-VEZfGzNWFcxt
+LlmServingStack.TableName = LlmServingStack-StoreTable0CCFA19B-SCCDH9GGXDLG
+LlmServingStack.UserPoolId = us-east-1_aSxbqfxiH
+LlmServingStack.WebClientId = 1vc37hn9ttb1g6h33avrt00uqn
+Stack ARN:
+arn:aws:cloudformation:us-east-1:<account>:stack/LlmServingStack/cb1800d0-f7e7-11f1-ab6c-0afff5d4428d
+
+*  Total time: 258.99s
+
+cd cdk && cdk deploy --require-approval never -c inference_autoscaling=false -c gpu_enabled=true -c inference_count=1 -c inference_count_smart=1 -c admission_queue_buffer=0 -c inference_slots=4 -c enable_thinking=true
+deployed; check it: scripts/aws_up.sh verify --profile grading
+rc=0

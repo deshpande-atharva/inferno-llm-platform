@@ -1,0 +1,12 @@
+Nothing-billable check 2026-12-14 20:29:54Z (us-east-1, read-only), after cdk destroy retry rc=0 at 20:29:28Z
+EC2 by id i-0a8d038712b038953 (g4dn.xlarge, launched 18:00:47Z): terminated
+EC2 by tag AmazonECSManaged=true, all states: none listed (*)
+EC2 by type g4dn.*, all states: none listed (*)
+EC2 any non-terminated instance: none
+NAT gateways: none; load balancers: none; ECS clusters: none
+ElastiCache: 0 clusters, 0 replication groups, 0 serverless caches
+Elastic IPs: none; non-default VPCs: none; EBS volumes: none
+Log groups LlmServingStack*: GpuPoolLogs (retained, 0 bytes) -> deleted (pre-approved); now none
+CloudFormation stacks left: CDKToolkit UPDATE_COMPLETE, Week7CdnEdgeStack DELETE_FAILED (pre-existing, left alone)
+(*) Filtered DescribeInstances (by tag or type) did NOT list this ECS Managed Instances host even while it was
+running; only the by-id lookup did. A by-id check of every host the cluster ever registered is the reliable one.

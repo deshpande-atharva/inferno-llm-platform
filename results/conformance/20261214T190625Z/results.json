@@ -1,0 +1,14 @@
+{
+  "url": "http://LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com",
+  "group": "static",
+  "configured": false,
+  "results": [
+    {
+      "id": "G9",
+      "status": "PASS",
+      "evidence": "thinking_tokens 193 of 200 output tokens",
+      "seconds": 16.7,
+      "title": "Scenario F (thinking)"
+    }
+  ]
+}
