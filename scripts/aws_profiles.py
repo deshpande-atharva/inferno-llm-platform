@@ -5,6 +5,7 @@ passes its flags, so "forgot -c inference_autoscaling=true" cannot happen.
   scripts/aws_up.sh deploy --profile grading --apply       # runs it (PAID: Phase 9 only)
   scripts/aws_up.sh deploy --profile scenario-B --apply
   scripts/aws_up.sh verify --profile production            # reads AWS, exit 1 on a mismatch
+  scripts/aws_up.sh unstick [--apply]                       # destroy stuck on an ECS service (aws_teardown.py)
 
 Profiles:
   production   autoscaling ON (fast 1-3 tasks, smart 1-2 + the scale-to-zero schedule), GPU on.
@@ -204,7 +205,17 @@ def main(argv: list[str] | None = None) -> int:
     p_ver = sub.add_parser("verify")
     p_ver.add_argument("--profile", required=True)
     p_ver.add_argument("--stack", default=STACK_NAME)
+    p_un = sub.add_parser("unstick", help="cdk destroy stuck on an ECS service: force-deregister, delete, terminate")
+    p_un.add_argument("--stack", default=STACK_NAME)
+    p_un.add_argument("--apply", action="store_true", help="run the plan (AWS CHANGES); default read-only")
+    p_un.add_argument("--wait-s", type=float, default=180.0, help="wait after each step before the next")
     args = ap.parse_args(argv)
+
+    if args.cmd == "unstick":
+        sys.path.insert(0, str(REPO / "scripts"))
+        import aws_teardown  # noqa: PLC0415
+
+        return aws_teardown.main(args.stack, args.apply, args.wait_s)
 
     if args.cmd == "list":
         for name in profile_names():
