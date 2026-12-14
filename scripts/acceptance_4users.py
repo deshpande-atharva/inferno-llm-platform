@@ -14,6 +14,11 @@ next message. Pass rules (Phase 9 rehearsal step 3):
       # pool exists, the UI's effectiveModel) and the max_tokens cap; POST
       # /v1/conversations; then POST /v1/conversations/{id}/messages {content,
       # max_tokens, stream: true, model} per turn (history lives on the server).
+      # Like the UI (frontend/src/lib/useChat.ts), page load also lists conversations,
+      # and after every turn it re-reads the conversation and GET /v1/me. None of
+      # these calls a model or takes an admission slot (titles are word-based, no
+      # model; retry is a manual button), so the ONLY model request per turn is the
+      # message POST. A failed side request counts as an error (the user sees it).
   ALB_DNS=<host>/g/<token> python3 scripts/acceptance_4users.py      # the grader URL (grader tier)
   ACCEPT_API_KEYS=k1,k2,k3,k4 python3 scripts/acceptance_4users.py --url http://<host>
       # real users: one API key per user (Authorization: Bearer), their own tier's limits
@@ -72,6 +77,7 @@ class Outcome:
     model_sent: str | None = None
     model_answered: str | None = None  # the done event's "model" (ui api, or chat with a model)
     fallback: str | None = None  # the done event's fallback_reason when fast answered for smart
+    side: str | None = None  # ui api: a non-model request the UI makes ("GET /v1/me"); None = a model turn
 
 
 def redact(text: str) -> str:
@@ -143,6 +149,22 @@ def ui_max_tokens(wanted: int, me: dict[str, Any]) -> int:
     return min(wanted, cap) if cap else wanted
 
 
+async def ui_side_request(client: httpx.AsyncClient, url: str, user: str, turn: int, path: str
+                          ) -> Outcome | None:
+    """A non-model GET the UI makes; an Outcome only when it fails."""
+    start, started = time.monotonic(), time.time()
+    try:
+        r = await client.get(url + path)
+        if r.is_success:
+            return None
+        status, kind, detail = r.status_code, "rate_limited" if r.status_code == 429 else "http_error", r.text
+    except httpx.HTTPError as exc:
+        status, kind, detail = None, "client_error", "{}: {}".format(type(exc).__name__, exc)
+    label = "GET " + path.split("?")[0]
+    return Outcome(user, turn, round(started, 3), status, None, round((time.monotonic() - start) * 1000, 1),
+                   None, kind, detail[:200], side=label)
+
+
 def credentials(args: argparse.Namespace) -> list[str]:
     keys = [k for k in (args.api_keys or "").split(",") if k]
     if args.token_file:
@@ -163,6 +185,10 @@ async def user_loop(i: int, url: str, args: argparse.Namespace, deadline: float,
         if args.api == "ui":
             me = (await client.get(url + "/v1/me")).raise_for_status().json()
             model, max_tokens = ui_model(args.model or "smart", me), ui_max_tokens(args.max_tokens, me)
+            side = await ui_side_request(client, url, user, 0, "/v1/conversations?limit=50")  # the sidebar
+            if side:
+                results.append(side)
+                log(side)
         while time.monotonic() < deadline:
             turn += 1
             if not history or len(history) >= 2 * args.max_turns:
@@ -180,6 +206,12 @@ async def user_loop(i: int, url: str, args: argparse.Namespace, deadline: float,
                                             args.timeout_s, path)
             results.append(out)
             log(out)
+            if args.api == "ui":  # useChat.send's tail: re-read the conversation, then refresh /v1/me
+                for side_path in ("/v1/conversations/{}".format(conv), "/v1/me"):
+                    side = await ui_side_request(client, url, user, turn, side_path)
+                    if side:
+                        results.append(side)
+                        log(side)
             if out.kind == "ok":
                 history.append({"role": "assistant", "content": answer})
             else:
@@ -200,6 +232,8 @@ def percentile(values: list[float], pct: float) -> float | None:
 
 
 def summarize(results: list[Outcome], ttft_p95_limit_ms: float, ttft_graded: bool = True) -> dict[str, Any]:
+    side = [r for r in results if r.side]
+    results = [r for r in results if not r.side]
     kinds: dict[str, int] = {}
     for r in results:
         kinds[r.kind] = kinds.get(r.kind, 0) + 1
@@ -214,6 +248,7 @@ def summarize(results: list[Outcome], ttft_p95_limit_ms: float, ttft_graded: boo
     errors = sum(v for k, v in kinds.items() if k in ("http_error", "stream_error", "client_error"))
     rules = {
         "0 errors": errors == 0,
+        "0 failed UI side requests (list, reload, /v1/me)": not side,
         "0 timeouts": kinds.get("timeout", 0) == 0,
         "0 per-user 429s": kinds.get("rate_limited", 0) == 0,
         "every user got answers": bool(per_user) and all(u["ok"] > 0 for u in per_user.values()),
@@ -231,6 +266,8 @@ def summarize(results: list[Outcome], ttft_p95_limit_ms: float, ttft_graded: boo
         if r.fallback:
             fallbacks[r.fallback] = fallbacks.get(r.fallback, 0) + 1
     return {"requests": len(results), "kinds": kinds, "errors": errors, "per_user": per_user,
+            "side_failures": [{"user": r.user, "turn": r.turn, "request": r.side, "status": r.status,
+                               "detail": r.detail} for r in side],
             "ttft_ms": {"p50": percentile(ttfts, 50), "p95": p95, "p99": percentile(ttfts, 99),
                         "max": max(ttfts) if ttfts else None},
             "total_ms": {"p50": percentile(totals, 50), "p95": percentile(totals, 95)},
@@ -248,7 +285,8 @@ def summary_text(s: dict[str, Any], args: argparse.Namespace) -> str:
         "model sent {}  answered by {}  fallbacks {}".format(s["models_sent"], s["answered_by"], s["fallbacks"]),
         "TTFT ms p50 {p50} p95 {p95} p99 {p99} max {max}".format(**s["ttft_ms"]),
         "total ms p50 {p50} p95 {p95}".format(**s["total_ms"]),
-        "per user: {}".format(s["per_user"])]
+        "per user: {}".format(s["per_user"]),
+        "failed UI side requests: {}".format(len(s["side_failures"]))]
     lines += ["{} {}".format("PASS" if ok else "FAIL", rule) for rule, ok in s["rules"].items()]
     if args.ttft_record_only:
         lines.append("RECORDED (not graded) TTFT p95 {} ms".format(s["ttft_ms"]["p95"]))
@@ -268,7 +306,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         jsonl.write(redact(json.dumps(asdict(o))) + "\n")
         jsonl.flush()
         print("{:<10} turn {:>2} {:<12} ttft {:>7} ms total {:>8} ms tokens {} {}".format(
-            o.user, o.turn, o.kind, str(o.ttft_ms), o.total_ms, o.output_tokens, redact(o.detail)), flush=True)
+            o.user, o.turn, o.kind, str(o.ttft_ms), o.total_ms, o.output_tokens,
+            redact(((o.side + ": ") if o.side else "") + o.detail)), flush=True)
 
     rng = random.Random(args.seed)
     await asyncio.gather(*[user_loop(i, url, args, deadline, random.Random(rng.random()), results, log)
