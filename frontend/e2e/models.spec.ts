@@ -31,8 +31,25 @@ test("pick Smart in Settings, answer is labeled Smart, label survives reload", a
       model!,
     );
   } finally {
-    // Leave bob on Fast for the other specs.
-    await page.goto("/settings/");
-    await page.getByTestId("model-fast").click();
+    // Leave bob on the default (no saved model) for the other specs.
+    await page.evaluate(() => localStorage.removeItem("inferno.settings"));
+  }
+});
+
+// The UI default: Smart where this deployment runs a smart pool, Fast otherwise
+// (the fallback). API requests without a model field still go to fast.
+test("default model: Smart when the smart pool exists, Fast otherwise", async ({ page }) => {
+  await login(page, "alice");
+  await page.evaluate(() => localStorage.removeItem("inferno.settings"));
+  await page.goto("/settings/");
+  const smart = page.getByTestId("model-smart");
+  const fast = page.getByTestId("model-fast");
+  await expect(smart).toBeVisible();
+  if (await smart.isDisabled()) {
+    await expect(fast).toHaveAttribute("aria-checked", "true");
+    await expect(smart).toHaveAttribute("aria-checked", "false");
+  } else {
+    await expect(smart).toHaveAttribute("aria-checked", "true");
+    await expect(fast).toHaveAttribute("aria-checked", "false");
   }
 });

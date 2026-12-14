@@ -2,8 +2,15 @@ import { DEFAULT_SETTINGS, effectiveMaxTokens, loadSettings, saveSettings } from
 
 beforeEach(() => localStorage.clear());
 
-test("defaults match the gateway's max_tokens default (256) and the fast pool", () => {
-  expect(loadSettings()).toEqual({ maxTokens: 256, model: "fast", showStats: true });
+test("defaults: the gateway's max_tokens default (256) and the smart pool", () => {
+  expect(loadSettings()).toEqual({ maxTokens: 256, model: "smart", showStats: true });
+});
+
+test("an explicit Fast choice is kept; anything else means the default (smart)", () => {
+  saveSettings({ ...DEFAULT_SETTINGS, model: "fast" });
+  expect(loadSettings().model).toBe("fast");
+  localStorage.setItem("inferno.settings", JSON.stringify({ maxTokens: 256 }));
+  expect(loadSettings().model).toBe("smart");
 });
 
 test("saved values round-trip; garbage falls back to defaults", () => {
