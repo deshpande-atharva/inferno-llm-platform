@@ -1,2 +1,3 @@
 httpx>=0.27
 boto3>=1.34
+pycognito==2024.5.1  # scripts/ui_tokens.py cognito: SRP login (the web client allows only SRP)

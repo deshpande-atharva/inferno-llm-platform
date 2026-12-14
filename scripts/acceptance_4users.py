@@ -7,6 +7,13 @@ next message. Pass rules (Phase 9 rehearsal step 3):
   0 per-user 429s, and client-side TTFT p95 < --ttft-p95-ms (default 1000).
 
   python3 scripts/acceptance_4users.py --url http://$ALB_DNS --duration 600
+  --api ui (what the chat UI sends, one signed-in account per user):
+  ACCEPT_TOKEN_FILE=<file: one access token per line> python3 scripts/acceptance_4users.py \
+      --api ui --url http://<host> --model smart
+      # per user: GET /v1/me -> the model the UI would send (smart only where the
+      # pool exists, the UI's effectiveModel) and the max_tokens cap; POST
+      # /v1/conversations; then POST /v1/conversations/{id}/messages {content,
+      # max_tokens, stream: true, model} per turn (history lives on the server).
   ALB_DNS=<host>/g/<token> python3 scripts/acceptance_4users.py      # the grader URL (grader tier)
   ACCEPT_API_KEYS=k1,k2,k3,k4 python3 scripts/acceptance_4users.py --url http://<host>
       # real users: one API key per user (Authorization: Bearer), their own tier's limits
@@ -62,6 +69,9 @@ class Outcome:
     output_tokens: int | None
     kind: str  # ok | rate_limited | timeout | http_error | stream_error | client_error
     detail: str = ""
+    model_sent: str | None = None
+    model_answered: str | None = None  # the done event's "model" (ui api, or chat with a model)
+    fallback: str | None = None  # the done event's fallback_reason when fast answered for smart
 
 
 def redact(text: str) -> str:
@@ -69,10 +79,17 @@ def redact(text: str) -> str:
 
 
 async def one_request(client: httpx.AsyncClient, url: str, user: str, turn: int, messages: list[dict[str, str]],
-                      max_tokens: int, model: str | None, timeout_s: float) -> tuple[Outcome, str]:
-    body: dict[str, Any] = {"messages": messages, "max_tokens": max_tokens, "stream": True, "user_id": user}
-    if model:
-        body["model"] = model
+                      max_tokens: int, model: str | None, timeout_s: float, path: str = "/v1/chat"
+                      ) -> tuple[Outcome, str]:
+    """chat api (path /v1/chat): the professor's body with the client's history. ui api (path
+    /v1/conversations/{id}/messages): the UI's body, only the newest user message."""
+    if path == "/v1/chat":
+        body: dict[str, Any] = {"messages": messages, "max_tokens": max_tokens, "stream": True, "user_id": user}
+        if model:
+            body["model"] = model
+    else:
+        body = {"content": messages[-1]["content"], "max_tokens": max_tokens, "stream": True,
+                "model": model or "fast"}
     start = time.monotonic()
     started = time.time()
     ttft = None
@@ -80,11 +97,13 @@ async def one_request(client: httpx.AsyncClient, url: str, user: str, turn: int,
 
     def outcome(status: int | None, kind: str, detail: str = "") -> Outcome:
         return Outcome(user, turn, round(started, 3), status, ttft, round((time.monotonic() - start) * 1000, 1),
-                       done.get("output_tokens") if done else None, kind, detail[:200])
+                       done.get("output_tokens") if done else None, kind, detail[:200], model,
+                       done.get("model") if done else None,
+                       (done.get("fallback_reason") or "yes") if done and done.get("fallback") else None)
 
     try:
         async with asyncio.timeout(timeout_s):
-            async with client.stream("POST", url + "/v1/chat", json=body) as r:
+            async with client.stream("POST", url + path, json=body) as r:
                 if r.status_code != 200:
                     await r.aread()
                     kind = "rate_limited" if r.status_code == 429 else "http_error"
@@ -110,29 +129,61 @@ async def one_request(client: httpx.AsyncClient, url: str, user: str, turn: int,
         return outcome(None, "client_error", "{}: {}".format(type(exc).__name__, exc)), ""
 
 
+def ui_model(requested: str, me: dict[str, Any]) -> str:
+    """frontend/src/lib/settings.ts effectiveModel: smart only where this deployment has a smart pool."""
+    if requested != "smart":
+        return "fast"
+    smart = next((m for m in me.get("models", []) if m.get("id") == "smart"), None)
+    return "smart" if smart and smart.get("reason") != "not_configured" else "fast"
+
+
+def ui_max_tokens(wanted: int, me: dict[str, Any]) -> int:
+    """settings.ts effectiveMaxTokens: never above the gateway's cap."""
+    cap = (me.get("caps") or {}).get("max_output_tokens")
+    return min(wanted, cap) if cap else wanted
+
+
+def credentials(args: argparse.Namespace) -> list[str]:
+    keys = [k for k in (args.api_keys or "").split(",") if k]
+    if args.token_file:
+        keys += [line.strip() for line in Path(args.token_file).read_text().splitlines() if line.strip()]
+    return keys
+
+
 async def user_loop(i: int, url: str, args: argparse.Namespace, deadline: float, rng: random.Random,
                     results: list[Outcome], log) -> None:
     user = "{}-{}".format(args.user_prefix, i)
     history: list[dict[str, str]] = []
     await asyncio.sleep(rng.uniform(0, args.think_min_s))  # users do not all start in the same second
     turn = 0
-    keys = [k for k in (args.api_keys or "").split(",") if k]
+    keys = credentials(args)
     headers = {"Authorization": "Bearer " + keys[(i - 1) % len(keys)]} if keys else {}
     async with httpx.AsyncClient(timeout=httpx.Timeout(args.timeout_s, connect=10.0), headers=headers) as client:
+        model, max_tokens, conv = args.model, args.max_tokens, None
+        if args.api == "ui":
+            me = (await client.get(url + "/v1/me")).raise_for_status().json()
+            model, max_tokens = ui_model(args.model or "smart", me), ui_max_tokens(args.max_tokens, me)
         while time.monotonic() < deadline:
             turn += 1
             if not history or len(history) >= 2 * args.max_turns:
                 history = [{"role": "user", "content": rng.choice(OPENERS)}]
+                conv = None
             else:
                 history.append({"role": "user", "content": rng.choice(FOLLOW_UPS)})
-            out, answer = await one_request(client, url, user, turn, history, args.max_tokens, args.model,
-                                            args.timeout_s)
+            path = "/v1/chat"
+            if args.api == "ui":
+                if conv is None:
+                    created = await client.post(url + "/v1/conversations", json={"title": ""})
+                    conv = created.raise_for_status().json()["id"]
+                path = "/v1/conversations/{}/messages".format(conv)
+            out, answer = await one_request(client, url, user, turn, history, max_tokens, model,
+                                            args.timeout_s, path)
             results.append(out)
             log(out)
             if out.kind == "ok":
                 history.append({"role": "assistant", "content": answer})
             else:
-                history = []
+                history, conv = [], None
             think = rng.uniform(args.think_min_s, args.think_max_s)
             if time.monotonic() + think >= deadline:
                 break
@@ -170,18 +221,31 @@ def summarize(results: list[Outcome], ttft_p95_limit_ms: float, ttft_graded: boo
     if ttft_graded:
         rules["TTFT p95 < {:.0f} ms".format(ttft_p95_limit_ms)] = p95 is not None and p95 < ttft_p95_limit_ms
     totals = [r.total_ms for r in results if r.kind == "ok"]
+    answered: dict[str, int] = {}
+    for r in results:
+        if r.kind == "ok":
+            key = r.model_answered or r.model_sent or "fast"
+            answered[key] = answered.get(key, 0) + 1
+    fallbacks: dict[str, int] = {}
+    for r in results:
+        if r.fallback:
+            fallbacks[r.fallback] = fallbacks.get(r.fallback, 0) + 1
     return {"requests": len(results), "kinds": kinds, "errors": errors, "per_user": per_user,
             "ttft_ms": {"p50": percentile(ttfts, 50), "p95": p95, "p99": percentile(ttfts, 99),
                         "max": max(ttfts) if ttfts else None},
             "total_ms": {"p50": percentile(totals, 50), "p95": percentile(totals, 95)},
+            "models_sent": sorted({r.model_sent or "(none: fast)" for r in results}),
+            "answered_by": answered, "fallbacks": fallbacks,
             "rules": rules, "pass": all(rules.values())}
 
 
 def summary_text(s: dict[str, Any], args: argparse.Namespace) -> str:
-    lines = ["4-user acceptance test: {} users, {} s, model {}, max_tokens {}, think {}-{} s, identity {}".format(
-        args.users, args.duration, args.model or "(default: fast)", args.max_tokens, args.think_min_s,
-        args.think_max_s, "API keys (one per user)" if args.api_keys else "grader URL"),
+    identity = "one credential per user" if credentials(args) else "grader URL"
+    lines = ["4-user acceptance test: api {}, {} users, {} s, model {}, max_tokens {}, think {}-{} s, {}".format(
+        args.api, args.users, args.duration, args.model or "(default)", args.max_tokens, args.think_min_s,
+        args.think_max_s, identity),
         "requests {}  outcomes {}".format(s["requests"], s["kinds"]),
+        "model sent {}  answered by {}  fallbacks {}".format(s["models_sent"], s["answered_by"], s["fallbacks"]),
         "TTFT ms p50 {p50} p95 {p95} p99 {p99} max {max}".format(**s["ttft_ms"]),
         "total ms p50 {p50} p95 {p95}".format(**s["total_ms"]),
         "per user: {}".format(s["per_user"])]
@@ -223,12 +287,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--think-max-s", type=float, default=45.0)
     ap.add_argument("--max-tokens", type=int, default=256)
     ap.add_argument("--max-turns", type=int, default=3, help="turns per conversation before a new one")
-    ap.add_argument("--model", choices=("fast", "smart"), default=None, help="omit = the gateway default (fast)")
+    ap.add_argument("--model", choices=("fast", "smart"), default=None,
+                    help="chat api: omit = the gateway default (fast); ui api: the UI setting (default smart)")
     ap.add_argument("--timeout-s", type=float, default=180.0, help="per request (Artillery uses 180)")
     ap.add_argument("--ttft-p95-ms", type=float, default=1000.0)
     ap.add_argument("--ttft-record-only", action="store_true",
                     help="report TTFT p95 but do not grade it (the fast CPU pool run)")
     ap.add_argument("--user-prefix", default="accept")
+    ap.add_argument("--api", choices=("chat", "ui"), default="chat",
+                    help="chat = POST /v1/chat (professor contract); ui = what the chat UI sends")
+    ap.add_argument("--token-file", default=os.environ.get("ACCEPT_TOKEN_FILE", ""),
+                    help="file with one bearer token (access token or API key) per line, one per user")
     ap.add_argument("--api-keys", default=os.environ.get("ACCEPT_API_KEYS", ""),
                     help="comma-separated, one per user (default env ACCEPT_API_KEYS); never written to results")
     ap.add_argument("--seed", type=int, default=7375)

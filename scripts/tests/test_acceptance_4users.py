@@ -69,3 +69,68 @@ def test_ttft_can_be_recorded_without_grading():
     assert not acc.summarize(slow, 1000)["pass"]
     s = acc.summarize(slow, 1000, ttft_graded=False)
     assert s["pass"] and s["ttft_ms"]["p95"] == 5000 and not any("TTFT" in r for r in s["rules"])
+
+
+ME_SMART = {"models": [{"id": "fast", "available": True}, {"id": "smart", "available": True, "reason": None}],
+            "caps": {"max_output_tokens": 200}}
+ME_NO_SMART = {"models": [{"id": "fast", "available": True},
+                          {"id": "smart", "available": False, "reason": "not_configured"}], "caps": {}}
+
+
+def test_ui_model_is_the_uis_effective_model():
+    assert acc.ui_model("smart", ME_SMART) == "smart"
+    assert acc.ui_model("smart", ME_NO_SMART) == "fast"  # the UI's fallback
+    assert acc.ui_model("smart", {"models": [{"id": "smart", "available": False, "reason": "health_503"}]}) == "smart"
+    assert acc.ui_model("fast", ME_SMART) == "fast"
+    assert acc.ui_max_tokens(256, ME_SMART) == 200 and acc.ui_max_tokens(256, ME_NO_SMART) == 256
+
+
+def test_ui_api_sends_exactly_the_uis_message_body():
+    seen = {}
+
+    def handler(req):
+        seen["path"], seen["body"] = req.url.path, json.loads(req.content)
+        return httpx.Response(200, text=sse({"type": "delta", "text": "a"},
+                                            {"type": "done", "output_tokens": 1, "model": "fast", "fallback": True,
+                                             "fallback_reason": "full"}))
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await acc.one_request(client, "http://x", "u-1", 1, [{"role": "user", "content": "q1"},
+                                         {"role": "assistant", "content": "a1"}, {"role": "user", "content": "q2"}],
+                                         200, "smart", 5.0, "/v1/conversations/c1/messages")
+
+    out, _ = asyncio.run(go())
+    # frontend/src/lib/stream.ts: {content, max_tokens, stream: true, model}; history stays on the server
+    assert seen == {"path": "/v1/conversations/c1/messages",
+                    "body": {"content": "q2", "max_tokens": 200, "stream": True, "model": "smart"}}
+    assert out.model_sent == "smart" and out.model_answered == "fast" and out.fallback == "full"
+
+
+def test_ui_user_loop_me_then_conversation_then_messages(tmp_path):
+    calls = []
+
+    def handler(req):
+        calls.append((req.method, req.url.path, req.headers.get("authorization")))
+        if req.url.path == "/v1/me":
+            return httpx.Response(200, json=ME_SMART)
+        if req.url.path == "/v1/conversations":
+            return httpx.Response(201, json={"id": "c1"})
+        return httpx.Response(200, text=sse({"type": "delta", "text": "a"},
+                                            {"type": "done", "output_tokens": 1, "model": "smart"}))
+
+    tokens = tmp_path / "t"
+    tokens.write_text("tok-a\ntok-b\n")
+    args = acc.argparse.Namespace(user_prefix="u", think_min_s=0, think_max_s=0, max_turns=3, api="ui",
+                                  model=None, max_tokens=256, timeout_s=5, api_keys="", token_file=str(tokens))
+    real = acc.httpx.AsyncClient
+    acc.httpx.AsyncClient = lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+    try:
+        results = []
+        asyncio.run(acc.user_loop(2, "http://x", args, acc.time.monotonic() + 0.05,
+                                  acc.random.Random(1), results, lambda o: None))
+    finally:
+        acc.httpx.AsyncClient = real
+    assert calls[0] == ("GET", "/v1/me", "Bearer tok-b") and calls[1][1] == "/v1/conversations"
+    assert calls[2][1] == "/v1/conversations/c1/messages"
+    assert results and all(r.model_sent == "smart" and r.kind == "ok" for r in results)
