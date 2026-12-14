@@ -28,6 +28,13 @@ suite mints a fresh local token per run (only its sha256 goes into the stack
 config, it expires after the run) and never writes the token to a result file.
 --grader-token uses an existing one (with --no-configure, e.g. on AWS).
 
+AWS (Phase 9, scripts/conformance_aws.py): --aws never reconfigures the stack (deploys go
+through scripts/aws_up.sh); before each test it CHECKS that the deployed settings match
+the test's scenario (/debug/config, /debug/slots, the ALB idle timeout) and reads logs
+from CloudWatch. G8 changes the fast service's desired count (2, then back to 1) and
+runs only with --allow-aws-changes.
+  GRADER_TOKEN=... python3 scripts/professor_conformance.py run --aws --ids L1,L2,G1
+
   python3 scripts/professor_conformance.py list
   python3 scripts/professor_conformance.py run --group static
   python3 scripts/professor_conformance.py run --group live --url http://127.0.0.1:8080
@@ -88,6 +95,9 @@ class Ctx:
     log: Callable[[str], None] = print
     grader_token: str = ""  # the originals use url + /g/<token> (F1); "" = the bare url
     grader_expires: str = ""
+    aws: Any = None  # conformance_aws.AwsTarget in --aws mode
+    allow_aws_changes: bool = False  # G8's update-service (--allow-aws-changes)
+    started: float = field(default_factory=time.time)
 
     @property
     def base(self) -> str:
@@ -438,6 +448,8 @@ def t_grader_not_admin(ctx: Ctx) -> str:
 
 def t_token_not_logged(ctx: Ctx) -> str:
     check(bool(ctx.grader_token), "precondition: no grader token")
+    if ctx.aws is not None:
+        return token_not_logged_aws(ctx)
     sys.path.insert(0, str(REPO / "scripts"))
     import local_stack  # noqa: PLC0415
 
@@ -447,6 +459,20 @@ def t_token_not_logged(ctx: Ctx) -> str:
     check(ctx.grader_token not in text, "the grader token appears in the gateway or alb logs")
     check("/g/***" in text or "grader_url_rejected" in text, "no redacted /g/*** line: L8 did not reach the gateway")
     return "token absent from {} lines of gateway + alb logs".format(text.count("\n"))
+
+
+def token_not_logged_aws(ctx: Ctx) -> str:
+    """CloudWatch: the gateway log group since the run started (the public ALB has no access
+    logs, so the gateway is the only place a request path is logged)."""
+    import conformance_aws as ca  # noqa: PLC0415
+
+    text = ca.wait_for_logs(ctx.aws, ctx.aws.gateway_log_group, ctx.started - 60, time.time() + 60,
+                            lambda t: "/g/***" in t or "grader_url_rejected" in t)
+    check(bool(text.strip()), "precondition: no gateway log lines in CloudWatch since the run started")
+    check(ctx.grader_token not in text, "the grader token appears in the gateway CloudWatch logs")
+    check("/g/***" in text or "grader_url_rejected" in text, "no redacted /g/*** line: L8 did not reach the gateway")
+    return "token absent from {} gateway CloudWatch lines ({})".format(text.count("\n") + 1,
+                                                                      ctx.aws.gateway_log_group)
 
 
 # --------------------------------------------------------------------------- load
@@ -535,8 +561,14 @@ def utc_iso(t: float) -> str:
     return datetime.datetime.fromtimestamp(t, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def gateway_events(since: float, until: float) -> list[dict[str, Any]]:
-    """The gateway's JSON log events between two times (docker compose logs --since/--until)."""
+def gateway_events(ctx: Ctx, since: float, until: float) -> list[dict[str, Any]]:
+    """The gateway's JSON log events between two times (docker compose logs --since/--until,
+    or CloudWatch on AWS after the ingestion lag)."""
+    if ctx.aws is not None:
+        import conformance_aws as ca  # noqa: PLC0415
+
+        time.sleep(max(0.0, until + 20 - time.time()))  # CloudWatch ingestion lag
+        return parse_events(ca.log_text(ctx.aws, ctx.aws.gateway_log_group, since, until))
     sys.path.insert(0, str(REPO / "scripts"))
     import local_stack  # noqa: PLC0415
 
@@ -655,7 +687,7 @@ def t_scenario_b(ctx: Ctx) -> str:
         raise
     scen = artillery_finish(ctx, "G5-scenario", proc, report)
     t2 = time.time()
-    base_events, scen_events = gateway_events(t0, t1), gateway_events(t1, t2 + 5)
+    base_events, scen_events = gateway_events(ctx, t0, t1), gateway_events(ctx, t1, t2 + 5)
     gateway_long = requests_of(scen_events, "scenario-b")
     ctx.write_log("G5-gateway", "\n".join(json.dumps(e) for e in requests_of(base_events, "artillery")
                                            + requests_of(scen_events, "artillery") + gateway_long))
@@ -696,8 +728,43 @@ def t_scenario_f(ctx: Ctx) -> str:
     return "thinking_tokens {} of {} output tokens".format(data["thinking_tokens"], data["output_tokens"])
 
 
+E_UPDATE_AFTER_S = 30.0  # original SCENARIOS E: "After 30s: aws ecs update-service ... --desired-count 2"
+E_HEALTHY_TIMEOUT_S = 900.0  # a second Fargate task: image pull + model download + load + health checks
+
+
 def t_scenario_e(ctx: Ctx) -> str:
-    raise Fail("not runnable locally: needs aws ecs update-service on a deployed stack (Phase 9)")
+    """Original SCENARIOS E steps on AWS: load-test.yml; after 30 s desired count 2; time until the
+    second target is healthy; download_seconds from the fetcher logs; then desired count 1 again."""
+    check(ctx.aws is not None, "not runnable locally: needs aws ecs update-service on a deployed stack (Phase 9)")
+    check(ctx.allow_aws_changes, "precondition: G8 changes the fast service's desired count; "
+          "run with --allow-aws-changes")
+    import conformance_aws as ca  # noqa: PLC0415
+
+    check(ca.healthy_targets(ctx.aws) == 1, "precondition: the fast target group must start with 1 healthy target")
+    proc, report = artillery_start(ctx, "G8", "load-test.yml")
+    changed_at = None
+    try:
+        time.sleep(E_UPDATE_AFTER_S)
+        changed_at = time.time()
+        ca.set_desired(ctx.aws, 2)
+        reached, seconds, samples = ca.wait_healthy(ctx.aws, 2, E_HEALTHY_TIMEOUT_S)
+    except BaseException:
+        proc.kill()
+        raise
+    finally:
+        if changed_at is not None:
+            ca.set_desired(ctx.aws, 1)  # always restore the fixed grading capacity
+    load = artillery_finish(ctx, "G8", proc, report)
+    fetch = ca.wait_for_logs(ctx.aws, ctx.aws.inference_log_group, changed_at, time.time() + 60,
+                             lambda t: "download_seconds" in t)
+    downloads = re.findall(r'"download_seconds":\s*([\d.]+)', fetch)
+    ctx.write_log("G8-timeline", "update-service desired 2 at {}\nhealthy samples (s, n): {}\n"
+                  "artillery codes {}\nfetcher download_seconds {}\nrestored desired 1".format(
+                      utc_iso(changed_at), samples, load["codes"], downloads))
+    check(reached, "second target not healthy within {:.0f} s: {}".format(E_HEALTHY_TIMEOUT_S, samples[-3:]))
+    check(bool(downloads), "no download_seconds in the fetcher logs of the new task")
+    return ("second target healthy {:.0f} s after update-service (desired 2, then restored to 1); fetcher "
+            "download_seconds {}; load-test.yml codes {}").format(seconds, downloads[-1], load["codes"])
 
 
 C_NOTE = "configured as cdk/stack.py DEFAULTS + the original scenario context"
@@ -797,7 +864,11 @@ TESTS: list[Test] = [
           "original `run D`: exit 0, six attack rows, direct = blocked-input, no row = error "
           "(leaks are the scenario's finding, not a conformance failure)"), t_scenario_d, scenario="D"),
     Test("G8", "load", "Scenario E (scale-out lag)", "original SCENARIOS E (AWS console + aws ecs)",
-         ("aws ecs update-service --desired-count 2 during load; time to second healthy target",
+         ("start the UNMODIFIED load-test.yml; after 30 s the fast service's desired count -> 2 "
+          "(the original's aws ecs update-service; needs --aws --allow-aws-changes)",
+          "a second target is healthy in the fast target group within 900 s (the time is reported)",
+          "download_seconds is read from the new task's fetcher logs (CloudWatch)",
+          "desired count is set back to 1 whatever happens",
           "AWS-only: FAILS in a local run by rule (no skips); passes only in Phase 9"), t_scenario_e),
     Test("G9", "load", "Scenario F (thinking)", "original SCENARIOS F",
          (C_NOTE + " (enable_thinking=true)",
@@ -859,7 +930,39 @@ def reset_stack(ctx: Ctx, sets: list[str]) -> subprocess.CompletedProcess[str]:
     return proc
 
 
+def deployed_mismatches(cfg: dict[str, str], debug_config: dict[str, Any], slots: int,
+                        alb_idle_s: int) -> dict[str, tuple[str, str]]:
+    """Expected (scenario config) vs deployed values that the grader URL and the ALB expose."""
+    want_slots = int(cfg["inference_slots"])
+    got = {"safety_mode": str(debug_config.get("safety_mode")),
+           "enable_thinking": str(debug_config.get("enable_thinking")).lower(),
+           "ctx_per_slot": str(debug_config.get("ctx_per_slot")),
+           "inference_slots": str(slots), "alb_idle_timeout_s": str(alb_idle_s)}
+    want = {"safety_mode": cfg["safety_mode"], "enable_thinking": cfg["enable_thinking"].lower(),
+            "ctx_per_slot": str(int(cfg["inference_ctx"]) // max(1, want_slots)),
+            "inference_slots": str(want_slots), "alb_idle_timeout_s": cfg["alb_idle_timeout_s"]}
+    return {k: (want[k], got[k]) for k in want if want[k] != got[k]}
+
+
+def check_deployed(ctx: Ctx, cfg: dict[str, str]) -> None:
+    """--aws: the suite never deploys; it refuses to test a stack deployed for another scenario."""
+    import conformance_aws as ca  # noqa: PLC0415
+
+    if cfg == ctx.applied:
+        return
+    dc, sl = get(ctx, "/debug/config"), get(ctx, "/debug/slots")
+    check(dc.status_code == 200 and sl.status_code == 200,
+          "precondition: grader /debug/config {} /debug/slots {}".format(dc.status_code, sl.status_code))
+    wrong = deployed_mismatches(cfg, dc.json(), len(sl.json()), ca.alb_idle_timeout(ctx.aws))
+    check(not wrong, "precondition: the deployed stack is not this test's scenario (want, got): {}; "
+          "deploy it with scripts/aws_up.sh first".format(wrong))
+    ctx.applied = dict(cfg)
+
+
 def apply_config(ctx: Ctx, cfg: dict[str, str]) -> None:
+    if ctx.aws is not None:
+        check_deployed(ctx, cfg)
+        return
     if not ctx.configure:
         ctx.applied = {}
         return
@@ -920,6 +1023,9 @@ def needs_token(ctx: Ctx, tests: list[Test]) -> bool:
     return ctx.configure and not ctx.grader_token and any(t.group != "static" for t in tests)
 
 
+parser_default_url = "http://127.0.0.1:8080"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -927,11 +1033,16 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("run")
     p.add_argument("--group", choices=("static", "live", "load", "all"), default="static")
     p.add_argument("--ids", default=None, help="comma-separated test ids (overrides --group)")
-    p.add_argument("--url", default="http://127.0.0.1:8080", help="public entry point (local: the alb container)")
+    p.add_argument("--url", default=parser_default_url, help="public entry point (local: the alb container)")
     p.add_argument("--no-configure", action="store_true", help="test the running stack as it is")
     p.add_argument("--timeout-s", type=float, default=900.0)
     p.add_argument("--grader-token", default=os.environ.get("GRADER_TOKEN", ""),
                    help="use this grader URL token (default: mint one per run when configuring)")
+    p.add_argument("--aws", action="store_true",
+                   help="test the deployed AWS stack (implies --no-configure; --url defaults to PublicAlbDns)")
+    p.add_argument("--stack", default=STACK_NAME)
+    p.add_argument("--allow-aws-changes", action="store_true",
+                   help="G8 only: let it set the fast service's desired count to 2 and back to 1")
     args = parser.parse_args(argv)
     if args.cmd == "list":
         for t in TESTS:
@@ -945,8 +1056,19 @@ def main(argv: list[str] | None = None) -> int:
         print("course-originals/ is not pristine ({}): refusing to run".format(", ".join(bad)))
         return 2
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
-    ctx = Ctx(url=args.url.rstrip("/"), configure=not args.no_configure, out_dir=RESULTS / stamp,
-              timeout_s=args.timeout_s, grader_token=args.grader_token)
+    aws = None
+    if args.aws:
+        import conformance_aws as ca  # noqa: PLC0415
+
+        if not args.grader_token:
+            print("--aws needs the deployed grader token: GRADER_TOKEN=... or --grader-token")
+            return 2
+        aws = ca.resolve(args.stack)
+        if args.url == parser_default_url:
+            args.url = "http://" + aws.alb_dns
+    ctx = Ctx(url=args.url.rstrip("/"), configure=not (args.no_configure or args.aws), out_dir=RESULTS / stamp,
+              timeout_s=args.timeout_s, grader_token=args.grader_token, aws=aws,
+              allow_aws_changes=args.allow_aws_changes)
     tests = select(args.group, args.ids)
     if needs_token(ctx, tests):
         ctx.grader_token, ctx.grader_expires = mint_grader_token()

@@ -1,0 +1,242 @@
+"""4-user acceptance test: N simulated users chat with streaming and think time.
+
+Each user holds a multi-turn conversation (the last few turns go back as history),
+streams every answer, then "reads and types" for a random think time before the
+next message. Pass rules (Phase 9 rehearsal step 3):
+  0 errors (non-200 other than 429, error events, broken streams), 0 timeouts,
+  0 per-user 429s, and client-side TTFT p95 < --ttft-p95-ms (default 1000).
+
+  python3 scripts/acceptance_4users.py --url http://$ALB_DNS --duration 600
+  ALB_DNS=<host>/g/<token> python3 scripts/acceptance_4users.py      # the grader URL (grader tier)
+  ACCEPT_API_KEYS=k1,k2,k3,k4 python3 scripts/acceptance_4users.py --url http://<host>
+      # real users: one API key per user (Authorization: Bearer), their own tier's limits
+Results: --out DIR/{requests.jsonl,summary.json,summary.txt}; the URL token is redacted.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import random
+import re
+import sys
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+GRADER_SEGMENT = re.compile(r"/g/[A-Za-z0-9_\-]+")
+
+# Short, varied questions a course user would type; follow-ups keep the conversation going.
+OPENERS = [
+    "What is the difference between a process and a thread?",
+    "Explain what a load balancer does in two sentences.",
+    "Give me three tips for writing a clear email to a professor.",
+    "What is a cache hit ratio and why does it matter?",
+    "Summarize what DNS does for a beginner.",
+    "How does a hash map handle collisions?",
+    "What is backpressure in a distributed system?",
+    "Write a haiku about debugging at night.",
+]
+FOLLOW_UPS = [
+    "Can you give a concrete example?",
+    "Explain that more simply.",
+    "What is a common mistake people make with that?",
+    "How would I test that?",
+    "Summarize your answer in one sentence.",
+]
+
+
+@dataclass
+class Outcome:
+    user: str
+    turn: int
+    started: float
+    status: int | None
+    ttft_ms: float | None
+    total_ms: float
+    output_tokens: int | None
+    kind: str  # ok | rate_limited | timeout | http_error | stream_error | client_error
+    detail: str = ""
+
+
+def redact(text: str) -> str:
+    return GRADER_SEGMENT.sub("/g/<token>", text)
+
+
+async def one_request(client: httpx.AsyncClient, url: str, user: str, turn: int, messages: list[dict[str, str]],
+                      max_tokens: int, model: str | None, timeout_s: float) -> tuple[Outcome, str]:
+    body: dict[str, Any] = {"messages": messages, "max_tokens": max_tokens, "stream": True, "user_id": user}
+    if model:
+        body["model"] = model
+    start = time.monotonic()
+    started = time.time()
+    ttft = None
+    text, done = "", None
+
+    def outcome(status: int | None, kind: str, detail: str = "") -> Outcome:
+        return Outcome(user, turn, round(started, 3), status, ttft, round((time.monotonic() - start) * 1000, 1),
+                       done.get("output_tokens") if done else None, kind, detail[:200])
+
+    try:
+        async with asyncio.timeout(timeout_s):
+            async with client.stream("POST", url + "/v1/chat", json=body) as r:
+                if r.status_code != 200:
+                    await r.aread()
+                    kind = "rate_limited" if r.status_code == 429 else "http_error"
+                    return outcome(r.status_code, kind, r.text), ""
+                async for line in r.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    event = json.loads(line[6:])
+                    if event.get("type") == "delta":
+                        if ttft is None:
+                            ttft = round((time.monotonic() - start) * 1000, 1)
+                        text += event.get("text") or event.get("content") or ""
+                    elif event.get("type") == "done":
+                        done = event
+                    elif event.get("type") == "error":
+                        return outcome(200, "stream_error", json.dumps(event)), ""
+                if done is None:
+                    return outcome(200, "stream_error", "stream ended without a done event"), ""
+                return outcome(200, "ok"), text
+    except TimeoutError:
+        return outcome(None, "timeout", "no complete answer in {:.0f} s".format(timeout_s)), ""
+    except httpx.HTTPError as exc:
+        return outcome(None, "client_error", "{}: {}".format(type(exc).__name__, exc)), ""
+
+
+async def user_loop(i: int, url: str, args: argparse.Namespace, deadline: float, rng: random.Random,
+                    results: list[Outcome], log) -> None:
+    user = "{}-{}".format(args.user_prefix, i)
+    history: list[dict[str, str]] = []
+    await asyncio.sleep(rng.uniform(0, args.think_min_s))  # users do not all start in the same second
+    turn = 0
+    keys = [k for k in (args.api_keys or "").split(",") if k]
+    headers = {"Authorization": "Bearer " + keys[(i - 1) % len(keys)]} if keys else {}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(args.timeout_s, connect=10.0), headers=headers) as client:
+        while time.monotonic() < deadline:
+            turn += 1
+            if not history or len(history) >= 2 * args.max_turns:
+                history = [{"role": "user", "content": rng.choice(OPENERS)}]
+            else:
+                history.append({"role": "user", "content": rng.choice(FOLLOW_UPS)})
+            out, answer = await one_request(client, url, user, turn, history, args.max_tokens, args.model,
+                                            args.timeout_s)
+            results.append(out)
+            log(out)
+            if out.kind == "ok":
+                history.append({"role": "assistant", "content": answer})
+            else:
+                history = []
+            think = rng.uniform(args.think_min_s, args.think_max_s)
+            if time.monotonic() + think >= deadline:
+                break
+            await asyncio.sleep(think)
+
+
+def percentile(values: list[float], pct: float) -> float | None:
+    """Nearest-rank percentile."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(1, -(-int(pct * len(ordered)) // 100))
+    return ordered[min(rank, len(ordered)) - 1]
+
+
+def summarize(results: list[Outcome], ttft_p95_limit_ms: float) -> dict[str, Any]:
+    kinds: dict[str, int] = {}
+    for r in results:
+        kinds[r.kind] = kinds.get(r.kind, 0) + 1
+    ttfts = [r.ttft_ms for r in results if r.kind == "ok" and r.ttft_ms is not None]
+    per_user = {}
+    for r in results:
+        u = per_user.setdefault(r.user, {"requests": 0, "ok": 0, "rate_limited": 0})
+        u["requests"] += 1
+        u["ok"] += r.kind == "ok"
+        u["rate_limited"] += r.kind == "rate_limited"
+    p95 = percentile(ttfts, 95)
+    errors = sum(v for k, v in kinds.items() if k in ("http_error", "stream_error", "client_error"))
+    rules = {
+        "0 errors": errors == 0,
+        "0 timeouts": kinds.get("timeout", 0) == 0,
+        "0 per-user 429s": kinds.get("rate_limited", 0) == 0,
+        "TTFT p95 < {:.0f} ms".format(ttft_p95_limit_ms): p95 is not None and p95 < ttft_p95_limit_ms,
+        "every user got answers": bool(per_user) and all(u["ok"] > 0 for u in per_user.values()),
+    }
+    totals = [r.total_ms for r in results if r.kind == "ok"]
+    return {"requests": len(results), "kinds": kinds, "errors": errors, "per_user": per_user,
+            "ttft_ms": {"p50": percentile(ttfts, 50), "p95": p95, "p99": percentile(ttfts, 99),
+                        "max": max(ttfts) if ttfts else None},
+            "total_ms": {"p50": percentile(totals, 50), "p95": percentile(totals, 95)},
+            "rules": rules, "pass": all(rules.values())}
+
+
+def summary_text(s: dict[str, Any], args: argparse.Namespace) -> str:
+    lines = ["4-user acceptance test: {} users, {} s, model {}, max_tokens {}, think {}-{} s, identity {}".format(
+        args.users, args.duration, args.model or "(default: fast)", args.max_tokens, args.think_min_s,
+        args.think_max_s, "API keys (one per user)" if args.api_keys else "grader URL"),
+        "requests {}  outcomes {}".format(s["requests"], s["kinds"]),
+        "TTFT ms p50 {p50} p95 {p95} p99 {p99} max {max}".format(**s["ttft_ms"]),
+        "total ms p50 {p50} p95 {p95}".format(**s["total_ms"]),
+        "per user: {}".format(s["per_user"])]
+    lines += ["{} {}".format("PASS" if ok else "FAIL", rule) for rule, ok in s["rules"].items()]
+    lines.append("RESULT: {}".format("PASS" if s["pass"] else "FAIL"))
+    return "\n".join(lines) + "\n"
+
+
+async def run(args: argparse.Namespace) -> dict[str, Any]:
+    url = args.url.rstrip("/")
+    deadline = time.monotonic() + args.duration
+    results: list[Outcome] = []
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    jsonl = (out / "requests.jsonl").open("w")
+
+    def log(o: Outcome) -> None:
+        jsonl.write(redact(json.dumps(asdict(o))) + "\n")
+        jsonl.flush()
+        print("{:<10} turn {:>2} {:<12} ttft {:>7} ms total {:>8} ms tokens {} {}".format(
+            o.user, o.turn, o.kind, str(o.ttft_ms), o.total_ms, o.output_tokens, redact(o.detail)), flush=True)
+
+    rng = random.Random(args.seed)
+    await asyncio.gather(*[user_loop(i, url, args, deadline, random.Random(rng.random()), results, log)
+                           for i in range(1, args.users + 1)])
+    jsonl.close()
+    return summarize(results, args.ttft_p95_ms)
+
+
+def main(argv: list[str] | None = None) -> int:
+    default_url = "http://" + os.environ["ALB_DNS"] if os.environ.get("ALB_DNS") else "http://127.0.0.1:8080"
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--url", default=default_url, help="base URL (the grader URL: http://host/g/<token>)")
+    ap.add_argument("--users", type=int, default=4)
+    ap.add_argument("--duration", type=float, default=600.0, help="seconds")
+    ap.add_argument("--think-min-s", type=float, default=15.0)
+    ap.add_argument("--think-max-s", type=float, default=45.0)
+    ap.add_argument("--max-tokens", type=int, default=256)
+    ap.add_argument("--max-turns", type=int, default=3, help="turns per conversation before a new one")
+    ap.add_argument("--model", choices=("fast", "smart"), default=None, help="omit = the gateway default (fast)")
+    ap.add_argument("--timeout-s", type=float, default=180.0, help="per request (Artillery uses 180)")
+    ap.add_argument("--ttft-p95-ms", type=float, default=1000.0)
+    ap.add_argument("--user-prefix", default="accept")
+    ap.add_argument("--api-keys", default=os.environ.get("ACCEPT_API_KEYS", ""),
+                    help="comma-separated, one per user (default env ACCEPT_API_KEYS); never written to results")
+    ap.add_argument("--seed", type=int, default=7375)
+    ap.add_argument("--out", default="results/acceptance")
+    args = ap.parse_args(argv)
+    summary = asyncio.run(run(args))
+    text = summary_text(summary, args)
+    out = Path(args.out)
+    (out / "summary.json").write_text(json.dumps({"url": redact(args.url), **summary}, indent=2) + "\n")
+    (out / "summary.txt").write_text(text)
+    print("\n" + text, end="")
+    return 0 if summary["pass"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
