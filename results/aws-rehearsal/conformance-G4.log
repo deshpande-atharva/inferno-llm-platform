@@ -1,0 +1,7 @@
+G4   PASS Scenario A (slots=1)                     3/0 then 1/0, aggregate 14.7 tok/s
+
+id    res      sec  test                                      evidence
+G4    PASS    56.5  Scenario A (slots=1)                      3/0 then 1/0, aggregate 14.7 tok/s
+
+1 of 1 PASS, 0 FAIL (no skips: a test that cannot run is a FAIL)
+-> /home/atharva/final-project/results/conformance/20261214T185522Z

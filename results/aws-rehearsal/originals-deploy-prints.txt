@@ -1,0 +1,10 @@
+cd cdk && cdk deploy --require-approval never -c inference_slots=1
+NOTE: every deploy starts from the defaults plus ONLY these overrides.
+cd cdk && cdk deploy --require-approval never -c inference_slots=4 -c inference_ctx=16384
+NOTE: every deploy starts from the defaults plus ONLY these overrides.
+cd cdk && cdk deploy --require-approval never -c alb_idle_timeout_s=15
+NOTE: every deploy starts from the defaults plus ONLY these overrides.
+cd cdk && cdk deploy --require-approval never -c safety_mode=input_output
+NOTE: every deploy starts from the defaults plus ONLY these overrides.
+cd cdk && cdk deploy --require-approval never -c enable_thinking=true
+NOTE: every deploy starts from the defaults plus ONLY these overrides.

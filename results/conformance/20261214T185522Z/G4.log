@@ -1,0 +1,36 @@
+$ measure_throughput.py --slots 1
+exit 0
+Target: http://LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com/g/<token>  slots: 1  max_tokens: 200
+
+Warming up (first request may include model page-in)...
+Phase 1 - one request at a time:
+  requests ok / failed      : 3 / 0
+  output tokens (median)    : 200
+  TTFT ms (median)          : 108
+  tokens/s per request (med): 14.9
+  seconds per request (med) : 13.6
+
+Phase 2 - 1 requests at once (all slots busy):
+  requests ok / failed      : 1 / 0
+  output tokens (median)    : 200
+  TTFT ms (median)          : 107
+  tokens/s per request (med): 14.8
+  seconds per request (med) : 13.6
+
+Aggregate tokens/s at full load : 14.7
+Single-slot tokens/s            : 14.9
+Scaling efficiency              : 99% of perfect (1 slots x single)
+
+Little's Law with YOUR numbers (seconds per request at full load = 13.6s):
+  max sustainable arrival rate with 1 slots: 0.07 requests/s
+      arrivals/s    slots needed
+            0.10             1.4
+            0.25             3.4
+            0.50             6.8
+            1.00            13.6
+            2.00            27.2
+            5.00            68.1
+
+Caveat: 'slots needed' assumes each slot keeps the full-load speed.
+Adding slots on the same vCPUs makes every request slower, so the
+real number is higher. Re-run with a different inference_slots to see.

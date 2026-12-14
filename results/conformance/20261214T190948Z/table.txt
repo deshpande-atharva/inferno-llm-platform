@@ -1,0 +1,4 @@
+id    res      sec  test                                      evidence
+G6    PASS   112.6  Scenario C (idle timeout 15 s)            non-stream [('504', '15.1'), ('504', '15.0')] / stream [('200', 'done'), ('200', 'done')]
+
+1 of 1 PASS, 0 FAIL (no skips: a test that cannot run is a FAIL)

@@ -1,0 +1,2 @@
+UPTIME at destroy start: 89 min (19:26:15Z)
+destroy retry start 20:19:37Z, uptime 142 min

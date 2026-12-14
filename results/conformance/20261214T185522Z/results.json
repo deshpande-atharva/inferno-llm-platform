@@ -1,0 +1,14 @@
+{
+  "url": "http://LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com",
+  "group": "static",
+  "configured": false,
+  "results": [
+    {
+      "id": "G4",
+      "status": "PASS",
+      "evidence": "3/0 then 1/0, aggregate 14.7 tok/s",
+      "seconds": 56.5,
+      "title": "Scenario A (slots=1)"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "url": "http://127.0.0.1:8080",
+  "group": "static",
+  "configured": true,
+  "results": [
+    {
+      "id": "S1",
+      "status": "PASS",
+      "evidence": "21 files match SHA256SUMS",
+      "seconds": 0.0,
+      "title": "originals are pristine"
+    },
+    {
+      "id": "S2",
+      "status": "PASS",
+      "evidence": "all 14 original keys present with the original default values",
+      "seconds": 0.0,
+      "title": "original SPEC keys and defaults"
+    },
+    {
+      "id": "S3",
+      "status": "PASS",
+      "evidence": "6 original deploy contexts synthesize: reset, A, B, C, D, F",
+      "seconds": 25.5,
+      "title": "original break-scenario deploys synthesize"
+    },
+    {
+      "id": "S4",
+      "status": "PASS",
+      "evidence": "stack LlmServingStack has outputs PublicAlbDns, ClusterName, GatewayServiceName, InferenceServiceName, DashboardUrl",
+      "seconds": 8.2,
+      "title": "stack name and outputs"
+    },
+    {
+      "id": "S5",
+      "status": "PASS",
+      "evidence": "seed.py key models/Qwen3.5-2B-Q4_K_M.gguf = cdk.json model_key; fetcher reads ['MODEL_BUCKET', 'MODEL_KEY', 'MODEL_PATH']",
+      "seconds": 0.0,
+      "title": "model upload key"
+    },
+    {
+      "id": "S6",
+      "status": "PASS",
+      "evidence": "no -c: AUTH_MODE=jwt EXPOSE_DEBUG=grader GRADING_ANONYMOUS_TIER=''",
+      "seconds": 4.2,
+      "title": "secure by default (F3)"
+    },
+    {
+      "id": "S7",
+      "status": "PASS",
+      "evidence": "scalable targets in synth: A=0 B=0 E=1",
+      "seconds": 11.6,
+      "title": "our scenarios: autoscaling A/B off, E on"
+    },
+    {
+      "id": "S8",
+      "status": "PASS",
+      "evidence": "original A/B: no scalable target",
+      "seconds": 7.6,
+      "title": "original A/B deploys: autoscaling off"
+    }
+  ]
+}

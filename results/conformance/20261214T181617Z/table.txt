@@ -1,0 +1,4 @@
+id    res      sec  test                                      evidence
+G8    PASS    93.1  Scenario E (scale-out lag)                second target healthy 61 s after update-service (desired 2, then restored to 1); fetcher download_seconds 3.6; load-test.yml codes {429: 20, 200: 10}
+
+1 of 1 PASS, 0 FAIL (no skips: a test that cannot run is a FAIL)

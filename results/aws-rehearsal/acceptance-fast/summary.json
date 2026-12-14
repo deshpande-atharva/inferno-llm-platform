@@ -1,0 +1,56 @@
+{
+  "url": "https://d10hz2cswyxai4.cloudfront.net",
+  "requests": 21,
+  "kinds": {
+    "ok": 21
+  },
+  "errors": 0,
+  "per_user": {
+    "accept-3": {
+      "requests": 5,
+      "ok": 5,
+      "rate_limited": 0
+    },
+    "accept-1": {
+      "requests": 6,
+      "ok": 6,
+      "rate_limited": 0
+    },
+    "accept-4": {
+      "requests": 5,
+      "ok": 5,
+      "rate_limited": 0
+    },
+    "accept-2": {
+      "requests": 5,
+      "ok": 5,
+      "rate_limited": 0
+    }
+  },
+  "side_failures": [],
+  "ttft_ms": {
+    "p50": 1616.2,
+    "p95": 3278.2,
+    "p99": 3805.7,
+    "max": 3805.7
+  },
+  "total_ms": {
+    "p50": 28354.8,
+    "p95": 43054.9
+  },
+  "models_sent": [
+    "fast"
+  ],
+  "answered_by": {
+    "fast": 21
+  },
+  "fallbacks": {},
+  "rules": {
+    "0 errors": true,
+    "0 failed UI side requests (list, reload, /v1/me)": true,
+    "0 timeouts": true,
+    "0 per-user 429s": true,
+    "every user got answers": true
+  },
+  "pass": true
+}

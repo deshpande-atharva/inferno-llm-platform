@@ -1,0 +1,14 @@
+{
+  "url": "http://LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com",
+  "group": "static",
+  "configured": false,
+  "results": [
+    {
+      "id": "G8",
+      "status": "PASS",
+      "evidence": "second target healthy 61 s after update-service (desired 2, then restored to 1); fetcher download_seconds 3.6; load-test.yml codes {429: 20, 200: 10}",
+      "seconds": 93.1,
+      "title": "Scenario E (scale-out lag)"
+    }
+  ]
+}
