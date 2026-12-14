@@ -1,0 +1,4 @@
+id    res      sec  test                                      evidence
+G5    FAIL   527.0  Scenario B (long prompts)                 long prompts rejected (must be accepted, not 4xx): [(4, 429), (5, 429)]
+
+0 of 1 PASS, 1 FAIL (no skips: a test that cannot run is a FAIL)

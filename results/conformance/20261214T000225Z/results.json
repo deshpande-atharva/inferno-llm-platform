@@ -1,0 +1,14 @@
+{
+  "url": "http://127.0.0.1:8080",
+  "group": "static",
+  "configured": true,
+  "results": [
+    {
+      "id": "G5",
+      "status": "FAIL",
+      "evidence": "long prompts rejected (must be accepted, not 4xx): [(4, 429), (5, 429)]",
+      "seconds": 527.0,
+      "title": "Scenario B (long prompts)"
+    }
+  ]
+}

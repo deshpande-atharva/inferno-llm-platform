@@ -142,7 +142,9 @@ SCENARIOS = {
     },
     "E": {
         "title": "BONUS: Scale-out lag (cold start of an LLM task)",
-        "context": {},
+        # Autoscaling ON (explicit, not left to DEFAULTS): E is about the lag
+        # between the need and the new task; A and B turn it off.
+        "context": {"inference_autoscaling": "true"},
         "steps": [
             "Start load-test.yml (collapse rate).",
             "After 30s: aws ecs update-service --cluster $CLUSTER --service $INFERENCE_SERVICE --desired-count 2",

@@ -29,7 +29,9 @@ stack = _load_stack_module()
 
 
 def synth(**context) -> Template:
-    app = cdk.App(context={"model_bucket": "test-bucket", "model_key": "m.gguf", "web_enabled": "false", **context})
+    # Autoscaling is off by DEFAULT (conformance S8); these tests are about it on.
+    app = cdk.App(context={"model_bucket": "test-bucket", "model_key": "m.gguf", "web_enabled": "false",
+                           "auth_mode": "api_key", "inference_autoscaling": "true", **context})
     return Template.from_stack(stack.LlmServingStack(app, "TestStack"))
 
 TARGET = "AWS::ApplicationAutoScaling::ScalableTarget"
@@ -107,12 +109,21 @@ def test_gpu_schedule_needs_both_ends():
         synth(gpu_enabled="true", gpu_schedule_up="")
 
 
+def test_autoscaling_is_off_by_default():
+    """The professor's original deploy A / B pass only their own -c: they must get fixed capacity."""
+    assert stack.DEFAULTS["inference_autoscaling"] == "false"
+    app = cdk.App(context={"model_bucket": "test-bucket", "model_key": "m.gguf", "web_enabled": "false",
+                           "auth_mode": "api_key", "gpu_enabled": "true"})
+    t = Template.from_stack(stack.LlmServingStack(app, "TestStack"))
+    t.resource_count_is(TARGET, 0)  # no target = no step scaling and no scale-to-zero schedule
+
+
 def test_autoscaling_off_pins_capacity():
     """Break scenarios A and B deploy with this: fixed capacity, no scaling alarms.
     The GPU billing guard (GpuIdleHostAlarm) stays: it changes no capacity, and a
     manual scale to 0 needs it as much as the schedule does."""
     t = synth(inference_autoscaling="false", gpu_enabled="true")
-    t.resource_count_is(TARGET, 0)
+    t.resource_count_is(TARGET, 0)  # no target = no step scaling and no scale-to-zero schedule
     t.resource_count_is(POLICY, 0)
     assert [k for k in t.find_resources(ALARM)] == [
         k for k in t.find_resources(ALARM) if k.startswith("GpuIdleHostAlarm")] != []
@@ -163,3 +174,12 @@ def test_scaling_defaults_are_specs():
                 "scale_in_slots_busy", "scale_in_minutes", "scale_out_cooldown_s",
                 "scale_in_cooldown_s", "gpu_schedule_down", "gpu_schedule_up"):
         assert key in stack.DEFAULTS
+
+
+def test_grading_profile_is_fixed_capacity_with_one_gpu_task():
+    """scripts/aws_profiles.py grading: 1 fast + 1 smart task, no autoscaling, no scale-to-zero."""
+    t = synth(inference_autoscaling="false", gpu_enabled="true", inference_count="1", inference_count_smart="1")
+    t.resource_count_is(TARGET, 0)
+    counts = sorted(s["Properties"].get("DesiredCount") for s in t.find_resources("AWS::ECS::Service").values())
+    assert counts.count(1) >= 2  # fast inference + smart (GPU); the gateway is 1 too by default
+    assert "SmartServiceName" in t.to_json()["Outputs"]

@@ -230,7 +230,9 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
             ctx_per_slot = route.pool.spec.ctx_per_slot
             if pipeline.pools.can_fall_back(route):
                 ctx_per_slot = min(ctx_per_slot, pipeline.pools["fast"].spec.ctx_per_slot)
-            budget = history_budget(settings.max_input_tokens, ctx_per_slot,
+            # The input cap in force (conformance F4) and what one slot leaves
+            # after the system prompt and THIS answer (may be under max_output_tokens).
+            budget = history_budget(pipeline.input_limit(route), ctx_per_slot,
                                     await pipeline.system_prompt_tokens(pool), answer_tokens)
             history = build_history(stored, new_msg, new_tokens, budget)
             if history is None:
@@ -238,7 +240,7 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
                     await release()
                 return pipeline.input_too_long(
                     identity, TokenCount(estimate_tokens([new_msg]), new_tokens, "tokenize", new_tokens),
-                    "conversation")
+                    "conversation", budget)
             if history.dropped:
                 metrics.emit(HistoryTrimmedMessages=history.dropped)
             user_msg_id, answer_id = new_ulid(), new_ulid()

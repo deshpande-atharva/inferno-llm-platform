@@ -77,6 +77,42 @@ VRAM_OVERHEAD_FACTOR = 1.1
 VRAM_KV_HEADROOM_GB = 2.0
 
 
+EXPOSE_DEBUG_VALUES = ("off", "admin", "grader", "true", "false")
+
+
+def access_problems(get) -> list[str]:
+    """Synth-time checks of the access knobs (conformance F1-F3), mirroring the
+    gateway's own startup checks, so a bad value fails `cdk synth`, not a task.
+    get(name) -> the context value or its DEFAULT."""
+    import re
+    from datetime import datetime
+
+    problems = []
+    if get("auth_mode") == "jwt" and get("web_enabled").lower() != "true":
+        problems.append("auth_mode=jwt needs web_enabled=true (Cognito issues the JWTs); "
+                        "use -c auth_mode=api_key for an API-only stack")
+    if get("expose_debug").lower() not in EXPOSE_DEBUG_VALUES:
+        problems.append("expose_debug must be one of {}".format(EXPOSE_DEBUG_VALUES))
+    sha = get("grader_url_sha256").strip().lower()
+    if sha and not re.fullmatch(r"[0-9a-f]{64}", sha):
+        problems.append("grader_url_sha256 must be 64 hex chars (scripts/grader_token.py writes it)")
+    tier = get("grading_anonymous_tier").strip().lower()
+    if tier and tier not in json.loads(get("rate_limit_tiers")):
+        problems.append("grading_anonymous_tier={!r} is not a rate_limit_tiers tier".format(tier))
+    expires = get("grader_url_expires").strip()
+    if (sha or tier) and not expires:
+        problems.append("grader_url_sha256 / grading_anonymous_tier need grader_url_expires (time-boxed)")
+    if expires:
+        try:
+            parsed = datetime.fromisoformat(expires.replace("Z", "+00:00"))
+        except ValueError:
+            problems.append("grader_url_expires must be ISO-8601, got {!r}".format(expires))
+        else:
+            if parsed.tzinfo is None:
+                problems.append("grader_url_expires needs a UTC offset (...Z)")
+    return problems
+
+
 def smart_model_plan(model: str, instance_type: str, storage_gib: int, size_gb: float | None = None) -> dict:
     """Validate the smart pool's model against the GPU, at synth time.
     Returns {"key", "size_gb", "vram_needed_gb", "vram_gib"}; raises ValueError."""
@@ -117,11 +153,18 @@ DEFAULTS = {
     "inference_read_timeout_s": "60", # SPEC: max silence between upstream chunks
     "safety_mode": "off",             # SPEC: off | input | input_output | layered (Phase 3c)
     "enable_thinking": "false",       # SPEC: Qwen3.5 thinking mode (Break bonus)
-    "expose_debug": "false",          # SPEC: /debug/* on the public ALB; true = admin key required
+    # SPEC: /debug/* on the public ALB: off (404) | admin (role=admin credential) | grader (only on
+    # the grader URL, conformance F2: the notebook's slot checks run unchanged). true/false still parse.
+    "expose_debug": "grader",
     # Gateway admission and request limits (Phase 3a)
     "max_output_tokens": "512",       # SPEC: per-request output budget
     "max_tokens_policy": "reject",    # SPEC: reject (400) | clamp
-    "max_input_tokens": "1024",       # SPEC: input-length cap in REAL tokens (Scenario B)
+    # SPEC: input-length ceiling in REAL tokens. Conformance F4: the cap in force is
+    # min(this, ctx/slots - max_output_tokens - system prompt - template), measured at
+    # startup, so a prompt that fits a slot is served (the professor's Scenario B config
+    # accepts its ~2,900-token prompts) and none can overflow one. Hardened profile: 1024.
+    "max_input_tokens": "4096",
+    "input_cap_mode": "slot",         # SPEC: slot (min of the above) | fixed (max_input_tokens only)
     "token_count_mode": "hybrid",     # SPEC: estimate | tokenize | hybrid
     "tokenize_threshold_ratio": "0.4",      # SPEC: hybrid asks /tokenize when estimate >= ratio x cap
     "tokenize_fallback_multiplier": "2.5",  # SPEC: /tokenize failed -> estimate x this
@@ -129,8 +172,18 @@ DEFAULTS = {
     "admission_queue_buffer": "2",    # SPEC: in-flight limit = slots x inference_count + this
     "admission_retry_after_s": "20",  # SPEC: Retry-After on 429 overloaded
     "disconnect_poll_s": "1",         # SPEC: non-stream client-disconnect check interval
-    # Auth (Phase 3a; jwt in Phase 5). none until Phase 9 mints a grader key into the table.
-    "auth_mode": "none",              # SPEC: none | api_key | jwt (JWTs from the UI + API keys)
+    # Auth (Phase 3a; jwt in Phase 5). Conformance F3: secure by DEFAULT, because the
+    # professor's break_scenarios.py deploys pass only their scenario's -c values: any
+    # security value given with -c would silently revert. Graders use the grader URL.
+    "auth_mode": "jwt",               # SPEC: none | api_key | jwt (JWTs from the UI + API keys)
+    # Conformance F1: the grader URL /g/<token>/... (services/gateway/app/grader_url.py).
+    # sha256 hex of the token, "" = off. Set by scripts/grader_token.py in cdk/cdk.context.json
+    # (git-ignored), so EVERY deploy on that machine keeps it, the originals' included.
+    "grader_url_sha256": "",
+    "grader_url_expires": "",         # SPEC: ISO-8601 UTC; grader URL + grading_anonymous_tier end
+    # SPEC: fallback for a TA who cannot use the prefix: anonymous /v1/chat gets this tier
+    # until grader_url_expires. "" = off (default): real users always need a credential.
+    "grading_anonymous_tier": "",
     # Phase 5 jwt mode. JWKS URL, issuer and audience come from the Cognito construct.
     "jwt_jwks_cache_s": "3600",       # SPEC: JWKS trusted this long; an unknown kid refetches sooner
     "jwt_leeway_s": "30",             # SPEC: clock skew allowed on exp / nbf / iat
@@ -148,9 +201,9 @@ DEFAULTS = {
         '"grader":{"rpm":1200,"itpm":100000,"otpm":100000,"concurrency":256},'
         '"trial":{"rpm":3,"itpm":2000,"otpm":400,"concurrency":1}}'
     ),
-    # SPEC: tier for auth_mode=none (body user_id). grader until Phase 3c puts the
-    # key store on AWS and we switch to auth_mode=api_key with a grader key.
-    "anonymous_tier": "grader",
+    # SPEC: tier for auth_mode=none (body user_id): only a deliberate -c auth_mode=none
+    # run uses it. free, so that run is not an open grader-tier endpoint (conformance F3).
+    "anonymous_tier": "free",
     "otpm_charge_every_n": "16",      # SPEC: charge streamed output every N tokens
     "otpm_exhaustion_policy": "finish",  # SPEC: finish (debt) | cut (SSE rate_limited)
     "ratelimit_fail_mode": "open",    # SPEC: Redis down -> open (no per-user limits) | closed (503)
@@ -207,9 +260,13 @@ DEFAULTS = {
     "pool_health_poll_s": "5",        # SPEC: gateway GET /health per pool
     "admission_targets_refresh_s": "30",  # SPEC: admission limit from HEALTHY targets every N s
     # Phase 6 autoscaling (inferno_constructs/scaling.py). inference_count / _smart = the
-    # count at deploy; autoscaling moves it between min and max. Break scenarios A-C on
-    # AWS pass -c inference_autoscaling=false to keep capacity fixed.
-    "inference_autoscaling": "true",  # SPEC: step scaling on RequestsQueued / SlotsBusy
+    # count at deploy; autoscaling moves it between min and max. Conformance S8: OFF by
+    # default, like the professor's fixed-count stack, so the ORIGINAL break_scenarios.py
+    # deploy A / B (which pass only their own -c) keep fixed capacity. Our deploys go
+    # through scripts/aws_up.sh: --profile production passes true, and
+    # `aws_up.sh verify --profile production` fails on AWS when autoscaling is off.
+    # The GPU scale-to-zero schedule exists only with autoscaling on.
+    "inference_autoscaling": "false",  # SPEC: step scaling on RequestsQueued / SlotsBusy
     "inference_min_count": "1",       # SPEC: fast pool floor (also the admission fallback count)
     "inference_max_count": "3",       # SPEC: fast pool ceiling (3 x 4 vCPU Fargate)
     "inference_min_count_smart": "1",  # SPEC: GPU floor while the schedule is "up"
@@ -262,6 +319,10 @@ class LlmServingStack(Stack):
             if value is None:
                 return DEFAULTS[name]
             return value if isinstance(value, str) else json.dumps(value, separators=(",", ":"))
+
+        problems = access_problems(lambda name: ctx_json(name) if name == "rate_limit_tiers" else ctx(name))
+        if problems:
+            raise ValueError("; ".join(problems))
 
         model_bucket_name = self.node.try_get_context("model_bucket")
         model_key = self.node.try_get_context("model_key")
@@ -476,6 +537,7 @@ class LlmServingStack(Stack):
                 add_scale_to_zero(gpu_scaling, down_cron=ctx("gpu_schedule_down"), up_cron=ctx("gpu_schedule_up"),
                                   min_count=ctx_int("inference_min_count_smart"),
                                   max_count=ctx_int("inference_max_count_smart"))
+            CfnOutput(self, "SmartServiceName", value=gpu_pool.service.service_name)
             CfnOutput(self, "SmartModel", value="{} ({} GB, ~{} GB VRAM of {} on {})".format(
                 plan["key"], plan["size_gb"], plan["vram_needed_gb"], plan["vram_gib"], ctx("gpu_instance_type")))
 
@@ -543,6 +605,7 @@ class LlmServingStack(Stack):
                 "MAX_OUTPUT_TOKENS": ctx("max_output_tokens"),
                 "MAX_TOKENS_POLICY": ctx("max_tokens_policy"),
                 "MAX_INPUT_TOKENS": ctx("max_input_tokens"),
+                "INPUT_CAP_MODE": ctx("input_cap_mode"),
                 "TOKEN_COUNT_MODE": ctx("token_count_mode"),
                 "TOKENIZE_THRESHOLD_RATIO": ctx("tokenize_threshold_ratio"),
                 "TOKENIZE_FALLBACK_MULTIPLIER": ctx("tokenize_fallback_multiplier"),
@@ -558,6 +621,10 @@ class LlmServingStack(Stack):
                 "JWT_GROUPS_CLAIM": ctx("jwt_groups_claim"),
                 "JWT_DEFAULT_TIER": ctx("jwt_default_tier"),
                 "KEY_STORE": ctx("key_store"),
+                # Conformance F1 (the hash only; the raw token never enters the stack).
+                "GRADER_URL_SHA256": ctx("grader_url_sha256"),
+                "GRADER_URL_EXPIRES": ctx("grader_url_expires"),
+                "GRADING_ANONYMOUS_TIER": ctx("grading_anonymous_tier"),
                 "KEY_CACHE_TTL_S": ctx("key_cache_ttl_s"),
                 # Phase 3c: DynamoDB (regional endpoint via the VPC gateway endpoint)
                 "TABLE_NAME": store.table.table_name,

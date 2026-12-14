@@ -52,11 +52,12 @@ def test_base_urls():
 # stack ran api_key (Phase 3a) and runs jwt since Phase 5 (the UI's JWTs plus API keys).
 # admission_queue_buffer: 0 locally, 2 in CDK until the Fargate measurement in
 # Phase 9 (results/local-hardened/SUMMARY.txt).
-# anonymous_tier: free locally (Scenario G "before" needs real per-user limits);
-# grader in CDK until AWS switches to api_key with a grader key (Phase 3b decision).
+# Conformance F3 made auth_mode=jwt and anonymous_tier=free the CDK defaults too.
+# Locally: max_input_tokens 1024 keeps the Phase 3a numbers (CDK: 4096, the slot
+# binds first), expose_debug false (no grader URL locally unless minted).
 # Phase 6: the smart pool is a 4B on CPU locally (2 slots, 8192 ctx; results/local-pools)
 # vs a GPU on AWS (4 slots, 16384 ctx).
-LOCAL_OVERRIDES = {"auth_mode": "jwt", "admission_queue_buffer": "0", "anonymous_tier": "free",
+LOCAL_OVERRIDES = {"admission_queue_buffer": "0", "max_input_tokens": "1024", "expose_debug": "false",
                    "inference_slots_smart": "1", "inference_ctx_smart": "8192"}
 
 

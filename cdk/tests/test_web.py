@@ -97,7 +97,7 @@ def test_origin_timeout_is_a_spec_knob():
 
 
 def test_web_can_be_disabled():
-    t = synth(web_enabled="false")
+    t = synth(web_enabled="false", auth_mode="api_key")
     t.resource_count_is("AWS::CloudFront::Distribution", 0)
     t.resource_count_is("AWS::Cognito::UserPool", 0)
     assert env_of(t)["JWT_ISSUER"] == ""

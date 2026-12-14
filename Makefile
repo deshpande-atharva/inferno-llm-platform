@@ -171,6 +171,8 @@ measure:
 	@mkdir -p $(RESULTS_DIR)
 	set -o pipefail; $(PYTHON) scripts/measure_throughput.py --url $(URL) --slots $(SLOTS) | tee $(RESULTS_DIR)/measure.txt
 
+# Reports are redacted (scripts/redact_report.py) even when artillery fails: a grader URL
+# target (/g/<token>) would otherwise be written into the committed report.
 # Refuses to start a load test on the wrong stack (a mis-deployed run is worse than none).
 verify-profile:
 	@if [ -n "$(EXPECT_PROFILE)" ]; then $(PYTHON) scripts/break_scenarios.py verify --profile $(EXPECT_PROFILE); \
@@ -178,12 +180,14 @@ verify-profile:
 
 load-containment: verify-profile
 	@mkdir -p $(RESULTS_DIR)
-	set -o pipefail; cd load-test && artillery run --output ../$(RESULTS_DIR)/containment.json \
-	  --target $(URL) $(if $(OVERRIDES),--overrides "$$(cat ../$(OVERRIDES))") load-test-containment.yml | tee ../$(RESULTS_DIR)/containment.txt
+	set -o pipefail; (cd load-test && artillery run --output ../$(RESULTS_DIR)/containment.json \
+	  --target $(URL) $(if $(OVERRIDES),--overrides "$$(cat ../$(OVERRIDES))") load-test-containment.yml | tee ../$(RESULTS_DIR)/containment.txt); \
+	  status=$$?; $(PYTHON) scripts/redact_report.py $(RESULTS_DIR)/containment.json $(RESULTS_DIR)/containment.txt; exit $$status
 	$(PYTHON) scripts/summarize_artillery.py $(RESULTS_DIR)/containment.json --name containment
 
 load-collapse: verify-profile
 	@mkdir -p $(RESULTS_DIR)
-	set -o pipefail; cd load-test && artillery run --output ../$(RESULTS_DIR)/collapse.json \
-	  --target $(URL) $(if $(OVERRIDES),--overrides "$$(cat ../$(OVERRIDES))") load-test.yml | tee ../$(RESULTS_DIR)/collapse.txt
+	set -o pipefail; (cd load-test && artillery run --output ../$(RESULTS_DIR)/collapse.json \
+	  --target $(URL) $(if $(OVERRIDES),--overrides "$$(cat ../$(OVERRIDES))") load-test.yml | tee ../$(RESULTS_DIR)/collapse.txt); \
+	  status=$$?; $(PYTHON) scripts/redact_report.py $(RESULTS_DIR)/collapse.json $(RESULTS_DIR)/collapse.txt; exit $$status
 	$(PYTHON) scripts/summarize_artillery.py $(RESULTS_DIR)/collapse.json --name collapse

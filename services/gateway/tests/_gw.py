@@ -27,6 +27,11 @@ BASE_ENV = {
     "ADMISSION_COUNTER": "memory",
     "RATE_LIMIT_ENABLED": "false",
     "RATE_LIMIT_BACKEND": "memory",
+    # The Phase 3a cap rule (a fixed 1024) unless a test is about conformance F4:
+    # input_cap_mode=slot measures the system prompt and template on llama-server
+    # (tests/test_input_cap_slot.py mocks /tokenize and /apply-template for that).
+    "INPUT_CAP_MODE": "fixed",
+    "MAX_INPUT_TOKENS": "1024",
 }
 
 

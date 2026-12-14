@@ -103,8 +103,13 @@ def test_grader_tier_never_binds_before_admission():
 
 def test_free_tier_reasoning():
     """free: OTPM ~ one slot running alone for a minute (6.8 tok/s LOCAL),
-    concurrency 2 = half of the 4 slots; ITPM = 2 prompts at the 1,024 cap."""
+    concurrency 2 = half of the 4 slots; ITPM: the largest prompt the default
+    deploy accepts fits the bucket. Conformance F4: that cap is what one slot
+    holds (ctx / slots - max_output_tokens - system prompt - template), at
+    most 2,048 - 512 = 1,536 tokens, not the old fixed 1,024 (2 x 1,024 - 100)."""
     free = Limits(**DEFAULT_TIERS["free"])
+    d = cdk_defaults()
     assert free.otpm == 400 and abs(free.otpm - 6.8 * 60) < 10
-    assert free.concurrency * 2 == int(cdk_defaults()["inference_slots"])
-    assert free.itpm >= 2 * int(cdk_defaults()["max_input_tokens"]) - 100
+    assert free.concurrency * 2 == int(d["inference_slots"])
+    slot_cap = int(d["inference_ctx"]) // int(d["inference_slots"]) - int(d["max_output_tokens"])
+    assert free.itpm >= min(int(d["max_input_tokens"]), slot_cap)

@@ -1,0 +1,12 @@
+INFO:     127.0.0.1:35294 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35302 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58360 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58374 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53158 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60276 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60292 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:39262 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:39268 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50654 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50662 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57754 - "GET /health HTTP/1.1" 200 OK
