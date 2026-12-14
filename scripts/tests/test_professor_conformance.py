@@ -93,12 +93,20 @@ def test_long_rows_parse_status_and_client_errors():
 def test_scenario_b_passes_on_the_notebooks_observations_even_when_long_prompts_time_out():
     gateway_long = [{"event": "request_complete", "user_id": "grader:scenario-b", "status": 504}]
     ev = pc.judge_b(BASE, SCEN, b_rows(), 300.0, 40000.0, gateway_long)
-    assert "accepted" in ev and "gateway 504" in ev
+    assert "no long prompt rejected for size" in ev and "gateway 504" in ev
 
 
 def test_scenario_b_fails_when_long_prompts_are_rejected():
     with pytest.raises(pc.Fail, match="rejected"):
         pc.judge_b(BASE, SCEN, b_rows("status=400 ttft_ms=None wall=0.1s"), 300.0, 40000.0, [])
+
+
+def test_scenario_b_records_admission_429s_as_observations():
+    served = "".join("long #{:02d}: status=200 ttft_ms=80000.0 wall=90.0s\n".format(i) for i in range(2, 6))
+    shed = "long #00: status=429 ttft_ms=None wall=0.0s\nlong #01: status=429 ttft_ms=None wall=0.0s\n"
+    rows = pc.long_rows(shed + served)
+    ev = pc.judge_b(BASE, SCEN, rows, 351.0, 57937.0, [], admission_rejects=2)
+    assert "admission 429" in ev and "admission_rejected events for long prompts: 2" in ev
 
 
 def test_scenario_b_fails_when_short_requests_do_not_suffer():

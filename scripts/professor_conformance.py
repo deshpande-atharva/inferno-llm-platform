@@ -597,15 +597,19 @@ def timeout_source(row: dict[str, Any], gateway_long: list[dict[str, Any]]) -> s
         return "gateway 504 (inference_read_timeout_s=60: no upstream byte for 60 s)"
     if row["status"] == 504:
         return "alb 504 (idle timeout; gateway logged {})".format(statuses or "nothing")
+    if row["status"] == 429:
+        return "admission 429 (in-flight limit = slots + admission_queue_buffer; F5)"
     return "status {} / {} (gateway logged {})".format(row["status"], row["client_error"], statuses)
 
 
 def judge_b(base: dict[str, Any], scen: dict[str, Any], rows: list[dict[str, Any]],
-            ttft_base: float | None, ttft_scen: float | None, gateway_long: list[dict[str, Any]]) -> str:
-    """W12L2 3.2.3 "What to look for" as pass rules; long-prompt outcomes are observations."""
+            ttft_base: float | None, ttft_scen: float | None, gateway_long: list[dict[str, Any]],
+            admission_rejects: int = 0) -> str:
+    """W12L2 3.2.3 "What to look for" as pass rules. Long-prompt outcomes other than a size
+    rejection (admission 429s, the gateway's 60 s read timeout, the ALB idle cut) are observations."""
     check(len(rows) == 6, "{} long-prompt results, expected 6".format(len(rows)))
-    rejected = [(r["i"], r["status"]) for r in rows if r["status"] is not None and 400 <= r["status"] < 500]
-    check(not rejected, "long prompts rejected (must be accepted, not 4xx): {}".format(rejected))
+    rejected = [r["i"] for r in rows if r["status"] == 400]
+    check(not rejected, "long prompts rejected for size (400 input_too_long): {}".format(rejected))
     check(ttft_base is not None and ttft_scen is not None,
           "short-request TTFT missing from gateway logs: baseline {} scenario {}".format(ttft_base, ttft_scen))
     check(ttft_scen > ttft_base, "short TTFT p99 did not jump: baseline {:.0f} ms, scenario {:.0f} ms".format(
@@ -615,9 +619,11 @@ def judge_b(base: dict[str, Any], scen: dict[str, Any], rows: list[dict[str, Any
               "short {} did not rise: baseline {} scenario {}".format(key, base[key], scen[key]))
     seen = sorted({timeout_source(r, gateway_long) for r in rows})
     return ("short TTFT p99 {:.0f} -> {:.0f} ms ({:.1f}x); short median {:.0f} -> {:.0f} ms, p95 {:.0f} -> {:.0f} ms; "
-            "long prompts accepted (no 4xx): statuses {}; observed: {}").format(
+            "no long prompt rejected for size (no 400): statuses {}; observed: {}; "
+            "admission_rejected events for long prompts: {}").format(
         ttft_base, ttft_scen, ttft_scen / max(ttft_base, 0.1), base["median_ms"], scen["median_ms"],
-        base["p95_ms"], scen["p95_ms"], [r["status"] or r["client_error"] for r in rows], "; ".join(seen))
+        base["p95_ms"], scen["p95_ms"], [r["status"] or r["client_error"] for r in rows], "; ".join(seen),
+        admission_rejects)
 
 
 def flush_slots(ctx: Ctx) -> list[int]:
@@ -654,8 +660,10 @@ def t_scenario_b(ctx: Ctx) -> str:
     ctx.write_log("G5-gateway", "\n".join(json.dumps(e) for e in requests_of(base_events, "artillery")
                                            + requests_of(scen_events, "artillery") + gateway_long))
     ctx.log("G5 flush {} | baseline codes {} | scenario codes {}".format(flushed, base["codes"], scen["codes"]))
+    admission = sum(1 for e in scen_events if e.get("event") == "admission_rejected"
+                    and str(e.get("user_id", "")).rsplit(":", 1)[-1] == "scenario-b")
     return judge_b(base, scen, long_rows(out), short_ttft_p99(base_events), short_ttft_p99(scen_events),
-                   gateway_long)
+                   gateway_long, admission)
 
 
 def t_scenario_c(ctx: Ctx) -> str:
@@ -776,9 +784,10 @@ TESTS: list[Test] = [
           "AND p95 above the baseline's",
           "'watch the \"Time to first token\" p99 panel jump' -> p99 of the short requests' ttft_ms "
           "(gateway request_complete logs) above the baseline's",
-          "long prompts accepted: exit 0, 6 long rows, none answered 4xx (no input_too_long 400)",
-          "observation, not a rule: long prompts that time out on CPU, and which timeout fired "
-          "(gateway 504 at inference_read_timeout_s=60 vs alb idle 504)"), t_scenario_b, scenario="B"),
+          "long prompts not rejected for size: exit 0, 6 long rows, none answered 400 (input_too_long)",
+          "observations, not rules: admission 429s (our in-flight limit, F5), long prompts that time out "
+          "on CPU and which timeout fired (gateway 504 at inference_read_timeout_s=60 vs alb idle 504)"),
+         t_scenario_b, scenario="B"),
     Test("G6", "load", "Scenario C (idle timeout 15 s)", "W12L2 3.4 run C",
          (C_NOTE + " (alb_idle_timeout_s=15)",
           "original `run C`: both non-stream answers 504 in under 30 s; both streams 200 ending in done"),
