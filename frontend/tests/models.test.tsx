@@ -18,7 +18,12 @@ const ABSENT = { id: "smart", available: false, reason: "not_configured", slots:
 
 test("the model sent: smart only where a smart pool exists", () => {
   const smart = { ...DEFAULT_SETTINGS, model: "smart" as const };
-  expect(effectiveModel(DEFAULT_SETTINGS, me(UP))).toBe("fast");
+  const fast = { ...DEFAULT_SETTINGS, model: "fast" as const };
+  // Default = smart where the pool exists, fast where it does not (the fallback is kept).
+  expect(effectiveModel(DEFAULT_SETTINGS, me(UP))).toBe("smart");
+  expect(effectiveModel(DEFAULT_SETTINGS, me(ABSENT))).toBe("fast");
+  expect(effectiveModel(DEFAULT_SETTINGS, null)).toBe("fast");
+  expect(effectiveModel(fast, me(UP))).toBe("fast");
   expect(effectiveModel(smart, me(UP))).toBe("smart");
   // Down right now: still sent; the gateway's gpu_fallback decides and the badge says so.
   expect(effectiveModel(smart, me(DOWN))).toBe("smart");

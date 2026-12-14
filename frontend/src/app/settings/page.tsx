@@ -61,7 +61,7 @@ function Settings() {
               icon={Sparkles}
               name="Smart"
               detail="A larger model, for harder problems. Slower per token."
-              selected={s.model === "smart"}
+              selected={s.model === "smart" && !smart.disabled}
               disabled={smart.disabled}
               badge={smart.note}
               onSelect={() => update({ model: "smart" })}

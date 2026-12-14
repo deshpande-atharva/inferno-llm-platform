@@ -7,13 +7,15 @@ import type { Me, ModelId } from "./types";
 export interface Settings {
   /** max_tokens sent with every message; clamped to the gateway's cap in the UI. */
   maxTokens: number;
-  /** Model pool, sent as "model" with every message (Phase 6). */
+  /** Model pool, sent as "model" with every message (Phase 6). Default smart:
+   * effectiveModel sends fast where this deployment has no smart pool. API
+   * requests without a model field (the professor's scripts) still go to fast. */
   model: ModelId;
   /** Show tokens / speed / time-to-first-token under answers. */
   showStats: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { maxTokens: 256, model: "fast", showStats: true };
+export const DEFAULT_SETTINGS: Settings = { maxTokens: 256, model: "smart", showStats: true };
 const KEY = "inferno.settings";
 const EVENT = "inferno:settings";
 
@@ -23,7 +25,7 @@ export function loadSettings(): Settings {
     const raw = JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
     return {
       maxTokens: Number.isInteger(raw.maxTokens) && (raw.maxTokens as number) > 0 ? (raw.maxTokens as number) : DEFAULT_SETTINGS.maxTokens,
-      model: raw.model === "smart" ? "smart" : "fast",
+      model: raw.model === "fast" ? "fast" : DEFAULT_SETTINGS.model,
       showStats: typeof raw.showStats === "boolean" ? raw.showStats : DEFAULT_SETTINGS.showStats,
     };
   } catch {
