@@ -1,0 +1,10 @@
+$ break_scenarios.py run B
+exit 0
+Long prompt: 5401 characters, chars/4 estimate 1350 tokens; real count is about 2890 tokens.
+Prompts: unique per request (run id a0922327)
+long #04: status=429 ttft_ms=None wall=0.0s
+long #05: status=429 ttft_ms=None wall=0.0s
+long #03: status=504 ttft_ms=None wall=60.0s
+long #00: status=200 ttft_ms=57967.8 wall=95.5s
+long #01: status=200 ttft_ms=48245.2 wall=86.0s
+long #02: status=200 ttft_ms=70632.7 wall=80.5s

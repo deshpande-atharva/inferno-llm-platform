@@ -1,0 +1,63 @@
+/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration
+/docker-entrypoint.sh: Looking for shell scripts in /docker-entrypoint.d/
+/docker-entrypoint.sh: Launching /docker-entrypoint.d/10-listen-on-ipv6-by-default.sh
+10-listen-on-ipv6-by-default.sh: info: Getting the checksum of /etc/nginx/conf.d/default.conf
+10-listen-on-ipv6-by-default.sh: info: Enabled listen on IPv6 in /etc/nginx/conf.d/default.conf
+/docker-entrypoint.sh: Sourcing /docker-entrypoint.d/15-local-resolvers.envsh
+/docker-entrypoint.sh: Launching /docker-entrypoint.d/20-envsubst-on-templates.sh
+20-envsubst-on-templates.sh: Running envsubst on /etc/nginx/templates/default.conf.template to /etc/nginx/conf.d/default.conf
+/docker-entrypoint.sh: Launching /docker-entrypoint.d/30-tune-worker-processes.sh
+/docker-entrypoint.sh: Configuration complete; ready for start up
+2026/12/14 00:24:58 [notice] 1#1: using the "epoll" event method
+2026/12/14 00:24:58 [notice] 1#1: nginx/1.27.5
+2026/12/14 00:24:58 [notice] 1#1: built by gcc 14.2.0 (Alpine 14.2.0) 
+2026/12/14 00:24:58 [notice] 1#1: OS: Linux 6.6.87.2-microsoft-standard-WSL2
+2026/12/14 00:24:58 [notice] 1#1: getrlimit(RLIMIT_NOFILE): 1048576:1048576
+2026/12/14 00:24:58 [notice] 1#1: start worker processes
+2026/12/14 00:24:58 [notice] 1#1: start worker process 36
+2026/12/14 00:24:58 [notice] 1#1: start worker process 37
+2026/12/14 00:24:58 [notice] 1#1: start worker process 38
+2026/12/14 00:24:58 [notice] 1#1: start worker process 39
+2026/12/14 00:24:58 [notice] 1#1: start worker process 40
+2026/12/14 00:24:58 [notice] 1#1: start worker process 41
+2026/12/14 00:24:58 [notice] 1#1: start worker process 42
+2026/12/14 00:24:58 [notice] 1#1: start worker process 43
+2026/12/14 00:25:03 [error] 37#37: *2 connect() failed (111: Connection refused) while connecting to upstream, client: 172.22.0.1, server: , request: "GET /health HTTP/1.1", upstream: "http://172.22.0.6:8000/health", host: "127.0.0.1:8080"
+{"component":"alb","alb":"public","ts":1797207909.914,"status":200,"request_time":2.917,"upstream_status":"200","upstream_response_time":"2.916","method":"POST","uri":"/g/***/v1/chat","bytes_sent":620}
+{"component":"alb","alb":"public","ts":1797207910.040,"status":200,"request_time":3.040,"upstream_status":"200","upstream_response_time":"3.039","method":"POST","uri":"/g/***/v1/chat","bytes_sent":622}
+{"component":"alb","alb":"public","ts":1797207910.042,"status":200,"request_time":3.042,"upstream_status":"200","upstream_response_time":"3.041","method":"POST","uri":"/g/***/v1/chat","bytes_sent":622}
+{"component":"alb","alb":"public","ts":1797207910.043,"status":200,"request_time":3.045,"upstream_status":"200","upstream_response_time":"3.046","method":"POST","uri":"/g/***/v1/chat","bytes_sent":622}
+{"component":"alb","alb":"public","ts":1797207939.043,"status":200,"request_time":7.311,"upstream_status":"200","upstream_response_time":"7.311","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1429}
+{"component":"alb","alb":"public","ts":1797207961.994,"status":200,"request_time":10.272,"upstream_status":"200","upstream_response_time":"10.272","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1511}
+{"component":"alb","alb":"public","ts":1797207978.105,"status":200,"request_time":6.383,"upstream_status":"200","upstream_response_time":"6.383","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1152}
+{"component":"alb","alb":"public","ts":1797208002.178,"status":200,"request_time":10.456,"upstream_status":"200","upstream_response_time":"10.456","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1566}
+{"component":"alb","alb":"public","ts":1797208022.278,"status":200,"request_time":10.556,"upstream_status":"200","upstream_response_time":"10.556","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1566}
+{"component":"alb","alb":"public","ts":1797208042.183,"status":200,"request_time":10.462,"upstream_status":"200","upstream_response_time":"10.461","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1522}
+{"component":"alb","alb":"public","ts":1797208062.123,"status":200,"request_time":10.401,"upstream_status":"200","upstream_response_time":"10.401","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1501}
+{"component":"alb","alb":"public","ts":1797208082.094,"status":200,"request_time":10.373,"upstream_status":"200","upstream_response_time":"10.372","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1563}
+{"component":"alb","alb":"public","ts":1797208102.236,"status":200,"request_time":10.514,"upstream_status":"200","upstream_response_time":"10.513","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1442}
+{"component":"alb","alb":"public","ts":1797208122.231,"status":200,"request_time":10.510,"upstream_status":"200","upstream_response_time":"10.509","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1440}
+{"component":"alb","alb":"public","ts":1797208140.862,"status":200,"request_time":9.141,"upstream_status":"200","upstream_response_time":"9.140","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1680}
+{"component":"alb","alb":"public","ts":1797208162.069,"status":200,"request_time":10.348,"upstream_status":"200","upstream_response_time":"10.347","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1460}
+{"component":"alb","alb":"public","ts":1797208164.158,"status":200,"request_time":0.732,"upstream_status":"200","upstream_response_time":"0.732","method":"POST","uri":"/g/***/v1/chat","bytes_sent":619}
+{"component":"alb","alb":"public","ts":1797208164.161,"status":200,"request_time":0.731,"upstream_status":"200","upstream_response_time":"0.731","method":"POST","uri":"/g/***/v1/chat","bytes_sent":619}
+{"component":"alb","alb":"public","ts":1797208164.257,"status":200,"request_time":0.831,"upstream_status":"200","upstream_response_time":"0.831","method":"POST","uri":"/g/***/v1/chat","bytes_sent":620}
+{"component":"alb","alb":"public","ts":1797208165.127,"status":200,"request_time":1.697,"upstream_status":"200","upstream_response_time":"1.697","method":"POST","uri":"/g/***/v1/chat","bytes_sent":702}
+{"component":"alb","alb":"public","ts":1797208226.827,"status":429,"request_time":0.005,"upstream_status":"429","upstream_response_time":"0.004","method":"POST","uri":"/g/***/v1/chat","bytes_sent":320}
+{"component":"alb","alb":"public","ts":1797208235.386,"status":429,"request_time":0.004,"upstream_status":"429","upstream_response_time":"0.004","method":"POST","uri":"/g/***/v1/chat","bytes_sent":320}
+{"component":"alb","alb":"public","ts":1797208245.398,"status":429,"request_time":0.006,"upstream_status":"429","upstream_response_time":"0.005","method":"POST","uri":"/g/***/v1/chat","bytes_sent":320}
+{"component":"alb","alb":"public","ts":1797208246.829,"status":429,"request_time":0.006,"upstream_status":"429","upstream_response_time":"0.006","method":"POST","uri":"/g/***/v1/chat","bytes_sent":320}
+{"component":"alb","alb":"public","ts":1797208257.151,"status":200,"request_time":70.319,"upstream_status":"200","upstream_response_time":"70.318","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1667}
+{"component":"alb","alb":"public","ts":1797208285.381,"status":504,"request_time":60.010,"upstream_status":"504","upstream_response_time":"60.010","method":"POST","uri":"/g/***/v1/chat","bytes_sent":566}
+{"component":"alb","alb":"public","ts":1797208290.825,"status":200,"request_time":95.443,"upstream_status":"200","upstream_response_time":"95.443","method":"POST","uri":"/g/***/v1/chat","bytes_sent":964}
+{"component":"alb","alb":"public","ts":1797208291.313,"status":200,"request_time":85.958,"upstream_status":"200","upstream_response_time":"85.958","method":"POST","uri":"/g/***/v1/chat","bytes_sent":952}
+{"component":"alb","alb":"public","ts":1797208295.845,"status":200,"request_time":80.482,"upstream_status":"200","upstream_response_time":"80.482","method":"POST","uri":"/g/***/v1/chat","bytes_sent":867}
+{"component":"alb","alb":"public","ts":1797208313.203,"status":200,"request_time":106.378,"upstream_status":"200","upstream_response_time":"106.378","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1543}
+{"component":"alb","alb":"public","ts":1797208325.939,"status":200,"request_time":59.117,"upstream_status":"200","upstream_response_time":"59.117","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1488}
+{"component":"alb","alb":"public","ts":1797208326.070,"status":200,"request_time":39.249,"upstream_status":"200","upstream_response_time":"39.249","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1571}
+{"component":"alb","alb":"public","ts":1797208340.382,"status":200,"request_time":33.559,"upstream_status":"200","upstream_response_time":"33.558","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1529}
+{"component":"alb","alb":"public","ts":1797208350.298,"status":200,"request_time":23.476,"upstream_status":"200","upstream_response_time":"23.475","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1548}
+{"component":"alb","alb":"public","ts":1797208363.240,"status":200,"request_time":16.410,"upstream_status":"200","upstream_response_time":"16.409","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1420}
+{"component":"alb","alb":"public","ts":1797208381.365,"status":200,"request_time":14.538,"upstream_status":"200","upstream_response_time":"14.538","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1482}
+{"component":"alb","alb":"public","ts":1797208394.028,"status":200,"request_time":7.208,"upstream_status":"200","upstream_response_time":"7.209","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1427}
+{"component":"alb","alb":"public","ts":1797208417.081,"status":200,"request_time":10.261,"upstream_status":"200","upstream_response_time":"10.261","method":"POST","uri":"/g/***/v1/chat","bytes_sent":1508}

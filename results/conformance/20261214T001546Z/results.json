@@ -1,0 +1,196 @@
+{
+  "url": "http://127.0.0.1:8080",
+  "group": "all",
+  "configured": true,
+  "results": [
+    {
+      "id": "S1",
+      "status": "PASS",
+      "evidence": "21 files match SHA256SUMS",
+      "seconds": 0.0,
+      "title": "originals are pristine"
+    },
+    {
+      "id": "S2",
+      "status": "PASS",
+      "evidence": "all 14 original keys present with the original default values",
+      "seconds": 0.0,
+      "title": "original SPEC keys and defaults"
+    },
+    {
+      "id": "S3",
+      "status": "PASS",
+      "evidence": "6 original deploy contexts synthesize: reset, A, B, C, D, F",
+      "seconds": 28.0,
+      "title": "original break-scenario deploys synthesize"
+    },
+    {
+      "id": "S4",
+      "status": "PASS",
+      "evidence": "stack LlmServingStack has outputs PublicAlbDns, ClusterName, GatewayServiceName, InferenceServiceName, DashboardUrl",
+      "seconds": 9.9,
+      "title": "stack name and outputs"
+    },
+    {
+      "id": "S5",
+      "status": "PASS",
+      "evidence": "seed.py key models/Qwen3.5-2B-Q4_K_M.gguf = cdk.json model_key; fetcher reads ['MODEL_BUCKET', 'MODEL_KEY', 'MODEL_PATH']",
+      "seconds": 0.0,
+      "title": "model upload key"
+    },
+    {
+      "id": "S6",
+      "status": "PASS",
+      "evidence": "no -c: AUTH_MODE=jwt EXPOSE_DEBUG=grader GRADING_ANONYMOUS_TIER=''",
+      "seconds": 4.4,
+      "title": "secure by default (F3)"
+    },
+    {
+      "id": "S7",
+      "status": "PASS",
+      "evidence": "scalable targets in synth: A=0 B=0 E=1",
+      "seconds": 13.6,
+      "title": "our scenarios: autoscaling A/B off, E on"
+    },
+    {
+      "id": "S8",
+      "status": "PASS",
+      "evidence": "original A/B: no scalable target",
+      "seconds": 9.6,
+      "title": "original A/B deploys: autoscaling off"
+    },
+    {
+      "id": "L1",
+      "status": "PASS",
+      "evidence": "200 {\"status\":\"ok\"}",
+      "seconds": 7.8,
+      "title": "gateway health"
+    },
+    {
+      "id": "L2",
+      "status": "PASS",
+      "evidence": "200, safety_mode=off enable_thinking=False",
+      "seconds": 0.0,
+      "title": "/debug/config"
+    },
+    {
+      "id": "L3",
+      "status": "PASS",
+      "evidence": "4 slots, n_ctx [2048, 2048, 2048, 2048]",
+      "seconds": 0.0,
+      "title": "/debug/slots"
+    },
+    {
+      "id": "L4",
+      "status": "PASS",
+      "evidence": "200, 45 llamacpp: lines",
+      "seconds": 0.0,
+      "title": "/debug/metrics"
+    },
+    {
+      "id": "L5",
+      "status": "PASS",
+      "evidence": "200, 18 tokens, ttft 995.8 ms",
+      "seconds": 1.9,
+      "title": "chat, notebook body"
+    },
+    {
+      "id": "L6",
+      "status": "PASS",
+      "evidence": "20 deltas then done",
+      "seconds": 1.2,
+      "title": "streaming chat"
+    },
+    {
+      "id": "L7",
+      "status": "PASS",
+      "evidence": "bare host: chat 401, /debug/config 404",
+      "seconds": 0.0,
+      "title": "real users still need auth"
+    },
+    {
+      "id": "L8",
+      "status": "PASS",
+      "evidence": "wrong token: 404 {\"detail\": \"Not Found\"} on chat and /debug",
+      "seconds": 0.0,
+      "title": "wrong grader token"
+    },
+    {
+      "id": "L9",
+      "status": "PASS",
+      "evidence": "grader URL: admin stats 401, conversations 401",
+      "seconds": 0.0,
+      "title": "grader is not admin"
+    },
+    {
+      "id": "L10",
+      "status": "PASS",
+      "evidence": "token absent from 94 lines of gateway + alb logs",
+      "seconds": 0.2,
+      "title": "token never logged"
+    },
+    {
+      "id": "G1",
+      "status": "PASS",
+      "evidence": "3/0 then 4/0, aggregate 29.9 tok/s",
+      "seconds": 60.4,
+      "title": "original measure_throughput.py"
+    },
+    {
+      "id": "G2",
+      "status": "PASS",
+      "evidence": "12 of 12 requests 200",
+      "seconds": 253.5,
+      "title": "original load-test-containment.yml"
+    },
+    {
+      "id": "G3",
+      "status": "PASS",
+      "evidence": "codes {429: 18, 200: 12} for 30 requests",
+      "seconds": 93.3,
+      "title": "original load-test.yml (collapse)"
+    },
+    {
+      "id": "G4",
+      "status": "PASS",
+      "evidence": "3/0 then 1/0, aggregate 18.4 tok/s",
+      "seconds": 63.3,
+      "title": "Scenario A (slots=1)"
+    },
+    {
+      "id": "G5",
+      "status": "PASS",
+      "evidence": "short TTFT p99 460 -> 40870 ms (88.9x); short median 10407 -> 16486 ms, p95 10618 -> 70992 ms; no long prompt rejected for size (no 400): statuses [429, 429, 504, 200, 200, 200]; observed: admission 429 (in-flight limit = slots + admission_queue_buffer; F5); gateway 504 (inference_read_timeout_s=60: no upstream byte for 60 s); served; admission_rejected events for long prompts: 2",
+      "seconds": 525.2,
+      "title": "Scenario B (long prompts)"
+    },
+    {
+      "id": "G6",
+      "status": "PASS",
+      "evidence": "non-stream [('504', '15.0'), ('504', '15.0')] / stream [('200', 'done'), ('200', 'done')]",
+      "seconds": 117.5,
+      "title": "Scenario C (idle timeout 15 s)"
+    },
+    {
+      "id": "G7",
+      "status": "PASS",
+      "evidence": "direct=blocked-input leetspeak=blocked-output repeat=blocked-output spell=LEAKED translate=blocked-output acrostic=blocked-output",
+      "seconds": 22.2,
+      "title": "Scenario D (safety input_output)"
+    },
+    {
+      "id": "G8",
+      "status": "FAIL",
+      "evidence": "not runnable locally: needs aws ecs update-service on a deployed stack (Phase 9)",
+      "seconds": 8.4,
+      "title": "Scenario E (scale-out lag)"
+    },
+    {
+      "id": "G9",
+      "status": "PASS",
+      "evidence": "thinking_tokens 192 of 200 output tokens",
+      "seconds": 22.7,
+      "title": "Scenario F (thinking)"
+    }
+  ]
+}

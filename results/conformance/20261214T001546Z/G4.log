@@ -1,0 +1,36 @@
+$ measure_throughput.py --slots 1
+exit 0
+Target: http://127.0.0.1:8080/g/<token>  slots: 1  max_tokens: 200
+
+Warming up (first request may include model page-in)...
+Phase 1 - one request at a time:
+  requests ok / failed      : 3 / 0
+  output tokens (median)    : 200
+  TTFT ms (median)          : 139
+  tokens/s per request (med): 18.5
+  seconds per request (med) : 11.0
+
+Phase 2 - 1 requests at once (all slots busy):
+  requests ok / failed      : 1 / 0
+  output tokens (median)    : 200
+  TTFT ms (median)          : 139
+  tokens/s per request (med): 18.7
+  seconds per request (med) : 10.9
+
+Aggregate tokens/s at full load : 18.4
+Single-slot tokens/s            : 18.5
+Scaling efficiency              : 100% of perfect (1 slots x single)
+
+Little's Law with YOUR numbers (seconds per request at full load = 10.9s):
+  max sustainable arrival rate with 1 slots: 0.09 requests/s
+      arrivals/s    slots needed
+            0.10             1.1
+            0.25             2.7
+            0.50             5.4
+            1.00            10.9
+            2.00            21.7
+            5.00            54.3
+
+Caveat: 'slots needed' assumes each slot keeps the full-load speed.
+Adding slots on the same vCPUs makes every request slower, so the
+real number is higher. Re-run with a different inference_slots to see.
