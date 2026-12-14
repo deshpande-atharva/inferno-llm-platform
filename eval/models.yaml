@@ -1,0 +1,84 @@
+# Phase 7a model registry. One entry per (weights, platform) row of the eval.
+# Adding a model = adding an entry here; no code change.
+#
+# target.kind:
+#   gateway  POST {url}/v1/chat with "model": pool (fast|smart). Production path:
+#            gateway system prompt, safety, temperature 0.7, thinking off.
+#   openai   POST {url}/v1/chat/completions on a bare llama-server started with
+#            the SAME flags as services/inference/entrypoint.sh (temp 0.7, top-p 0.8,
+#            top-k 20, thinking off). Used for the judge and for model families
+#            that have no gateway pool (Phi-4 Mini, MiniCPM).
+# url may use ${ENV_VAR}; it is expanded when the model is used, not at load.
+# platform: a key of cost.yaml platforms (sets LOCAL vs AWS and $/hour).
+# quality_from: reuse another entry's answers/grades (same weights + same
+#   settings = same quality; only speed and $/hour differ by platform).
+# speed_source: a measure_throughput JSON (results/...), cited as-is. Empty =
+#   measured by `cli.py speed`.
+
+models:
+  qwen35-2b:
+    family: qwen3.5
+    params_b: 2
+    gguf: Qwen3.5-2B-Q4_K_M.gguf
+    sha256: aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223
+    quant: Q4_K_M
+    platform: local-cpu
+    target: {kind: gateway, url: "${EVAL_URL:-http://127.0.0.1:8080}", pool: fast}
+
+  qwen35-4b:
+    family: qwen3.5
+    params_b: 4
+    gguf: Qwen3.5-4B-Q4_K_M.gguf
+    sha256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+    quant: Q4_K_M
+    platform: local-cpu
+    target: {kind: gateway, url: "${EVAL_URL:-http://127.0.0.1:8080}", pool: smart}
+
+  # The fast pool as measured on AWS 2026-12-13 (2B on Fargate 4 vCPU / 8 GB).
+  qwen35-2b-fargate:
+    family: qwen3.5
+    params_b: 2
+    gguf: Qwen3.5-2B-Q4_K_M.gguf
+    sha256: aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223
+    quant: Q4_K_M
+    platform: fargate-4vcpu-8gb
+    target: {kind: gateway, url: "http://${ALB_DNS}", pool: fast}
+    quality_from: qwen35-2b
+    speed_source: results/aws-gpu-smoke/throughput-fast.json
+
+  # The smart pool on AWS (9B on g4dn.xlarge, Tesla T4). Speed measured
+  # 2026-12-13; quality pending the Phase 9 run:
+  #   make eval-collect MODEL=qwen35-9b-t4 EVAL_URL=http://$ALB_DNS
+  # (after that run, remove speed_source to re-measure, or keep it to cite the smoke test).
+  qwen35-9b-t4:
+    family: qwen3.5
+    params_b: 9
+    gguf: Qwen3.5-9B-Q4_K_M.gguf
+    sha256: 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8
+    quant: Q4_K_M
+    platform: g4dn-xlarge
+    target: {kind: gateway, url: "${EVAL_URL:-http://${ALB_DNS}}", pool: smart}
+    speed_source: results/aws-gpu-smoke/throughput-smart.json
+
+  # Example for another family (Phase 7a+): start llama-server on :8084 with the
+  # entrypoint flags, then `make eval-collect MODEL=phi4-mini`.
+  # phi4-mini:
+  #   family: phi-4
+  #   params_b: 3.8
+  #   gguf: Phi-4-mini-instruct-Q4_K_M.gguf
+  #   sha256: <from Hugging Face>
+  #   quant: Q4_K_M
+  #   platform: local-cpu
+  #   target: {kind: openai, url: "http://127.0.0.1:8084"}
+
+# The LLM judge: the strongest model we can run locally. Started by
+# `make eval-judge-server` (stack down: it needs ~7 GB).
+judge:
+  key: qwen35-9b-judge
+  family: qwen3.5
+  params_b: 9
+  gguf: Qwen3.5-9B-Q4_K_M.gguf
+  sha256: 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8
+  quant: Q4_K_M
+  platform: local-cpu
+  target: {kind: openai, url: "${JUDGE_URL:-http://127.0.0.1:8083}"}

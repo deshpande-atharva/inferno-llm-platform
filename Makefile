@@ -8,6 +8,13 @@
 #   make measure  measure_throughput -> results/$(RESULTS)/measure.txt
 #   make load-containment / load-collapse   Artillery -> results/$(RESULTS)/*.json + summary.txt
 #                 EXPECT_PROFILE=hardened|professor refuses to start on the wrong stack
+#   make eval-models / eval-validate  Phase 7a eval harness (eval/cli.py)
+#   make eval-collect MODEL=qwen35-2b [EVAL_URL=http://$$ALB_DNS]  answers -> results/eval/answers/
+#   make eval-grade [MODEL=..]  programmatic grades + saved judge verdicts -> results/eval/grades/
+#   make eval-judge-server / eval-judge [MODEL=..] / eval-judge-stop   9B judge (stack down first)
+#   make eval-blind-export / eval-judge-agreement   10 blind items (reference grader); judge agreement
+#   make eval-speed MODEL=.. SLOTS=N / eval-cost   measure_throughput per model; $ per 1,000 answers
+#   make eval-report   regrade + judge agreement + cost + CSV/charts/SUMMARY.txt -> results/eval/
 #
 # The local stack depends on the machine (scripts/local_stack.py):
 #   MACHINE=windows (default off macOS): docker-compose.windows.yml + --profile full,
@@ -59,13 +66,13 @@ READY_TIMEOUT_S ?= 600
 # Extra cdk synth args, e.g. SYNTH_ARGS="-c model_bucket=ci-placeholder"
 SYNTH_ARGS ?=
 
-LINT_PATHS := services scripts cdk
+LINT_PATHS := services scripts cdk eval
 RESULTS_DIR := results/$(RESULTS)
 
-.PHONY: web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
+.PHONY: eval-models eval-validate eval-collect eval-grade eval-judge eval-judge-server eval-judge-stop eval-blind-export eval-judge-agreement eval-speed eval-cost eval-report web-check check-all e2e verify-profile help check ascii lint test synth env up down ps logs dash wait measure load-containment load-collapse demo-seed shots
 
 help:
-	@sed -n '2,14p' Makefile
+	@sed -n '2,21p' Makefile
 
 check: ascii lint test
 
@@ -191,3 +198,51 @@ load-collapse: verify-profile
 	  --target $(URL) $(if $(OVERRIDES),--overrides "$$(cat ../$(OVERRIDES))") load-test.yml | tee ../$(RESULTS_DIR)/collapse.txt); \
 	  status=$$?; $(PYTHON) scripts/redact_report.py $(RESULTS_DIR)/collapse.json $(RESULTS_DIR)/collapse.txt; exit $$status
 	$(PYTHON) scripts/summarize_artillery.py $(RESULTS_DIR)/collapse.json --name collapse
+
+# ---- Phase 7a: evaluation harness (eval/cli.py) ----
+EVAL := $(PYTHON) eval/cli.py
+# make eval-collect MODEL=<key of eval/models.yaml> (REPEATS=3: variance subset runs)
+MODEL ?=
+REPEATS ?= 3
+
+eval-models:
+	$(EVAL) models
+
+eval-validate:
+	$(EVAL) validate
+
+eval-collect:
+	@test -n "$(MODEL)" || { echo 'usage: make eval-collect MODEL=<key>  (make eval-models lists them)'; exit 2; }
+	$(EVAL) collect --model $(MODEL) --repeats $(REPEATS)
+
+eval-grade:
+	$(EVAL) grade $(if $(MODEL),--model $(MODEL),)
+
+eval-judge-server:
+	eval/judge_server.sh start
+
+eval-judge-stop:
+	eval/judge_server.sh stop
+
+eval-judge:
+	$(EVAL) judge $(if $(MODEL),--model $(MODEL),)
+	$(EVAL) grade $(if $(MODEL),--model $(MODEL),)
+
+eval-blind-export:
+	$(EVAL) judge-validate export
+
+eval-judge-agreement:
+	$(EVAL) judge-validate report
+
+eval-speed:
+	@test -n "$(MODEL)" || { echo 'usage: make eval-speed MODEL=<key> SLOTS=<pool slots>'; exit 2; }
+	$(EVAL) speed --model $(MODEL) --slots $(SLOTS)
+
+eval-cost:
+	$(EVAL) cost
+
+eval-report:
+	$(EVAL) grade
+	$(EVAL) judge-validate report
+	$(EVAL) cost
+	$(EVAL) report

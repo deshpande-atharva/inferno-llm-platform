@@ -1,0 +1,36 @@
+# Phase 7a cost inputs: $/hour per platform (us-east-1, on-demand, Linux).
+# cost per 1,000 answers = usd_per_hour / answers_per_hour * 1000
+#   answers_per_hour = aggregate tok/s at full load * 3600 / mean output tokens per answer
+# label LOCAL = measured on our laptop, priced as if on priced_as (a stand-in, not a bill).
+# Every price records where it came from and when. null = not filled in: the cost
+# column stays empty (never guessed).
+# Scope: the inference compute only (the task or host). Not included: ALB, NAT
+# gateway, the gateway service, Redis, DynamoDB, data transfer, EBS.
+#
+# Source of every price below: AWS Price List API (pricing:GetProducts, endpoint
+# us-east-1), read 2026-12-13, OnDemand terms, location "US East (N. Virginia)".
+
+platforms:
+  local-cpu:
+    label: LOCAL
+    description: "Atharva's laptop, i7-1165G7 4C/8T, Docker on WSL2 (close to Fargate 4 vCPU)"
+    priced_as: fargate-4vcpu-8gb
+
+  fargate-4vcpu-8gb:
+    label: AWS
+    description: "ECS Fargate task, 4 vCPU / 8 GB, Linux/x86_64"
+    vcpu: 4
+    memory_gb: 8
+    usd_per_vcpu_hour: 0.04048   # SKU 8CESGAFWKAJ98PME, USE1-Fargate-vCPU-Hours:perCPU, effective 2026-11-01
+    usd_per_gb_hour: 0.004445    # SKU PBZNQUSEXZUC34C9, USE1-Fargate-GB-Hours, effective 2026-11-01
+    source: "AWS Price List API, SKUs 8CESGAFWKAJ98PME + PBZNQUSEXZUC34C9 (4 x 0.04048 + 8 x 0.004445)"
+    retrieved: "2026-12-13"
+
+  g4dn-xlarge:
+    label: AWS
+    description: "EC2 g4dn.xlarge (1x Tesla T4 16 GB, 4 vCPU, 16 GB) as an ECS Managed Instances host"
+    # 0.526 EC2 on-demand (SKU 7TVXMFHQR6U7W5CV, BoxUsage:g4dn.xlarge, effective 2026-12-01)
+    # + 0.041028 ECS Managed Instances management fee (SKU SDN659ZFTJXKEHJB, effective 2026-11-01)
+    usd_per_hour: 0.567028
+    source: "AWS Price List API, SKUs 7TVXMFHQR6U7W5CV (EC2 0.526) + SDN659ZFTJXKEHJB (ECS MI fee 0.041028)"
+    retrieved: "2026-12-13"

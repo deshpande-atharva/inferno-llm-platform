@@ -123,3 +123,32 @@ minutes after its last task, and the `GpuIdleHostAlarm` (SNS; `-c
 alert_email=you@example.com` to get mail) fires if a GPU host keeps running
 for `gpu_idle_host_alarm_minutes=15` while the smart pool wants 0 tasks.
 
+
+## Model evaluation (Phase 7a)
+
+`eval/` answers 60 questions (reasoning, math, coding, factual, instruction
+following, summarization; 10 each) through the gateway with production settings,
+grades 50 in code (coding answers run against unit tests in a network-less
+Docker sandbox) and 10 summaries with a Qwen3.5-9B judge (temperature 0), then
+adds speed (measure_throughput) and cost (AWS Price List prices,
+`eval/cost.yaml`). Results: `results/eval/SUMMARY.txt`.
+
+| | 2B | 4B |
+|-|----|----|
+| pass rate, 60 items (95% CI) | 77% (65-86%) | 93% (84-97%) |
+| code-graded 50 items | 42 | 47 |
+| $ per 1,000 answers, LOCAL speed priced as Fargate | $0.29 | $0.79 |
+
+The 4B is better at about 2.7x the cost per answer. Paired McNemar p = 0.006 on
+all 60 items, but p = 0.125 on the code-graded items alone. On AWS a 9B on a T4
+costs $1.95 per 1M output tokens vs $2.93 for the 2B on Fargate.
+Judge checks: code-graded ground truth (30/40 agree; it misgrades instruction
+following by copying the example answer's content) and a reference grader:
+a stronger reference model (not human); within 1 point on 7/10 summaries, the judge
+is lenient. There is no human validation.
+
+```
+make eval-collect MODEL=qwen35-2b      # stack up, API_KEY = a grader key
+make eval-judge-server && make eval-judge && make eval-judge-stop   # stack down
+make eval-report                       # CSVs, charts, SUMMARY.txt
+```
