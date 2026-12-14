@@ -11,8 +11,8 @@ without a browser, one per account, into a 0600 file (one token per line, in ord
            change: a new random password, appended to --passwords as user<TAB>password.
            python3 scripts/ui_tokens.py cognito --accounts <cognito_users.py --out file> \\
                --passwords <file> --out <file>
-           Needs pycognito (scripts/requirements.txt). The forced change is an AWS change
-           (it sets the password): run it only when approved.
+           Needs pycognito (scripts/requirements.txt; install with uv pip, into .venv).
+           The forced change is an AWS change (it sets the password): run it only when approved.
 
 Tokens and passwords never go to stdout or result files.
 """
@@ -132,7 +132,7 @@ def main(argv: list[str] | None = None, clients: dict[str, Any] | None = None, s
             try:
                 from pycognito.aws_srp import AWSSRP as srp_factory  # noqa: PLC0415, N813
             except ImportError:
-                print("cognito needs pycognito: pip install -r scripts/requirements.txt", file=sys.stderr)
+                print("cognito needs pycognito: uv pip install -r scripts/requirements.txt", file=sys.stderr)
                 return 2
         out = stack_outputs(clients["cloudformation"], args.stack)
         changed = []
