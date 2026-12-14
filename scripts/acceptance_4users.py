@@ -148,7 +148,7 @@ def percentile(values: list[float], pct: float) -> float | None:
     return ordered[min(rank, len(ordered)) - 1]
 
 
-def summarize(results: list[Outcome], ttft_p95_limit_ms: float) -> dict[str, Any]:
+def summarize(results: list[Outcome], ttft_p95_limit_ms: float, ttft_graded: bool = True) -> dict[str, Any]:
     kinds: dict[str, int] = {}
     for r in results:
         kinds[r.kind] = kinds.get(r.kind, 0) + 1
@@ -165,9 +165,10 @@ def summarize(results: list[Outcome], ttft_p95_limit_ms: float) -> dict[str, Any
         "0 errors": errors == 0,
         "0 timeouts": kinds.get("timeout", 0) == 0,
         "0 per-user 429s": kinds.get("rate_limited", 0) == 0,
-        "TTFT p95 < {:.0f} ms".format(ttft_p95_limit_ms): p95 is not None and p95 < ttft_p95_limit_ms,
         "every user got answers": bool(per_user) and all(u["ok"] > 0 for u in per_user.values()),
     }
+    if ttft_graded:
+        rules["TTFT p95 < {:.0f} ms".format(ttft_p95_limit_ms)] = p95 is not None and p95 < ttft_p95_limit_ms
     totals = [r.total_ms for r in results if r.kind == "ok"]
     return {"requests": len(results), "kinds": kinds, "errors": errors, "per_user": per_user,
             "ttft_ms": {"p50": percentile(ttfts, 50), "p95": p95, "p99": percentile(ttfts, 99),
@@ -185,6 +186,8 @@ def summary_text(s: dict[str, Any], args: argparse.Namespace) -> str:
         "total ms p50 {p50} p95 {p95}".format(**s["total_ms"]),
         "per user: {}".format(s["per_user"])]
     lines += ["{} {}".format("PASS" if ok else "FAIL", rule) for rule, ok in s["rules"].items()]
+    if args.ttft_record_only:
+        lines.append("RECORDED (not graded) TTFT p95 {} ms".format(s["ttft_ms"]["p95"]))
     lines.append("RESULT: {}".format("PASS" if s["pass"] else "FAIL"))
     return "\n".join(lines) + "\n"
 
@@ -207,7 +210,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     await asyncio.gather(*[user_loop(i, url, args, deadline, random.Random(rng.random()), results, log)
                            for i in range(1, args.users + 1)])
     jsonl.close()
-    return summarize(results, args.ttft_p95_ms)
+    return summarize(results, args.ttft_p95_ms, ttft_graded=not args.ttft_record_only)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -223,6 +226,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", choices=("fast", "smart"), default=None, help="omit = the gateway default (fast)")
     ap.add_argument("--timeout-s", type=float, default=180.0, help="per request (Artillery uses 180)")
     ap.add_argument("--ttft-p95-ms", type=float, default=1000.0)
+    ap.add_argument("--ttft-record-only", action="store_true",
+                    help="report TTFT p95 but do not grade it (the fast CPU pool run)")
     ap.add_argument("--user-prefix", default="accept")
     ap.add_argument("--api-keys", default=os.environ.get("ACCEPT_API_KEYS", ""),
                     help="comma-separated, one per user (default env ACCEPT_API_KEYS); never written to results")

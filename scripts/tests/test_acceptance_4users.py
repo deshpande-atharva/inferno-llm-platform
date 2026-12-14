@@ -62,3 +62,10 @@ def test_pass_rules():
 
 def test_token_is_redacted():
     assert acc.redact("http://h/g/abc_DEF-1/v1/chat") == "http://h/g/<token>/v1/chat"
+
+
+def test_ttft_can_be_recorded_without_grading():
+    slow = [o("ok", 5000, "u-{}".format(i)) for i in range(4)]
+    assert not acc.summarize(slow, 1000)["pass"]
+    s = acc.summarize(slow, 1000, ttft_graded=False)
+    assert s["pass"] and s["ttft_ms"]["p95"] == 5000 and not any("TTFT" in r for r in s["rules"])
