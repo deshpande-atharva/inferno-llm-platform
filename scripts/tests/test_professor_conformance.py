@@ -215,3 +215,10 @@ def test_artillery_report_is_redacted(tmp_path, monkeypatch):
     monkeypatch.setattr(pc.subprocess, "Popen", FakePopen)
     pc.artillery(ctx, "G2", "load-test-containment.yml")
     assert token not in (tmp_path / "G2-artillery.json").read_text()
+
+
+def test_a_token_is_minted_for_selected_live_tests_whatever_the_group(tmp_path):
+    ctx = pc.Ctx(url="http://x", configure=True, out_dir=tmp_path, log=lambda _: None)
+    assert pc.needs_token(ctx, pc.select("static", "G5")) is True
+    assert pc.needs_token(ctx, pc.select("static", None)) is False
+    assert pc.needs_token(pc.Ctx(url="http://x", configure=False, out_dir=tmp_path), pc.select("all", None)) is False
