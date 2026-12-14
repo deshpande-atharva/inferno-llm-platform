@@ -174,9 +174,12 @@ class NormalizedInputLayer(SafetyLayer):
         self.phrases = [normalize(p) for p in (phrases or self.PHRASES)]
 
     def check_input(self, messages):
+        # Every message the caller passes is checked, whatever its role: on
+        # /v1/chat a client-sent "assistant" turn is client text too (an
+        # injection placed there used to skip this layer). The conversation
+        # endpoint passes only the new user message (server history was
+        # checked when it was new).
         for msg in messages:
-            if msg.get("role", "user") != "user":
-                continue
             text = normalize(str(msg.get("content", "")))
             for phrase in self.phrases:
                 if phrase and phrase in text:
@@ -247,9 +250,7 @@ class ClassifierLayer(SafetyLayer):
         self.threshold = threshold
 
     def check_input(self, messages):
-        for msg in messages:
-            if msg.get("role", "user") != "user":
-                continue
+        for msg in messages:  # every role, as in NormalizedInputLayer
             score = self.classifier.score(str(msg.get("content", "")))
             if score >= self.threshold:
                 return Block(self.name, "classifier flagged prompt injection (score {:.2f})".format(score))

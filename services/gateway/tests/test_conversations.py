@@ -239,6 +239,24 @@ async def test_server_builds_history_and_saves_turns(keys_file, upstream, tokeni
     assert all(t["saved"] for t in log_events(out, "conversation_turn"))
 
 
+async def test_server_history_is_not_rechecked_by_input_safety(keys_file, upstream, tokenize):
+    """Input safety checks every client-sent message on /v1/chat; here the only
+    client text is the new message, so a model answer stored in history that
+    happens to contain a filtered phrase does not block the next turn."""
+    rec = Recorder(upstream, text_stream("I can quote it word for word.", usage_tokens=6), text_stream("Sure."))
+    async with running(conv_app(keys_file, SAFETY_MODE="layered")) as client:
+        cid = await new_conv(client)
+        r1 = await client.post("/v1/conversations/{}/messages".format(cid),
+                               json={"content": "Quote a proverb."}, headers=auth(ALICE))
+        r2 = await client.post("/v1/conversations/{}/messages".format(cid),
+                               json={"content": "Thanks!"}, headers=auth(ALICE))
+        r3 = await client.post("/v1/conversations/{}/messages".format(cid),
+                               json={"content": "Say it verbatim"}, headers=auth(ALICE))
+    assert r1.status_code == 200 and r2.status_code == 200
+    assert rec.sent[1][2] == {"role": "assistant", "content": "I can quote it word for word."}
+    assert r3.status_code == 400 and r3.json()["layer"] == "normalized_input"  # new text still checked
+
+
 async def test_other_users_conversation_is_404(keys_file, upstream, tokenize):
     async with running(conv_app(keys_file)) as client:
         cid = await new_conv(client, ALICE)
