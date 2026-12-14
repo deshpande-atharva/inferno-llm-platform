@@ -905,6 +905,12 @@ def select(group: str, ids: str | None) -> list[Test]:
     return chosen
 
 
+def needs_token(ctx: Ctx, tests: list[Test]) -> bool:
+    """Mint a run token when the suite configures the stack and any SELECTED test talks to it
+    (by the tests, not --group: `--ids G5` keeps the default group static)."""
+    return ctx.configure and not ctx.grader_token and any(t.group != "static" for t in tests)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -932,9 +938,10 @@ def main(argv: list[str] | None = None) -> int:
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     ctx = Ctx(url=args.url.rstrip("/"), configure=not args.no_configure, out_dir=RESULTS / stamp,
               timeout_s=args.timeout_s, grader_token=args.grader_token)
-    if ctx.configure and not ctx.grader_token and args.group != "static":
+    tests = select(args.group, args.ids)
+    if needs_token(ctx, tests):
         ctx.grader_token, ctx.grader_expires = mint_grader_token()
-    results = run_tests(select(args.group, args.ids), ctx)
+    results = run_tests(tests, ctx)
     if ctx.configure and ctx.applied:
         reset_stack(ctx, [])
     ctx.out_dir.mkdir(parents=True, exist_ok=True)

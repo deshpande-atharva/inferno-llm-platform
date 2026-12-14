@@ -1,0 +1,34 @@
+{"component":"inference","event":"starting","parallel":4,"ctx_total":8192,"ctx_per_slot":2048,"threads":4,"warmup":1}
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+0.00.001.404 W Setting 'enable_thinking' via --chat-template-kwargs is deprecated. Use --reasoning on / --reasoning off instead.
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.00.001.653 I srv  llama_server: initializing ...
+0.00.015.354 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.017.160 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.019.256 I srv    load_model: loading model '/models/Qwen3.5-2B-Q4_K_M.gguf'
+0.01.147.897 I cmn          init: llama threadpool init, n_threads = 4
+0.01.321.222 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 2048, kv_unified = 'false'
+0.01.325.557 I srv  server_run_i: model loaded
+0.01.325.694 I srv  server_on_li: listening on http://127.0.0.1:18080
+0.02.074.216 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.02.074.316 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.02.676.247 I slot print_timing: id  0 | task 0 | prompt eval time =     513.15 ms /    56 tokens (    9.16 ms per token,   109.13 tokens per second)
+0.02.676.287 I slot print_timing: id  0 | task 0 |        eval time =      88.73 ms /     3 tokens (   44.37 ms per token,    22.54 tokens per second)
+0.02.676.289 I slot print_timing: id  0 | task 0 |       total time =     601.88 ms /    59 tokens
+0.02.676.298 I slot print_timing: id  0 | task 0 |    graphs reused =          2
+0.02.676.298 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.02.676.373 I slot      release: id  0 | task 0 | stop processing: n_tokens = 58, truncated = 0
+0.02.691.162 I srv    operator(): operator(): cleaning up before exit...
+{"component":"inference","event":"warmup_done","load_s":2.1,"generate_s":0.6,"total_s":2.7,"jit_cache_mb":0}
+{"_aws":{"Timestamp":1797206513573,"CloudWatchMetrics":[{"Namespace":"INFO7375/LLM","Dimensions":[["Service","Pool"]],"Metrics":[{"Name":"WarmupSeconds","Unit":"Seconds"},{"Name":"WarmupGenerateSeconds","Unit":"Seconds"}]}]},"Service":"inference","Pool":"fast","WarmupSeconds":2.7,"WarmupGenerateSeconds":0.6}
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.00.001.003 W Setting 'enable_thinking' via --chat-template-kwargs is deprecated. Use --reasoning on / --reasoning off instead.
+0.00.001.147 I srv  llama_server: initializing ...
+0.00.010.567 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.011.954 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.014.297 I srv    load_model: loading model '/models/Qwen3.5-2B-Q4_K_M.gguf'
+0.00.955.434 I cmn          init: llama threadpool init, n_threads = 4
+0.01.100.753 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 2048, kv_unified = 'false'
+0.01.106.017 I srv  server_run_i: model loaded
+0.01.106.126 I srv  server_on_li: listening on http://0.0.0.0:8080
