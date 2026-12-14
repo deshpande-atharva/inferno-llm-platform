@@ -1,0 +1,2 @@
+2026/12/14 00:36:11 [error] 36#36: *26 connect() failed (111: Connection refused) while connecting to upstream, client: 172.22.0.1, server: , request: "GET /health HTTP/1.1", upstream: "http://172.22.0.6:8000/health", host: "127.0.0.1:8080"
+{"component":"alb","alb":"public","ts":1797208589.677,"status":200,"request_time":14.897,"upstream_status":"200","upstream_response_time":"14.897","method":"POST","uri":"/g/***/v1/chat","bytes_sent":622}

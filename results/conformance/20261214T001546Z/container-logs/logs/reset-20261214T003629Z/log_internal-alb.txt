@@ -1,0 +1,6 @@
+{"component":"alb","alb":"internal","ts":1797208573.955,"status":200,"request_time":0.001,"upstream_status":"200","upstream_response_time":"0.001","method":"POST","uri":"/tokenize","bytes_sent":383,"pool":"fast"}
+{"component":"alb","alb":"internal","ts":1797208573.957,"status":200,"request_time":0.001,"upstream_status":"200","upstream_response_time":"0.000","method":"POST","uri":"/tokenize","bytes_sent":215,"pool":"fast"}
+{"component":"alb","alb":"internal","ts":1797208573.959,"status":200,"request_time":0.001,"upstream_status":"200","upstream_response_time":"0.001","method":"POST","uri":"/apply-template","bytes_sent":472,"pool":"fast"}
+{"component":"alb","alb":"internal","ts":1797208573.961,"status":200,"request_time":0.001,"upstream_status":"200","upstream_response_time":"0.001","method":"POST","uri":"/tokenize","bytes_sent":467,"pool":"fast"}
+{"component":"alb","alb":"internal","ts":1797208574.783,"status":200,"request_time":0.001,"upstream_status":"200","upstream_response_time":"0.001","method":"POST","uri":"/tokenize","bytes_sent":383,"pool":"fast"}
+{"component":"alb","alb":"internal","ts":1797208589.670,"status":200,"request_time":14.880,"upstream_status":"200","upstream_response_time":"14.880","method":"POST","uri":"/v1/chat/completions","bytes_sent":55557,"pool":"fast"}
