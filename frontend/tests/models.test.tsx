@@ -42,10 +42,10 @@ test("the Smart card: enabled, unavailable (with or without fallback), or not on
 test.each([
   ["smart", null, "Smart"],
   ["fast", null, "Fast"],
-  ["fast", "full", "Fast (Smart was busy)"],
-  ["fast", "down", "Fast (Smart unavailable)"],
-  ["fast", "not_configured", "Fast (Smart unavailable)"],
-  ["fast", "upstream_error", "Fast (Smart unavailable)"],
+  ["fast", "full", "Smart busy - answered by Fast"],
+  ["fast", "down", "Smart unavailable - answered by Fast"],
+  ["fast", "not_configured", "Smart unavailable - answered by Fast"],
+  ["fast", "upstream_error", "Smart unavailable - answered by Fast"],
 ] as const)("badge for model=%s fallback=%s -> %s", (model, reason, label) => {
   expect(modelBadgeCopy(model, reason)?.label).toBe(label);
 });
@@ -71,7 +71,7 @@ test("every answer shows the model that wrote it, even with stats hidden", () =>
 test("a fallback answer says why, for screen readers too", () => {
   render(<MessageView m={answer({ model: "fast", fallbackReason: "full" })} showStats={false} />);
   const badge = screen.getByTestId("model-badge");
-  expect(badge).toHaveTextContent("Fast (Smart was busy)");
+  expect(badge).toHaveTextContent("Smart busy - answered by Fast");
   expect(badge.dataset.fallback).toBe("full");
   expect(badge).toHaveTextContent(/every Smart slot was taken/);
 });
