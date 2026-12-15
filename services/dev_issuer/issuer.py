@@ -193,7 +193,7 @@ def create_app(config: Config | None = None, clock=time.time) -> FastAPI:
         users = "".join(
             '<button type="button" class="user" data-user="{u}"><b>{u}</b><span>{g}</span></button>'.format(
                 u=html.escape(name), g=html.escape(", ".join(info.get("groups", [])) or "free tier"))
-            for name, info in cfg.users.items())
+            for name, info in cfg.users.items() if not info.get("hidden"))  # load-test accounts stay off the page
         err = '<p class="err" role="alert">{}</p>'.format(html.escape(error)) if error else ""
         return HTMLResponse(LOGIN_HTML.replace("{{hidden}}", hidden).replace("{{users}}", users)
                             .replace("{{error}}", err), status_code=status,
