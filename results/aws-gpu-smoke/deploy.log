@@ -44,7 +44,7 @@ LlmServingStack.ClusterName = LlmServingStack-ClusterEB0386A7-h4xQb30MrtN3
 LlmServingStack.DashboardUrl = https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#dashboards:name=info7375-llm-serving
 LlmServingStack.GatewayServiceName = LlmServingStack-GatewayService20F4B805-QRycnHZMLZ9T
 LlmServingStack.InferenceServiceName = LlmServingStack-InferenceService1C7A7625-QAVrOW1xJ7Gt
-LlmServingStack.PublicAlbDns = LlmSer-Publi-InvToNn6rjcO-1601200489.us-east-1.elb.amazonaws.com
+LlmServingStack.PublicAlbDns = <alb-dns>
 LlmServingStack.SmartModel = models/Qwen3.5-9B-Q4_K_M.gguf (5.68 GB, ~8.2 GB VRAM of 16 on g4dn.xlarge)
 LlmServingStack.TableName = LlmServingStack-StoreTable0CCFA19B-CUOYHEJPXVI1
 Stack ARN:

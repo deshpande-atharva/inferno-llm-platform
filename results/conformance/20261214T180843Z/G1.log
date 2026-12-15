@@ -1,6 +1,6 @@
 $ measure_throughput.py --slots 4
 exit 0
-Target: http://LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com/g/<token>  slots: 4  max_tokens: 200
+Target: http://<alb-dns>/g/<token>  slots: 4  max_tokens: 200
 
 Warming up (first request may include model page-in)...
 Phase 1 - one request at a time:

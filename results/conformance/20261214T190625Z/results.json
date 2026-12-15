@@ -1,5 +1,5 @@
 {
-  "url": "http://LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com",
+  "url": "http://<alb-dns>",
   "group": "static",
   "configured": false,
   "results": [
