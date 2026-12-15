@@ -156,5 +156,64 @@ def test_failed_ui_side_request_fails_the_run_but_is_not_a_turn():
     s = acc.summarize([ok, side], 1000)
     assert s["requests"] == 1 and s["per_user"]["u-1"]["requests"] == 1 and s["errors"] == 0
     assert s["side_failures"][0]["request"] == "GET /v1/conversations/c1"
-    assert not s["rules"]["0 failed UI side requests (list, reload, /v1/me)"] and not s["pass"]
+    assert not s["rules"]["0 failed UI side requests (list, create, reload, /v1/me)"] and not s["pass"]
     assert acc.summarize([ok], 1000)["pass"]
+
+
+def ok_row(user="u-1", model_answered="smart", fallback=None):
+    return acc.Outcome(user, 1, 0.0, 200, 300.0, 1000.0, 5, "ok", model_sent="smart",
+                       model_answered=model_answered, fallback=fallback)
+
+
+def test_429_kinds_are_split_by_the_gateway_body():
+    assert acc.kind_for(429, '{"error": "overloaded", "limit": "overloaded"}') == "overloaded"
+    assert acc.kind_for(429, '{"error": "rate_limited", "limit": "otpm"}') == "rate_limited"
+    assert acc.kind_for(429, "not json") == "rate_limited" and acc.kind_for(503, "{}") == "http_error"
+    busy = acc.Outcome("u-1", 1, 0.0, 429, None, 5.0, None, "overloaded")
+    s = acc.summarize([ok_row(), busy], 1000)
+    assert not s["rules"]["0 admission 429s (overloaded)"] and s["rules"]["0 per-user 429s"]
+    assert s["per_user"]["u-1"]["overloaded"] == 1
+
+
+def test_overflow_rules_need_a_full_fallback_and_nothing_else():
+    rows = [ok_row("u-{}".format(i)) for i in range(1, 5)] + [ok_row("u-5", "fast", "full"),
+                                                             ok_row("u-6", "fast", "full")]
+    s = acc.summarize(rows, 1000, ttft_graded=False, overflow=True)
+    assert s["pass"] and s["fallbacks"] == {"full": 2}
+    assert not any(k.startswith("TTFT") for k in s["rules"])
+    no_overflow = acc.summarize(rows[:4], 1000, ttft_graded=False, overflow=True)
+    assert not no_overflow["rules"]["overflow happened (>= 1 smart request answered by fast, reason full)"]
+    down = acc.summarize(rows + [ok_row("u-6", "fast", "down")], 1000, ttft_graded=False, overflow=True)
+    assert not down["rules"]["no fallback for any reason but full"] and not down["pass"]
+
+
+def test_one_credential_per_user_is_required(tmp_path, capsys):
+    tokens = tmp_path / "t"
+    tokens.write_text("a\nb\nc\nd\n")
+    assert acc.main(["--api", "ui", "--users", "6", "--token-file", str(tokens), "--out", str(tmp_path)]) == 2
+    assert "need one credential per user" in capsys.readouterr().err
+
+
+def test_failed_conversation_create_is_recorded_not_a_crash(tmp_path):
+    def handler(req):
+        if req.url.path == "/v1/me":
+            return httpx.Response(200, json=ME_SMART)
+        if req.method == "POST" and req.url.path == "/v1/conversations":
+            return httpx.Response(401, json={"error": "unauthorized"})  # e.g. the access token expired
+        return httpx.Response(200, json={"conversations": []})
+
+    tokens = tmp_path / "t"
+    tokens.write_text("tok\n")
+    args = acc.argparse.Namespace(user_prefix="u", think_min_s=0, think_max_s=0, max_turns=3, api="ui",
+                                  model=None, max_tokens=256, timeout_s=5, api_keys="", token_file=str(tokens))
+    real = acc.httpx.AsyncClient
+    acc.httpx.AsyncClient = lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+    try:
+        results = []
+        asyncio.run(acc.user_loop(1, "http://x", args, acc.time.monotonic() + 0.05,
+                                  acc.random.Random(1), results, lambda o: None))
+    finally:
+        acc.httpx.AsyncClient = real
+    assert results and all(r.side == "POST /v1/conversations" and r.status == 401 for r in results)
+    s = acc.summarize(results, 1000)
+    assert s["requests"] == 0 and not s["pass"] and s["side_failures"][0]["status"] == 401

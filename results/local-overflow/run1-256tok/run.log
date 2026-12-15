@@ -1,0 +1,43 @@
+load-3     turn  1 ok           ttft  1285.8 ms total  52861.5 ms tokens 213 
+load-2     turn  1 ok           ttft  1426.5 ms total  63476.5 ms tokens 256 
+load-3     turn  2 ok           ttft  7337.6 ms total  17696.5 ms tokens 33 
+load-3     turn  3 ok           ttft  3155.1 ms total  19464.7 ms tokens 69 
+load-2     turn  2 ok           ttft  7145.5 ms total  61774.3 ms tokens 256 
+load-5     turn  1 ok           ttft 31527.9 ms total 157698.2 ms tokens 218 
+load-3     turn  4 ok           ttft  2243.9 ms total  63617.9 ms tokens 256 
+load-6     turn  1 timeout      ttft 31995.0 ms total 180011.2 ms tokens None no complete answer in 180 s
+load-4     turn  1 timeout      ttft 31780.3 ms total 180017.7 ms tokens None no complete answer in 180 s
+load-1     turn  1 timeout      ttft 31486.4 ms total 180002.7 ms tokens None no complete answer in 180 s
+load-2     turn  3 ok           ttft  6167.1 ms total  66728.9 ms tokens 256 
+load-5     turn  2 ok           ttft 19505.7 ms total  51882.5 ms tokens 27 
+load-3     turn  5 ok           ttft  7208.3 ms total  58221.4 ms tokens 256 
+load-5     turn  3 ok           ttft  6506.4 ms total  18138.6 ms tokens 22 
+load-2     turn  4 ok           ttft  1864.9 ms total  46632.1 ms tokens 210 
+load-4     turn  2 ok           ttft 20499.2 ms total  93986.3 ms tokens 117 
+load-2     turn  5 ok           ttft  5040.0 ms total  37031.6 ms tokens 167 
+load-3     turn  6 ok           ttft  5878.6 ms total  56910.3 ms tokens 256 
+load-5     turn  4 ok           ttft  8157.9 ms total  64013.5 ms tokens 95 
+load-4     turn  3 ok           ttft 10721.0 ms total  23571.0 ms tokens 27 
+load-6     turn  2 ok           ttft 21101.2 ms total 120531.4 ms tokens 151 
+load-2     turn  6 ok           ttft  5251.6 ms total  35172.2 ms tokens 190 
+load-1     turn  2 ok           ttft 21252.6 ms total 140565.2 ms tokens 256 
+load-3     turn  7 ok           ttft  4462.7 ms total  36398.4 ms tokens 213 
+
+4-user acceptance test: api ui, 6 users, 300.0 s, model smart, max_tokens 256, think 1.0-4.0 s, one credential per user
+requests 24  outcomes {'ok': 21, 'timeout': 3}
+model sent ['smart']  answered by {'fast': 13, 'smart': 8}  fallbacks {'full': 13}
+TTFT ms p50 6506.4 p95 21252.6 p99 31527.9 max 31527.9
+total ms p50 56910.3 p95 140565.2
+per user: {'load-3': {'requests': 7, 'ok': 7, 'rate_limited': 0, 'overloaded': 0}, 'load-2': {'requests': 6, 'ok': 6, 'rate_limited': 0, 'overloaded': 0}, 'load-5': {'requests': 4, 'ok': 4, 'rate_limited': 0, 'overloaded': 0}, 'load-6': {'requests': 2, 'ok': 1, 'rate_limited': 0, 'overloaded': 0}, 'load-4': {'requests': 3, 'ok': 2, 'rate_limited': 0, 'overloaded': 0}, 'load-1': {'requests': 2, 'ok': 1, 'rate_limited': 0, 'overloaded': 0}}
+failed UI side requests: 0
+PASS 0 errors
+PASS 0 failed UI side requests (list, reload, /v1/me)
+FAIL 0 timeouts
+PASS 0 per-user 429s
+PASS 0 admission 429s (overloaded)
+PASS every user got answers
+PASS overflow happened (>= 1 smart request answered by fast, reason full)
+PASS no fallback for any reason but full
+RECORDED (not graded) TTFT p95 21252.6 ms
+RESULT: FAIL
+rc=1
