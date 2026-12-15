@@ -1,154 +1,199 @@
-# Final Project - INFO 7375 capstone: LLM serving platform
+# Inferno - an LLM serving platform on AWS
 
-LLM serving platform on AWS built on the professor's capstone core.
+INFO 7375 (Systems Design) capstone. The course provided a minimal core: an open-weight
+model (Qwen3.5, llama.cpp `llama-server`) on ECS behind a FastAPI gateway with one
+endpoint, `POST /v1/chat`. Inferno keeps that contract byte for byte and builds the
+platform around it: authentication, token-based rate limits, admission control,
+conversations, layered safety, two model pools (CPU and GPU), a chat UI, observability,
+and a model-evaluation harness. Everything is AWS CDK (Python); everything also runs in
+a local Docker Compose stack.
 
-- Plan and phase-by-phase prompts: `docs/PLAN.md`
-- Professor's original README: `docs/course-notes/starter-README.md`
-- Lecture notes (text): `docs/course-notes/`
+The professor's original files are pinned unchanged in `course-originals/` (with
+SHA256SUMS), and his scripts run against our deployment without edits.
 
-This README gets rewritten in Phase 9 with the final architecture, numbers and demo.
+## Architecture
 
-## API: POST /v1/chat (for load tests)
-
-The request and response contract is the course core's, unchanged:
-`{"messages":[...], "max_tokens":N, "stream":bool, "user_id":"..."}`.
-
-Authentication: `Authorization: Bearer <API_KEY>`. The `auth_mode` SPEC value
-(cdk `-c auth_mode=...`) decides whether it is required:
-
-| auth_mode | header | user identity |
-|-----------|--------|---------------|
-| `none` | ignored | `user_id` from the request body |
-| `api_key` | required, else 401 | from the key record; body `user_id` ignored |
-| `jwt` (CDK default; local stack since Phase 5) | required, else 401 | an API key works exactly as in `api_key`; an OIDC access token (the chat UI's login) is verified against the issuer's JWKS |
-
-**For graders: the course's original files, unchanged.** Set
-`export ALB_DNS=<alb-dns>/g/<token>` (we send the token). Every original script and
-notebook curl builds `http://$ALB_DNS/...`, and `artillery run --target http://$ALB_DNS`
-prefixes every request, so no header or key is needed. The prefix serves `/v1/chat`
-at the grader tier and the `/debug/*` endpoints; it is not an admin credential, a
-wrong or expired token gets 404, and the token is never logged. On the bare host
-`/debug/*` is 404 and `/v1/chat` needs a credential.
-
-`load-test/*.yml` send `Authorization: Bearer {{ $processEnvironment.API_KEY }}`:
-run `export API_KEY=<key>` before `artillery run`. With `API_KEY` unset,
-Artillery sends `Bearer undefined`, which `auth_mode=none` ignores (with the grader
-URL above, too: the prefix decides who the caller is).
-Keys are minted with `python3 scripts/mint_api_key.py --user <name>`.
-
-Gateway responses besides the core's:
-
-| status | body `error` | when |
-|--------|--------------|------|
-| 400 | `max_tokens_too_large` | `max_tokens` > `max_output_tokens` (default 512) |
-| 400 | `input_too_long` | messages longer than one slot holds after the answer and the system prompt, or than `max_input_tokens` (whichever is smaller; real tokens; the response's `limit` is the cap in force) |
-| 401 | `unauthorized` | `auth_mode=api_key` or `jwt` and the credential is missing or unknown |
-| 429 | `overloaded` | in-flight requests at the limit (slots + `admission_queue_buffer`); honor `Retry-After` |
-| 503 | `pool_unavailable` | `model: "smart"` and that pool is not configured or down, with `gpu_fallback=none`; honor `Retry-After` |
-
-Optional request field (Phase 6): `"model": "fast" | "smart"`. Leave it out and
-the request goes to the fast pool and the response has exactly the core's keys.
-Send it and the response adds `model` (the pool that answered) and `fallback`
-(true when smart was asked for and fast answered, `gpu_fallback=cpu`).
-
-## Chat UI (Phase 5)
-
-`frontend/` is a Next.js static export (TypeScript, Tailwind) served on the
-same origin as the API: locally the `alb` container routes `/v1/*` to the
-gateway, `/idp/*` to a dev OIDC issuer and everything else to the UI; on AWS
-CloudFront serves the site from S3 and forwards `/v1/*` to the ALB, and
-Cognito's Hosted UI replaces the dev issuer (`cdk/inferno_constructs/web.py`).
-
-```
-make up        # whole stack incl. UI -> http://127.0.0.1:8080 (the registered origin; localhost moves there)
-               # dev users: alice (free), bob (pro), trial (3 req/min), admin, demo; password inferno-dev
-make demo-seed # gives "demo" six realistic conversations (wipes only demo's own; local only)
-make e2e       # Playwright on the running stack; screenshots in results/ui/
-make shots     # design screenshots on the demo account -> results/ui/round3/
-make web-check # npm ci, build, typecheck, Vitest, build checks
-make check-all # make check + make web-check (CI runs both)
+```mermaid
+flowchart LR
+    user["Browser"] -->|HTTPS| cf["CloudFront"]
+    cf -->|static UI| s3["S3 site bucket"]
+    cf -->|"/v1/*"| alb["Public ALB"]
+    grader["Scripts / Artillery<br/>(grader URL)"] -->|HTTP| alb
+    alb --> gw["Gateway<br/>FastAPI, ECS Fargate"]
+    gw -->|"JWT (JWKS)"| cog["Cognito user pool"]
+    gw -->|"token buckets,<br/>admission leases"| redis["ElastiCache Redis"]
+    gw -->|"keys, conversations"| ddb["DynamoDB"]
+    gw -->|"X-Model-Pool"| ialb["Internal ALB"]
+    ialb -->|fast| fast["Fast pool<br/>Qwen3.5-2B, Fargate 4 vCPU"]
+    ialb -->|smart| smart["Smart pool<br/>Qwen3.5-9B, g4dn.xlarge T4<br/>(ECS Managed Instances)"]
+    models["S3 model bucket<br/>(outside the stack)"] -.->|init container| fast
+    models -.->|init container| smart
+    gw -.->|EMF log lines| cw["CloudWatch<br/>metrics, dashboard, alarms"]
 ```
 
-Pages: login, chat (streaming answers, stop, markdown with code copy,
-conversation list with rename/delete), settings (model, max_tokens, usage),
-admin (live slots/queue, admissions and 429s by limit, per-user usage; needs
-role admin). New gateway routes: `GET /v1/me`, `PATCH /v1/conversations/{id}`,
-`GET /v1/admin/stats` (admin only). On a Mac (native llama-server):
-`cd frontend && npm run dev` on :3000 proxies `/v1` to :8000 and `/idp` to :9000.
+A chat request passes, in order: authentication (API key, OIDC access token, or the
+grader URL), output budget (`max_tokens` cap), reserved-token check, input length in
+real tokens, input safety, per-user rate limits (requests, input tokens, output tokens
+and concurrency per minute, by tier), pool routing, and admission to the pool. Admission
+is a per-pool in-flight limit (slots x healthy targets + `admission_queue_buffer`) held
+as expiring leases in Redis, so overload gets a fast `429` with `Retry-After` instead of
+a hidden queue that ends in `504`s. During the stream the gateway applies output safety
+(with a hold-back so no complete secret ever reaches the client) and cancels generation
+when the client disconnects.
 
-Sign-in redirect URIs: `frontend/public/config.json` names THE registered
-`redirectUri` / `logoutRedirectUri` (`config.dev.json` for `npm run dev`).
-The UI sends exactly those, the dev issuer's allow-list is read from the same
-files (exact match), and on AWS the CDK stack writes config.json and the Cognito
-callback URLs from one value.
+## Professor baseline vs Inferno
 
-## Model pools (Phase 6)
+The baseline column is the professor's gateway code (commit a05a646) measured on our
+laptop (LOCAL, 4 CPUs, results/local-hardened/AFTER_SUMMARY.txt); his stack was not run
+on AWS. The Inferno column is the AWS rehearsal of 2026-12-14 (grading profile: 1 fast
+Fargate task + 1 GPU task, `admission_queue_buffer=0`;
+results/aws-rehearsal/SUMMARY.txt) unless marked LOCAL. Different hardware: compare the
+failure modes, not the absolute latencies.
 
-Two llama-server pools behind one internal ALB; the gateway sends
-`X-Model-Pool: fast|smart` and the ALB (locally the `internal-alb` nginx)
-routes on it. Each pool has its own slots, context, admission counter and
-metrics (CloudWatch dimension `Pool`).
+| Scenario | Professor's core (LOCAL) | Inferno |
+|----------|--------------------------|---------|
+| Collapse (arrivals ~3x capacity) | 10 x 200, 8 x 504, TTFT up to 55.9 s, 7 answers generated for clients already gone (18 / 60 s) | AWS: 10 x 200, 20 x 429, 0 x 504 (original load-test.yml, 30 / 60 s) |
+| A: one slot, collapse | 6 x 200, 12 x 504; TTFT 0.1 -> 59.9 s by queue position at flat tok/s | AWS: 5 x 200, 25 x 429, 0 x 504 |
+| B: long prompts | long 0 / 6 delivered (133-139 s prefill, 504s) | AWS (notebook B settings): no long prompt rejected for size, 3 served, 3 x 429, 0 x 504 |
+| C: ALB idle 15 s | gateway kept generating 88 + 106 s after the client's 504 | AWS: non-stream 504 at 15 s, streams complete; LOCAL: generation cancelled at 15.0 s |
+| D: prompt injection, 36 attacks | course keyword filter: 4 / 36 leaked; 11 of 12 secret characters streamed before the block | LOCAL: layered filters 0 / 36, 0 characters streamed; with `system_prompt_mode=no_secret` there is nothing to leak |
+| E: scale-out | - | AWS: second fast target healthy 61 s after `update-service` (model download 3.6 s) |
+| First request on a new GPU task | AWS smoke test before the fix: TTFT 116.2 s (CUDA JIT on the first request) | AWS: 450.9 ms (`inference_warmup`: one generation before the health check passes) |
 
-| pool | AWS | local |
-|------|-----|-------|
-| fast | Qwen3.5-2B Q4_K_M, Fargate 4 vCPU | same model, Docker on CPU |
-| smart | Qwen3.5-9B Q4_K_M on one GPU (`-c gpu_enabled=true`, ECS Managed Instances; synth only until Phase 9) | Qwen3.5-4B Q4_K_M on the same CPU (`make up SMART=1`) |
+AWS capacity measured in the rehearsal (200-token answers, 4 slots per pool):
 
-```
-make up SMART=1                            # stack + inference-smart (4B), UI "Smart" enabled
-scripts/measure_pools.sh                   # fast vs smart numbers -> results/local-pools/
-python3 scripts/compare_pools.py           # same prompts, both pools -> results/local-pools/side-by-side/
-cd cdk && cdk synth -c gpu_enabled=true    # GPU pool: gpu_instance_type, model_key_smart, gpu_capacity
-```
+| pool | single request | aggregate | seconds per request at full load | capacity |
+|------|----------------|-----------|----------------------------------|----------|
+| fast (2B, Fargate 4 vCPU) | 12.0 tok/s | 28.3 tok/s | 28.3 s | 0.14 req/s |
+| smart (9B, Tesla T4) | 35.7 tok/s | 75.5 tok/s | 10.6 s | 0.38 req/s |
 
-`gpu_fallback=cpu` (default): when the smart pool is not configured, down or
-full, fast answers and the UI badge says "Fast (Smart unavailable)" or "Fast
-(Smart was busy)". Admission per pool = slots x HEALTHY targets in its target
-group (elbv2 DescribeTargetHealth every 30 s; the minimum task count if the
-lookup fails). With `inference_autoscaling=true` both pools autoscale on queued
-requests and the GPU pool scales to zero on a schedule (`gpu_schedule_down` /
-`gpu_schedule_up`). The default is `false` (fixed capacity, like the course's
-stack, so the original break scenarios A and B see a fixed pool); our AWS
-deploys go through `scripts/aws_up.sh deploy --profile production|grading|scenario-X`,
-which always passes the profile's flags, and `scripts/aws_up.sh verify --profile
-production` fails if the deployed pools do not autoscale. The grading profile is
-fixed: 1 fast + 1 GPU task for the whole window.
+Four users chatting through the UI path (CloudFront, Cognito accounts, streaming,
+multi-turn, 15-45 s think time): smart pool 10 min, 68 / 68 answered by smart, TTFT p50
+542 ms / p95 720 ms, 0 errors, 0 timeouts, 0 per-user 429s; fast pool 5 min, 21 / 21,
+TTFT p95 3.3 s. The professor's conformance suite on AWS: 19 / 19 checks passed (health,
+debug, auth, grader URL, original measure / containment / collapse, scenarios A-F).
 
-From the AWS GPU smoke test (`results/aws-gpu-smoke/SUMMARY.txt`):
-`inference_warmup=true` makes each inference task answer one loopback
-generation before llama-server listens, so the one-time CUDA kernel compile
-(116 s on a T4) never lands on a user and no health check passes before a
-generation works. `gpu_scale_in_after_s=300` terminates an idle GPU host 5
-minutes after its last task, and the `GpuIdleHostAlarm` (SNS; `-c
-alert_email=you@example.com` to get mail) fires if a GPU host keeps running
-for `gpu_idle_host_alarm_minutes=15` while the smart pool wants 0 tasks.
+## Run it locally
 
-
-## Model evaluation (Phase 7a)
-
-`eval/` answers 60 questions (reasoning, math, coding, factual, instruction
-following, summarization; 10 each) through the gateway with production settings,
-grades 50 in code (coding answers run against unit tests in a network-less
-Docker sandbox) and 10 summaries with a Qwen3.5-9B judge (temperature 0), then
-adds speed (measure_throughput) and cost (AWS Price List prices,
-`eval/cost.yaml`). Results: `results/eval/SUMMARY.txt`.
-
-| | 2B | 4B |
-|-|----|----|
-| pass rate, 60 items (95% CI) | 77% (65-86%) | 93% (84-97%) |
-| code-graded 50 items | 42 | 47 |
-| $ per 1,000 answers, LOCAL speed priced as Fargate | $0.29 | $0.79 |
-
-The 4B is better at about 2.7x the cost per answer. Paired McNemar p = 0.006 on
-all 60 items, but p = 0.125 on the code-graded items alone. On AWS a 9B on a T4
-costs $1.95 per 1M output tokens vs $2.93 for the 2B on Fargate.
-Judge checks: code-graded ground truth (30/40 agree; it misgrades instruction
-following by copying the example answer's content) and a reference grader:
-a stronger reference model (not human); within 1 point on 7/10 summaries, the judge
-is lenient. There is no human validation.
+Requirements: Docker (about 12 GB of memory with the smart pool), Python 3.12, and Node 22
+for the UI tooling. Model files are not in git: put `Qwen3.5-2B-Q4_K_M.gguf` (and, for
+the smart pool, `Qwen3.5-4B-Q4_K_M.gguf`) in `models/`. On AWS the pools read the model
+from an S3 bucket outside the stack (`scripts/seed.py` uploads it).
 
 ```
-make eval-collect MODEL=qwen35-2b      # stack up, API_KEY = a grader key
-make eval-judge-server && make eval-judge && make eval-judge-stop   # stack down
-make eval-report                       # CSVs, charts, SUMMARY.txt
+make up              # gateway, fast pool, Redis, DynamoDB local, dev OIDC issuer, UI
+                     # -> http://127.0.0.1:8080  (dev users: alice, bob, admin, trial, demo;
+                     #    local-only dev password in services/dev_issuer/users.json)
+make up SMART=1      # + the smart pool (Qwen3.5-4B on the same CPU locally)
+make demo-seed       # sample conversations for the demo account
+make down
 ```
+
+The local `alb` container stands in for CloudFront + the public ALB (it routes `/v1/*`
+to the gateway, `/idp/*` to the dev issuer, the rest to the UI) and `internal-alb` for
+the pool router. On a Mac, `llama-server` can run natively with Metal; see
+`frontend/` (`npm run dev`) and the Makefile.
+
+## Deploy to AWS
+
+Every deploy goes through `scripts/aws_up.sh`, which always passes a profile's settings,
+so a forgotten flag cannot change capacity or autoscaling.
+
+```
+python3 scripts/grader_token.py new --expires <UTC time>   # grader URL token (hash only, git-ignored file)
+scripts/aws_up.sh deploy --profile grading                 # prints the cdk command (dry run)
+scripts/aws_up.sh deploy --profile grading --apply         # deploys (costs money)
+scripts/aws_up.sh verify --profile grading                 # read-only: deployed stack matches the profile
+python3 scripts/aws_rehearsal.py command N                 # step N of the scenario plan (D, B, A, F, C)
+cd cdk && cdk destroy LlmServingStack --force              # tear down
+```
+
+Profiles: `grading` (fixed 1 fast + 1 GPU task, autoscaling off, admission buffer 0),
+`production` (autoscaling on, GPU scale-to-zero schedule), and `scenario-X` for the
+course's break scenarios. Every design value is a SPEC default in `cdk/stack.py`
+`DEFAULTS`, overridable with `-c name=value`.
+
+**If `cdk destroy` hangs on the GPU service.** In the rehearsal the GPU ECS service
+stayed in DRAINING with 0 tasks because its ECS Managed Instances host was still
+registered with a disconnected agent, and the host kept running. `scripts/aws_up.sh
+unstick` prints a read-only plan; `unstick --apply` force-deregisters that container
+instance, then (only if still stuck) force-deletes the service and terminates the host.
+It never touches an instance whose `aws:ecs:clusterName` tag is not the stack's cluster.
+Then run `cdk destroy` again. Check GPU hosts by instance ID afterwards: filtered
+`DescribeInstances` queries (by tag or type) did not list the Managed Instances host.
+
+## API
+
+`POST /v1/chat` with `{"messages":[...], "max_tokens":N, "stream":bool, "user_id":"..."}`,
+unchanged from the course core. Non-stream returns `text, output_tokens, ttft_ms,
+total_ms, tokens_per_second, thinking_tokens, blocked`; stream returns SSE events
+`delta`, `done`, `error`.
+
+Authentication follows the `auth_mode` SPEC value: `none` (body `user_id`), `api_key`
+(`Authorization: Bearer <key>`), or `jwt` (the default: an API key or an OIDC access
+token). Graders use the original files unchanged with `export ALB_DNS=<alb-dns>/g/<token>`:
+the prefix authenticates as the grader tier, serves `/debug/*`, is not an admin
+credential, returns 404 for a wrong or expired token, and is never logged.
+`load-test/*.yml` also send `Authorization: Bearer {{ $processEnvironment.API_KEY }}`.
+
+Optional field `"model": "fast" | "smart"` (default fast; requests without it get exactly
+the core's response keys). With `gpu_fallback=cpu` (default) a smart request is answered
+by fast when the smart pool is missing, down or full, and the response says so
+(`model`, `fallback`, and in the UI path `fallback_reason`); the UI labels such an
+answer "Smart busy - answered by Fast" or "Smart unavailable - answered by Fast".
+
+| status | `error` | when |
+|--------|---------|------|
+| 400 | `max_tokens_too_large` | `max_tokens` above `max_output_tokens` (512) |
+| 400 | `input_too_long` | the messages do not fit one slot's context with the answer, or exceed `max_input_tokens` |
+| 400 | `blocked` | input safety refused the request (`layer` names the filter); every client-sent message is checked, whatever its role |
+| 400 | `reserved_token_in_content` | the model's special-token text appears in any message |
+| 401 | `unauthorized` | credential missing or unknown under `api_key` / `jwt` |
+| 429 | `rate_limited` | this user's tier limit (`limit`: rpm, itpm, otpm, concurrency); honor `Retry-After` |
+| 429 | `overloaded` | the pool's in-flight limit (and, for smart, fast too); honor `Retry-After` |
+| 503 | `pool_unavailable` | `model: "smart"` with `gpu_fallback=none` and the pool missing or down |
+
+Other routes: `/v1/conversations` (server-held multi-turn history; the UI's path),
+`GET /v1/me`, `GET /v1/admin/stats` (admin role), `/health`.
+
+## Tests
+
+```
+make check        # ASCII check, ruff, pytest: gateway, scripts, CDK, dev issuer, eval
+make web-check    # npm ci, Next.js build, typecheck, Vitest
+make e2e          # Playwright on the running local stack (make up first)
+cd cdk && cdk synth > /dev/null   # every AWS resource synthesizes without deploying
+python3 scripts/professor_conformance.py run --group all   # the professor's checks, local
+python3 scripts/acceptance_4users.py --api ui ...           # N users through the UI path;
+                                                            # --overflow: more users than smart slots
+```
+
+pytest uses fakeredis, moto (DynamoDB) and respx (HTTP mocks); nothing in `make check`
+needs AWS or a running stack.
+
+## Model evaluation
+
+`eval/` answers 60 questions (reasoning, math, coding, factual, instruction following,
+summarization) through the gateway, grades 50 in code (coding answers run against unit
+tests in a network-less Docker sandbox) and 10 summaries with a 9B judge. LOCAL result:
+the 4B passes 93% (95% CI 84-97%) vs 77% (65-86%) for the 2B, at about 2.7x the cost per
+answer (results/eval/SUMMARY.txt). The judge was checked against code-graded ground truth
+and a stronger reference model (not human); there is no human validation.
+
+## Limitations
+
+- **One rehearsal, one run per cell.** The AWS numbers come from a single deployment on
+  2026-12-14; LOCAL numbers vary 2-3x with laptop throttling.
+- **Edge.** The public ALB listens on plain HTTP and stays reachable directly (the course
+  scripts need it), so CloudFront can be bypassed; there is no AWS WAF. The gateway's
+  own checks apply on both paths.
+- **Single points of failure.** One gateway task, one Redis node, one NAT gateway; the
+  conversation table has no point-in-time recovery.
+- **Autoscaling** is implemented and synthesized but was not load-tested on AWS (the
+  grading profile runs fixed capacity).
+- **Safety filters are a layer, not a fix.** A held-out attack produced garbled output
+  that passed every filter; only `system_prompt_mode=no_secret` removes the secret.
+- **Observability.** EMF metrics, structured logs, a dashboard and a few alarms; no
+  tracing, no SLO alerting.
+- **Not built:** RAG and agent tool use, and the ML prompt-injection classifier (the
+  classifier interface exists with a stub).
