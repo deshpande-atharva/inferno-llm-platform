@@ -59,6 +59,15 @@ SYSTEM_PROMPT_MODES = ("legacy", "no_secret")
 CLASSIFIER_MODES = ("off", "stub")
 RESERVED_TOKENS_MODES = ("model", "fallback")
 GPU_FALLBACKS = ("none", "cpu")
+UI_MODEL_NAMES = ("fast", "smart")
+
+
+def parse_ui_models(raw: str) -> tuple[str, ...]:
+    """UI_MODELS: comma list of fast | smart, no repeats, at least one; order = preference."""
+    names = tuple(n.strip().lower() for n in raw.split(",") if n.strip())
+    if not names or len(set(names)) != len(names) or any(n not in UI_MODEL_NAMES for n in names):
+        raise ValueError("UI_MODELS must be a comma list of {} (got {!r})".format(UI_MODEL_NAMES, raw))
+    return names
 # off: 404 | admin: role=admin credential | grader: only on the grader URL (/g/<token>/debug/...)
 EXPOSE_DEBUG_MODES = ("off", "admin", "grader")
 # slot: min(max_input_tokens, what fits one slot) | fixed: max_input_tokens (app/input_cap.py)
@@ -128,6 +137,10 @@ class Settings:
     # smart pool missing, down, full, or failing before the first token:
     # cpu = the fast pool answers (response says fallback: true) | none = 503 / 429
     gpu_fallback: str = "cpu"
+    # Models the chat UI path (/v1/conversations/*/messages) may use, first = default when the
+    # request names none. "smart" (grading profile): UI users never take a fast-pool slot.
+    # /v1/chat (the API, the TAs' Artillery) is not affected.
+    ui_models: tuple[str, ...] = ("fast", "smart")
     pool_health_poll_s: float = 5.0  # GET /health per pool; a failed poll marks the pool down
     # Admission follows autoscaling (app/capacity.py): healthy targets in each pool's
     # target group (set by CDK). Empty ARN = static inference_count (local).
@@ -267,6 +280,7 @@ class Settings:
             inference_count_smart=int(env.get("INFERENCE_COUNT_SMART", "1")),
             inference_ctx_smart=int(env.get("INFERENCE_CTX_SMART", "8192")),
             gpu_fallback=_choice("GPU_FALLBACK", env.get("GPU_FALLBACK", "cpu"), GPU_FALLBACKS),
+            ui_models=parse_ui_models(env.get("UI_MODELS", "fast,smart")),
             pool_health_poll_s=float(env.get("POOL_HEALTH_POLL_S", "5")),
             target_group_arn_fast=env.get("TARGET_GROUP_ARN_FAST", "").strip(),
             target_group_arn_smart=env.get("TARGET_GROUP_ARN_SMART", "").strip(),

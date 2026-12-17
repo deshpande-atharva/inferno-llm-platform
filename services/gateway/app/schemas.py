@@ -38,7 +38,7 @@ class PostMessage(BaseModel):
     content: str = Field(min_length=1)
     max_tokens: int = Field(default=256, ge=1)
     stream: bool = False
-    model: ModelName = "fast"  # Phase 6
+    model: ModelName | None = None  # Phase 6; None = the first of SPEC ui_models (default fast)
 
 
 class RenameConversation(BaseModel):

@@ -110,6 +110,11 @@ def access_problems(get) -> list[str]:
         else:
             if parsed.tzinfo is None:
                 problems.append("grader_url_expires needs a UTC offset (...Z)")
+    ui = [n.strip().lower() for n in get("ui_models").split(",") if n.strip()]
+    if not ui or len(set(ui)) != len(ui) or any(n not in ("fast", "smart") for n in ui):
+        problems.append("ui_models must be a comma list of fast, smart (got {!r})".format(get("ui_models")))
+    elif "smart" in ui and len(ui) == 1 and get("gpu_enabled").lower() != "true":
+        problems.append("ui_models=smart needs gpu_enabled=true (the UI would have no model)")
     return problems
 
 
@@ -257,6 +262,9 @@ DEFAULTS = {
     "inference_ctx_smart": "16384",   # SPEC: --ctx-size on the GPU (4,096 per slot)
     "inference_threads_smart": "4",   # SPEC: CPU threads (= the instance's vCPUs)
     "gpu_fallback": "cpu",            # SPEC: smart missing/down/full -> cpu (fast answers) | none (503/429)
+    # SPEC: models the chat UI path may use (comma list, first = default). "smart" (grading profile):
+    # UI users never take fast-pool slots, which stay for /v1/chat (the TAs' Artillery).
+    "ui_models": "fast,smart",
     "pool_health_poll_s": "5",        # SPEC: gateway GET /health per pool
     "admission_targets_refresh_s": "30",  # SPEC: admission limit from HEALTHY targets every N s
     # Phase 6 autoscaling (inferno_constructs/scaling.py). inference_count / _smart = the
@@ -662,6 +670,7 @@ class LlmServingStack(Stack):
                 "INFERENCE_COUNT_SMART": ctx("inference_count_smart"),
                 "INFERENCE_CTX_SMART": ctx("inference_ctx_smart"),
                 "GPU_FALLBACK": ctx("gpu_fallback"),
+                "UI_MODELS": ctx("ui_models"),
                 "POOL_HEALTH_POLL_S": ctx("pool_health_poll_s"),
                 # Admission follows each pool's HEALTHY targets (app/capacity.py).
                 "TARGET_GROUP_ARN_FAST": inf_targets.target_group_arn,
