@@ -55,6 +55,8 @@ export interface Me {
   models: { id: ModelId; available: boolean; reason?: string | null; slots?: number }[];
   /** cpu: an unavailable smart still answers, from fast. none: it fails (503). */
   gpu_fallback?: "cpu" | "none";
+  /** SPEC ui_models: the models this deployment's chat offers (first = default). Absent = both. */
+  ui_models?: ModelId[];
 }
 
 /** The SSE "done" event of POST /v1/conversations/{id}/messages. */

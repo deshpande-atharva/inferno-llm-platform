@@ -6,7 +6,7 @@ import { PageShell, Section } from "@/components/PageShell";
 import { SHORTCUTS } from "@/components/ShortcutsDialog";
 import { UsageDetails, useLiveUsage } from "@/components/UsageMeter";
 import { RequireAuth, useInferno } from "@/lib/session";
-import { effectiveMaxTokens, smartStatus, useSettings } from "@/lib/settings";
+import { effectiveMaxTokens, offeredModels, smartStatus, useSettings } from "@/lib/settings";
 import { type ThemeChoice, getTheme, setTheme } from "@/lib/theme";
 
 export default function SettingsPage() {
@@ -32,6 +32,8 @@ function Settings() {
   const value = effectiveMaxTokens(s, cap);
   const session = auth.session();
   const smart = smartStatus(me);
+  const offered = offeredModels(me);
+  const onlySmart = offered.length === 1 && offered[0] === "smart";
   const presets = [
     { label: "Short", v: 128 },
     { label: "Medium", v: 256 },
@@ -47,25 +49,33 @@ function Settings() {
       <div className="mt-8">
         <Section
           title="Model"
-          hint="Which model pool answers. Both run on infrastructure we operate. Each answer is labeled with the model that wrote it."
+          hint={
+            onlySmart
+              ? "This deployment's chat runs on the Smart model only. Each answer is labeled with the model that wrote it."
+              : "Which model pool answers. Both run on infrastructure we operate. Each answer is labeled with the model that wrote it."
+          }
         >
           <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Model">
-            <ModelCard
-              icon={Cpu}
-              name="Fast"
-              detail="Qwen3.5 2B, quantized, on CPU. Quick for everyday questions."
-              selected={s.model === "fast" || smart.disabled}
-              onSelect={() => update({ model: "fast" })}
-            />
-            <ModelCard
-              icon={Sparkles}
-              name="Smart"
-              detail="A larger model, for harder problems. Slower per token."
-              selected={s.model === "smart" && !smart.disabled}
-              disabled={smart.disabled}
-              badge={smart.note}
-              onSelect={() => update({ model: "smart" })}
-            />
+            {offered.includes("fast") && (
+              <ModelCard
+                icon={Cpu}
+                name="Fast"
+                detail="Qwen3.5 2B, quantized, on CPU. Quick for everyday questions."
+                selected={s.model === "fast" || (smart.disabled && !onlySmart)}
+                onSelect={() => update({ model: "fast" })}
+              />
+            )}
+            {offered.includes("smart") && (
+              <ModelCard
+                icon={Sparkles}
+                name="Smart"
+                detail="A larger model, for harder problems. Slower per token."
+                selected={onlySmart || (s.model === "smart" && !smart.disabled)}
+                disabled={smart.disabled && !onlySmart}
+                badge={smart.note}
+                onSelect={() => update({ model: "smart" })}
+              />
+            )}
           </div>
         </Section>
 

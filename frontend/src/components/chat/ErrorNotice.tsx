@@ -39,7 +39,8 @@ const LAYER_WORDS: Record<string, string> = {
 };
 
 /** Pure: the words for an error (tested without rendering). */
-export function copyFor(e: GatewayError): NoticeCopy {
+export function copyFor(e: GatewayError, opts: { fastOffered?: boolean } = {}): NoticeCopy {
+  const fastOffered = opts.fastOffered ?? true;
   switch (e.kind) {
     case "overloaded":
       return {
@@ -66,12 +67,18 @@ export function copyFor(e: GatewayError): NoticeCopy {
       };
     case "unavailable":
       if (e.code === "pool_unavailable")
-        return {
-          tone: "wait",
-          title: "The Smart model isn't available right now",
-          body: "Switch to Fast in Settings, or resend when the timer ends.",
-          settingsLink: true,
-        };
+        return fastOffered
+          ? {
+              tone: "wait",
+              title: "The Smart model isn't available right now",
+              body: "Switch to Fast in Settings, or resend when the timer ends.",
+              settingsLink: true,
+            }
+          : {
+              tone: "wait",
+              title: "The Smart model isn't available right now",
+              body: "Resend when the timer ends.",
+            };
       return {
         tone: "wait",
         title: "A service Inferno depends on is unavailable",
@@ -137,6 +144,13 @@ export function copyFor(e: GatewayError): NoticeCopy {
     case "unauthorized":
       return { tone: "connection", title: "Your session ended", body: "Sign in again to continue." };
     case "forbidden":
+      if (e.code === "model_not_offered")
+        return {
+          tone: "edit",
+          title: "That model isn't offered here",
+          body: "Settings shows the models this deployment offers.",
+          settingsLink: true,
+        };
       return { tone: "edit", title: "Not allowed", body: "Your account can't do that." };
     case "not_found":
       return { tone: "edit", title: "Not found", body: "This conversation no longer exists." };
@@ -192,6 +206,8 @@ function iconFor(e: GatewayError) {
 
 export interface ErrorNoticeProps {
   error: GatewayError;
+  /** False on a Smart-only deployment: never suggest switching to Fast. */
+  fastOffered?: boolean;
   /** The message that did not go through. */
   hasDraft: boolean;
   canRetry: boolean;
@@ -203,8 +219,8 @@ export interface ErrorNoticeProps {
 const BUTTON =
   "inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md px-3 text-base font-medium transition-opacity disabled:cursor-not-allowed";
 
-export function ErrorNotice({ error, hasDraft, canRetry, onRetry, onEdit, onDismiss }: ErrorNoticeProps) {
-  const copy = copyFor(error);
+export function ErrorNotice({ error, fastOffered, hasDraft, canRetry, onRetry, onEdit, onDismiss }: ErrorNoticeProps) {
+  const copy = copyFor(error, { fastOffered });
   const left = useCountdown(error);
   const waiting = left !== null && left > 0;
   const Icon = iconFor(error);
