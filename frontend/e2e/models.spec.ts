@@ -45,7 +45,10 @@ test("default model: Smart when the smart pool exists, Fast otherwise", async ({
   const smart = page.getByTestId("model-smart");
   const fast = page.getByTestId("model-fast");
   await expect(smart).toBeVisible();
-  if (await smart.isDisabled()) {
+  if ((await fast.count()) === 0) {
+    // Smart-only deployment (ui_models=smart, the grading profile): no Fast card at all.
+    await expect(smart).toHaveAttribute("aria-checked", "true");
+  } else if (await smart.isDisabled()) {
     await expect(fast).toHaveAttribute("aria-checked", "true");
     await expect(smart).toHaveAttribute("aria-checked", "false");
   } else {
