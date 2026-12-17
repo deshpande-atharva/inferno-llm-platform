@@ -1,0 +1,8 @@
+ADDED: []
+REMOVED: []
+CHANGED GatewayTask64293E85 AWS::ECS::TaskDefinition props: ['ContainerDefinitions'] other: []
+   env Gateway GPU_FALLBACK 'cpu' -> 'none'
+   env Gateway UI_MODELS None -> 'smart'
+   container Gateway Image changed: {"Fn::Sub": "<account>.dkr.ecr.us-east-1.${AWS::URLSuffix}/cdk-hnb659fds-container-assets-<account>-us-east-1:a84c4cfeb2d101a1c645433feef58b09c7 -> {"Fn::Sub": "<account>.dkr.ecr.us-east-1.${AWS::URLSuffix}/cdk-hnb659fds-container-assets-<account>-us-east-1:32b57e72e1201c77c2463578a07777054f
+OUTPUTS changed: []
+PARAMS changed: False
