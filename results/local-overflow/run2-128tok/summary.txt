@@ -1,0 +1,17 @@
+4-user acceptance test: api ui, 6 users, 300.0 s, model smart, max_tokens 128, think 1.0-4.0 s, one credential per user
+requests 34  outcomes {'ok': 34}
+model sent ['smart']  answered by {'fast': 17, 'smart': 17}  fallbacks {'full': 17}
+TTFT ms p50 8786.3 p95 40717.0 p99 41099.2 max 41099.2
+total ms p50 42837.5 p95 135648.9
+per user: {'load-2': {'requests': 7, 'ok': 7, 'rate_limited': 0, 'overloaded': 0}, 'load-3': {'requests': 9, 'ok': 9, 'rate_limited': 0, 'overloaded': 0}, 'load-5': {'requests': 6, 'ok': 6, 'rate_limited': 0, 'overloaded': 0}, 'load-6': {'requests': 5, 'ok': 5, 'rate_limited': 0, 'overloaded': 0}, 'load-4': {'requests': 3, 'ok': 3, 'rate_limited': 0, 'overloaded': 0}, 'load-1': {'requests': 4, 'ok': 4, 'rate_limited': 0, 'overloaded': 0}}
+failed UI side requests: 0
+PASS 0 errors
+PASS 0 failed UI side requests (list, create, reload, /v1/me)
+PASS 0 timeouts
+PASS 0 per-user 429s
+PASS 0 admission 429s (overloaded)
+PASS every user got answers
+PASS overflow happened (>= 1 smart request answered by fast, reason full)
+PASS no fallback for any reason but full
+RECORDED (not graded) TTFT p95 40717.0 ms
+RESULT: PASS

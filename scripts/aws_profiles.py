@@ -11,8 +11,13 @@ Profiles:
   production   autoscaling ON (fast 1-3 tasks, smart 1-2 + the scale-to-zero schedule), GPU on.
   grading      the TAs' window (the 4-user test): FIXED capacity, 1 fast + 1 smart (GPU) task,
                autoscaling OFF, so no scale-to-zero schedule exists; admission_queue_buffer 0
-               (in-flight limit = slots, overload answers 429 instead of 504). Refuses to deploy without
-               an unexpired grader URL token (scripts/grader_token.py new).
+               (in-flight limit = slots, overload answers 429 instead of 504). Authentication stays ON
+               (TAs: "really authenticate"): the TA's Artillery sends a grader-tier API key
+               (Authorization: Bearer, scripts/mint_api_key.py --aws --save-to). The UI is Smart only
+               (ui_models=smart, gpu_fallback=none): UI users never take a fast-pool slot, the fast
+               pool is the TA's Artillery target. --smart-tasks 2 (grading only) runs a second GPU
+               task (and host); default 1. Refuses to deploy without an unexpired grader URL token
+               (scripts/grader_token.py new; it serves /debug for the TAs).
   scenario-X   our break_scenarios.py SCENARIOS[X] context (A/B: autoscaling off, E: on);
                GPU off (default).
 
@@ -46,8 +51,18 @@ BASE_PROFILES: dict[str, dict[str, str]] = {
     # admission_queue_buffer 0: local sustained overload gave 5 x 504 with buffer 2 and 0 x 504
     # with buffer 0 (excess requests get a fast 429 instead of waiting past the read timeout).
     "grading": {"inference_autoscaling": "false", "gpu_enabled": "true",
-                "inference_count": "1", "inference_count_smart": "1", "admission_queue_buffer": "0"},
+                "inference_count": "1", "inference_count_smart": "1", "admission_queue_buffer": "0",
+                # Presentation: classmates use the UI while a TA runs Artillery on /v1/chat (fast pool).
+                # Smart only in the UI and no smart -> fast overflow, so the two loads never share slots.
+                "gpu_fallback": "none", "ui_models": "smart"},
 }
+SMART_TASKS = (1, 2)   # grading --smart-tasks: 2 = a second g4dn.xlarge host (see README cost note)
+
+# verify --profile grading also checks these deployed values (not profile flags: DEFAULTS already set
+# them; a stray -c would change what the TAs' measured rates mean).
+GRADING_EXPECT = {"INFERENCE_SLOTS": "4", "EXPOSE_DEBUG": "grader"}
+GRADING_AUTH_MODES = ("jwt", "api_key")
+GRADING_ALB_IDLE_S = 60
 
 
 def our_scenarios() -> dict[str, Any]:
@@ -62,9 +77,16 @@ def profile_names() -> list[str]:
     return sorted(BASE_PROFILES) + ["scenario-" + k for k in sorted(our_scenarios())]
 
 
-def profile_context(profile: str) -> dict[str, str]:
+def profile_context(profile: str, smart_tasks: int = 1) -> dict[str, str]:
+    if smart_tasks not in SMART_TASKS:
+        raise ValueError("--smart-tasks must be one of {}".format(SMART_TASKS))
+    if smart_tasks != 1 and profile != "grading":
+        raise ValueError("--smart-tasks is a grading-profile option")
     if profile in BASE_PROFILES:
-        return dict(BASE_PROFILES[profile])
+        ctx = dict(BASE_PROFILES[profile])
+        if profile == "grading":
+            ctx["inference_count_smart"] = str(smart_tasks)
+        return ctx
     if profile.startswith("scenario-"):
         scen = our_scenarios().get(profile[len("scenario-"):])
         if scen is not None:
@@ -72,8 +94,8 @@ def profile_context(profile: str) -> dict[str, str]:
     raise ValueError("unknown profile {!r}; one of {}".format(profile, profile_names()))
 
 
-def merge_sets(profile: str, sets: list[str]) -> dict[str, str]:
-    ctx = profile_context(profile)
+def merge_sets(profile: str, sets: list[str], smart_tasks: int = 1) -> dict[str, str]:
+    ctx = profile_context(profile, smart_tasks)
     for item in sets:
         key, sep, value = item.partition("=")
         if not sep or not key:
@@ -108,13 +130,14 @@ def cdk_command(ctx: dict[str, str]) -> list[str]:
 
 # --------------------------------------------------------------------------- verify
 
-def evaluate(profile: str, facts: dict[str, Any], now: datetime | None = None) -> list[str]:
+def evaluate(profile: str, facts: dict[str, Any], now: datetime | None = None,
+             smart_tasks: int = 1) -> list[str]:
     """Problems with the DEPLOYED stack for this profile (empty = verified).
 
     facts: fast_target / smart_target (an ECS scalable target exists), smart_service
     (the GPU service exists), fast_desired / smart_desired, scheduled_actions (count),
-    gateway_env (the gateway container's environment)."""
-    want = profile_context(profile)
+    gateway_env (the gateway container's environment), alb_idle_timeouts (ALB name -> seconds)."""
+    want = profile_context(profile, smart_tasks)
     autoscaling = want.get("inference_autoscaling", "false") == "true"
     problems = []
     if autoscaling:
@@ -132,13 +155,34 @@ def evaluate(profile: str, facts: dict[str, Any], now: datetime | None = None) -
     if want.get("gpu_enabled") == "true" and not facts["smart_service"]:
         problems.append("no smart (GPU) service: the profile deploys gpu_enabled=true")
     if profile == "grading":
-        if facts["fast_desired"] != 1 or facts["smart_desired"] != 1:
-            problems.append("grading needs 1 fast + 1 smart task, found desired {} + {}".format(
-                facts["fast_desired"], facts["smart_desired"]))
+        if facts["fast_desired"] != 1 or facts["smart_desired"] != smart_tasks:
+            problems.append("grading needs 1 fast + {} smart task(s), found desired {} + {}".format(
+                smart_tasks, facts["fast_desired"], facts["smart_desired"]))
         env = facts["gateway_env"]
         if env.get("ADMISSION_QUEUE_BUFFER") != want["admission_queue_buffer"]:
             problems.append("grading needs ADMISSION_QUEUE_BUFFER={} on the gateway, found {!r}".format(
                 want["admission_queue_buffer"], env.get("ADMISSION_QUEUE_BUFFER")))
+        # TAs: authentication must stay on. Anonymous access of any kind fails verify.
+        if env.get("AUTH_MODE") not in GRADING_AUTH_MODES:
+            problems.append("grading needs authentication ON (AUTH_MODE jwt or api_key), found {!r}".format(
+                env.get("AUTH_MODE")))
+        if env.get("GRADING_ANONYMOUS_TIER"):
+            problems.append("anonymous access is ON (GRADING_ANONYMOUS_TIER={!r}); grading needs it off".format(
+                env.get("GRADING_ANONYMOUS_TIER")))
+        for key in ("gpu_fallback", "ui_models"):
+            if env.get(key.upper()) != want[key]:
+                problems.append("grading needs {}={} on the gateway, found {!r}".format(
+                    key.upper(), want[key], env.get(key.upper())))
+        for key, value in GRADING_EXPECT.items():
+            if env.get(key) != value:
+                problems.append("grading needs {}={} on the gateway, found {!r}".format(key, value, env.get(key)))
+        idle = facts.get("alb_idle_timeouts") or {}
+        if not idle:
+            problems.append("no ALB idle timeout read")
+        for alb, seconds in sorted(idle.items()):
+            if seconds != GRADING_ALB_IDLE_S:
+                problems.append("grading needs ALB idle timeout {} s, {} has {}".format(
+                    GRADING_ALB_IDLE_S, alb, seconds))
         if not env.get("GRADER_URL_SHA256"):
             problems.append("the gateway has no GRADER_URL_SHA256 (grader URL off)")
         else:
@@ -180,8 +224,17 @@ def gather_facts(stack: str = STACK_NAME, region: str | None = None) -> dict[str
     gw_td = by_short[service_name(services["gateway"])]["taskDefinition"]
     containers = ecs.describe_task_definition(taskDefinition=gw_td)["taskDefinition"]["containerDefinitions"]
     gw_env = {e["name"]: e["value"] for c in containers if c["name"] == "Gateway" for e in c.get("environment", [])}
+    elb = boto3.client("elbv2", region_name=region)
+    albs = [r["PhysicalResourceId"] for r in cfn.describe_stack_resources(StackName=stack)["StackResources"]
+            if r["ResourceType"] == "AWS::ElasticLoadBalancingV2::LoadBalancer"]
+    idle = {}
+    for arn in albs:
+        attrs = elb.describe_load_balancer_attributes(LoadBalancerArn=arn)["Attributes"]
+        value = next((a["Value"] for a in attrs if a["Key"] == "idle_timeout.timeout_seconds"), None)
+        idle[arn.split("/")[-2]] = int(value) if value is not None else None
     smart = services["smart"]
     return {
+        "alb_idle_timeouts": idle,
         "fast_target": service_name(services["fast"]) in targeted,
         "smart_service": bool(smart),
         "smart_target": bool(smart) and service_name(smart) in targeted,
@@ -204,6 +257,9 @@ def main(argv: list[str] | None = None) -> int:
     p_dep.add_argument("--apply", action="store_true", help="run cdk deploy (PAID; Phase 9 only)")
     p_ver = sub.add_parser("verify")
     p_ver.add_argument("--profile", required=True)
+    for sp in (p_dep, p_ver):
+        sp.add_argument("--smart-tasks", type=int, default=1, choices=SMART_TASKS,
+                        help="grading only: GPU tasks (each its own g4dn.xlarge); default 1")
     p_ver.add_argument("--stack", default=STACK_NAME)
     p_un = sub.add_parser("unstick", help="cdk destroy stuck on an ECS service: force-deregister, delete, terminate")
     p_un.add_argument("--stack", default=STACK_NAME)
@@ -224,9 +280,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         if args.cmd == "deploy":
-            ctx = merge_sets(args.profile, args.set)
+            ctx = merge_sets(args.profile, args.set, args.smart_tasks)
         else:
-            profile_context(args.profile)
+            profile_context(args.profile, args.smart_tasks)
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -245,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
         if rc == 0:
             print("deployed; check it: scripts/aws_up.sh verify --profile {}".format(args.profile))
         return rc
-    problems = evaluate(args.profile, gather_facts(args.stack))
+    problems = evaluate(args.profile, gather_facts(args.stack), smart_tasks=args.smart_tasks)
     for p in problems:
         print("FAIL " + p)
     if not problems:

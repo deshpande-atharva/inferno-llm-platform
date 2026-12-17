@@ -58,20 +58,31 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
 /** The model actually sent: a saved "smart" falls back to "fast" on a deployment
  * that has no smart pool at all (a transient outage still sends "smart": the
  * gateway's gpu_fallback decides, and the answer's badge says what happened). */
-export function effectiveModel(s: Settings, me: Pick<Me, "models"> | null | undefined): ModelId {
+export function effectiveModel(s: Settings, me: Pick<Me, "models" | "ui_models"> | null | undefined): ModelId {
+  const offered = offeredModels(me);
+  if (offered.length === 1 && offered[0]) return offered[0]; // e.g. grading: Smart only, never a fast-pool slot
   if (s.model !== "smart") return "fast";
   const smart = me?.models.find((m) => m.id === "smart");
   return smart && smart.reason !== "not_configured" ? "smart" : "fast";
 }
 
+/** The models the chat may use on this deployment (SPEC ui_models; older gateways: both). */
+export function offeredModels(me: Pick<Me, "ui_models"> | null | undefined): ModelId[] {
+  const list = (me?.ui_models ?? []).filter((m): m is ModelId => m === "fast" || m === "smart");
+  return list.length ? list : ["fast", "smart"];
+}
+
 /** What the Settings card says about the Smart pool (null = nothing to say). */
-export function smartStatus(me: Pick<Me, "models" | "gpu_fallback">): { disabled: boolean; note?: string } {
+export function smartStatus(me: Pick<Me, "models" | "gpu_fallback" | "ui_models">): { disabled: boolean; note?: string } {
   const smart = me.models.find((m) => m.id === "smart");
   if (!smart || smart.reason === "not_configured") return { disabled: true, note: "Not running on this deployment" };
   if (smart.available) return { disabled: false };
   return {
     disabled: false,
-    note: me.gpu_fallback === "none" ? "Unavailable right now" : "Unavailable right now; Fast answers meanwhile",
+    note:
+      me.gpu_fallback === "none" || !offeredModels(me).includes("fast")
+        ? "Unavailable right now"
+        : "Unavailable right now; Fast answers meanwhile",
   };
 }
 

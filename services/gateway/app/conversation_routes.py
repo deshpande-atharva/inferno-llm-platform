@@ -168,6 +168,15 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
         if not is_ulid(conv_id):
             return not_found()
         uid = identity.user_id
+        # SPEC ui_models: which pools the chat UI path may use (first = default). Refused
+        # before anything is charged or locked, so a refused model costs no slot.
+        model = body.model or settings.ui_models[0]
+        if model not in settings.ui_models:
+            metrics.emit(ModelNotOffered=1)
+            log(event="model_not_offered", user_id=uid, model=model, offered=list(settings.ui_models))
+            return JSONResponse(status_code=403, content={
+                "error": "model_not_offered", "model": model, "offered": list(settings.ui_models),
+                "detail": "this deployment's chat offers only: {}".format(", ".join(settings.ui_models))})
         try:
             conv = await repo.get(uid, conv_id)
             if conv is None:
@@ -213,7 +222,7 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
         try:
             # Phase 6: the pool first; its context size sets the history budget.
             try:
-                route = pipeline.route(body.model)
+                route = pipeline.route(model)
             except PoolUnavailable as exc:
                 with anyio.CancelScope(shield=True):
                     await release()
@@ -295,7 +304,7 @@ def add_conversation_routes(app: FastAPI, *, settings: Settings, authenticator: 
                 "conversation_id": conv_id, "message_id": answer_id,
                 "history_messages": history.used, "history_trimmed": history.dropped})
             return await pipeline.run(identity, history.messages, body.max_tokens, body.stream, request, hooks,
-                                      safety_messages=[new_msg], model=body.model, route=route)
+                                      safety_messages=[new_msg], model=model, route=route)
         except DYNAMO_ERRORS as exc:
             with anyio.CancelScope(shield=True):
                 await release()

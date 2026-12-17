@@ -1,10 +1,16 @@
 {
-  "_comment": "LOCAL dev issuer test users. Not real credentials: every password is inferno-dev. Groups: admin -> role admin; tier-<name> -> rate-limit tier (no tier group -> free).",
+  "_comment": "LOCAL dev issuer test users. Not real credentials: every password is inferno-dev. Groups: admin -> role admin; tier-<name> -> rate-limit tier (no tier group -> free). hidden: true = not on the login page (load-1..6: the acceptance overflow run).",
   "users": {
     "alice": {"sub": "dev-alice", "password": "inferno-dev", "name": "Alice (free)", "email": "alice@inferno.local", "groups": []},
     "bob": {"sub": "dev-bob", "password": "inferno-dev", "name": "Bob (pro)", "email": "bob@inferno.local", "groups": ["tier-pro"]},
     "admin": {"sub": "dev-admin", "password": "inferno-dev", "name": "Ops admin", "email": "admin@inferno.local", "groups": ["admin"]},
     "trial": {"sub": "dev-trial", "password": "inferno-dev", "name": "Trial user", "email": "trial@inferno.local", "groups": ["tier-trial"]},
-    "demo": {"sub": "dev-demo", "password": "inferno-dev", "name": "Sam Rivera", "email": "demo@inferno.local", "groups": ["tier-pro"]}
+    "demo": {"sub": "dev-demo", "password": "inferno-dev", "name": "Sam Rivera", "email": "demo@inferno.local", "groups": ["tier-pro"]},
+    "load-1": {"sub": "dev-load-1", "password": "inferno-dev", "name": "Load user 1", "email": "load-1@inferno.local", "groups": ["tier-pro"], "hidden": true},
+    "load-2": {"sub": "dev-load-2", "password": "inferno-dev", "name": "Load user 2", "email": "load-2@inferno.local", "groups": ["tier-pro"], "hidden": true},
+    "load-3": {"sub": "dev-load-3", "password": "inferno-dev", "name": "Load user 3", "email": "load-3@inferno.local", "groups": ["tier-pro"], "hidden": true},
+    "load-4": {"sub": "dev-load-4", "password": "inferno-dev", "name": "Load user 4", "email": "load-4@inferno.local", "groups": ["tier-pro"], "hidden": true},
+    "load-5": {"sub": "dev-load-5", "password": "inferno-dev", "name": "Load user 5", "email": "load-5@inferno.local", "groups": ["tier-pro"], "hidden": true},
+    "load-6": {"sub": "dev-load-6", "password": "inferno-dev", "name": "Load user 6", "email": "load-6@inferno.local", "groups": ["tier-pro"], "hidden": true}
   }
 }

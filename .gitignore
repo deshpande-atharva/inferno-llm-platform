@@ -46,3 +46,6 @@ local/keys/
 
 # Phase 4: the Phase 2 gateway source, extracted by break_scenarios.py --profile professor
 local/professor-gateway/
+
+# Submission zip (scripts/make_submission_zip.sh)
+dist/

@@ -45,13 +45,13 @@ LlmServingStack.DashboardUrl = https://us-east-1.console.aws.amazon.com/cloudwat
 LlmServingStack.GatewayServiceName = LlmServingStack-GatewayService20F4B805-DFKOtqYPhvPe
 LlmServingStack.HostedUiUrl = https://inferno-<account>.auth.us-east-1.amazoncognito.com
 LlmServingStack.InferenceServiceName = LlmServingStack-InferenceService1C7A7625-p7hF7fYkhTEu
-LlmServingStack.PublicAlbDns = LlmSer-Publi-ldXtOBzVVdfK-1424649979.us-east-1.elb.amazonaws.com
+LlmServingStack.PublicAlbDns = <alb-dns>
 LlmServingStack.SiteBucketName = llmservingstack-websitesitebucket21c27b7a-jdlgfb6ozoir
-LlmServingStack.SiteUrl = https://d10hz2cswyxai4.cloudfront.net
+LlmServingStack.SiteUrl = https://<cloudfront-domain>
 LlmServingStack.SmartModel = models/Qwen3.5-9B-Q4_K_M.gguf (5.68 GB, ~8.2 GB VRAM of 16 on g4dn.xlarge)
 LlmServingStack.SmartServiceName = LlmServingStack-GpuPoolServiceE1EBBEC4-VEZfGzNWFcxt
 LlmServingStack.TableName = LlmServingStack-StoreTable0CCFA19B-SCCDH9GGXDLG
-LlmServingStack.UserPoolId = us-east-1_aSxbqfxiH
+LlmServingStack.UserPoolId = <user-pool-id>
 LlmServingStack.WebClientId = 1vc37hn9ttb1g6h33avrt00uqn
 Stack ARN:
 arn:aws:cloudformation:us-east-1:<account>:stack/LlmServingStack/cb1800d0-f7e7-11f1-ab6c-0afff5d4428d

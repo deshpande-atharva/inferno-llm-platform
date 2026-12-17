@@ -85,7 +85,8 @@ export function modelBadgeCopy(
   }
   const busy = fallbackReason === "full";
   return {
-    label: `${name} (Smart ${busy ? "was busy" : "unavailable"})`,
+    // Overflow (smart full) is the common case on presentation day: say so first, then who answered.
+    label: `Smart ${busy ? "busy" : "unavailable"} - answered by ${name}`,
     hint: busy
       ? "You asked for Smart, but every Smart slot was taken, so Fast answered instead of making you wait."
       : "You asked for Smart, but it isn't running right now, so Fast answered.",

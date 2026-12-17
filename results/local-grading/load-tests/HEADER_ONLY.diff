@@ -1,0 +1,22 @@
+--- ../../../course-originals/load-test/load-test.yml	2026-12-13 19:56:00.028216681 -0500
++++ load-test.yml	2026-12-17 02:25:17.381221314 -0500
+@@ -29,6 +29,8 @@
+     flow:
+       - post:
+           url: "/v1/chat"
++          headers:
++            Authorization: "Bearer {{ $processEnvironment.API_KEY }}"
+           json:
+             messages:
+               - role: "user"
+--- ../../../course-originals/load-test/load-test-containment.yml	2026-12-13 19:56:00.028216681 -0500
++++ load-test-containment.yml	2026-12-17 02:25:17.401215990 -0500
+@@ -29,6 +29,8 @@
+     flow:
+       - post:
+           url: "/v1/chat"
++          headers:
++            Authorization: "Bearer {{ $processEnvironment.API_KEY }}"
+           json:
+             messages:
+               - role: "user"

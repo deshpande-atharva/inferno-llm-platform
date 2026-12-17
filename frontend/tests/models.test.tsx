@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, effectiveModel, smartStatus } from "@/lib/settings";
 import type { Me } from "@/lib/types";
 import type { ChatMessage } from "@/lib/useChat";
 
-type Models = Pick<Me, "models" | "gpu_fallback">;
+type Models = Pick<Me, "models" | "gpu_fallback" | "ui_models">;
 const me = (smart: Me["models"][number] | null, gpu_fallback: "cpu" | "none" = "cpu"): Models => ({
   models: [{ id: "fast", available: true, reason: null, slots: 4 }, ...(smart ? [smart] : [])],
   gpu_fallback,
@@ -42,10 +42,10 @@ test("the Smart card: enabled, unavailable (with or without fallback), or not on
 test.each([
   ["smart", null, "Smart"],
   ["fast", null, "Fast"],
-  ["fast", "full", "Fast (Smart was busy)"],
-  ["fast", "down", "Fast (Smart unavailable)"],
-  ["fast", "not_configured", "Fast (Smart unavailable)"],
-  ["fast", "upstream_error", "Fast (Smart unavailable)"],
+  ["fast", "full", "Smart busy - answered by Fast"],
+  ["fast", "down", "Smart unavailable - answered by Fast"],
+  ["fast", "not_configured", "Smart unavailable - answered by Fast"],
+  ["fast", "upstream_error", "Smart unavailable - answered by Fast"],
 ] as const)("badge for model=%s fallback=%s -> %s", (model, reason, label) => {
   expect(modelBadgeCopy(model, reason)?.label).toBe(label);
 });
@@ -71,7 +71,7 @@ test("every answer shows the model that wrote it, even with stats hidden", () =>
 test("a fallback answer says why, for screen readers too", () => {
   render(<MessageView m={answer({ model: "fast", fallbackReason: "full" })} showStats={false} />);
   const badge = screen.getByTestId("model-badge");
-  expect(badge).toHaveTextContent("Fast (Smart was busy)");
+  expect(badge).toHaveTextContent("Smart busy - answered by Fast");
   expect(badge.dataset.fallback).toBe("full");
   expect(badge).toHaveTextContent(/every Smart slot was taken/);
 });
@@ -94,4 +94,28 @@ test("503 pool_unavailable (gpu_fallback=none) -> a wait card pointing at Settin
   expect(copy.title).toBe("The Smart model isn't available right now");
   expect(copy.settingsLink).toBe(true);
   expect(copyFor(new GatewayError({ kind: "unavailable", status: 503, code: "store_unavailable" })).title).not.toMatch(/Smart/);
+});
+
+// Grading profile: ui_models=["smart"], gpu_fallback=none (UI never takes a fast-pool slot).
+test("smart-only deployment: always sends smart, whatever was saved", async () => {
+  const { offeredModels } = await import("@/lib/settings");
+  const only = { ...me(UP, "none"), ui_models: ["smart" as const] };
+  const fast = { ...DEFAULT_SETTINGS, model: "fast" as const };
+  expect(offeredModels(only)).toEqual(["smart"]);
+  expect(offeredModels(me(UP))).toEqual(["fast", "smart"]); // older gateways: both
+  expect(effectiveModel(fast, only)).toBe("smart");
+  expect(effectiveModel(DEFAULT_SETTINGS, only)).toBe("smart");
+  // Smart down on a smart-only deployment: never promise a Fast answer.
+  expect(smartStatus({ ...me(DOWN), ui_models: ["smart"] })).toEqual({ disabled: false, note: "Unavailable right now" });
+});
+
+test("smart-only: pool_unavailable never suggests switching to Fast; model_not_offered points at Settings", () => {
+  const down = new GatewayError({ kind: "unavailable", status: 503, code: "pool_unavailable", retryAfterS: 5 });
+  expect(copyFor(down).body).toMatch(/Switch to Fast/);
+  const only = copyFor(down, { fastOffered: false });
+  expect(only.body).not.toMatch(/Fast/);
+  expect(only.settingsLink).toBeFalsy();
+  const refused = copyFor(new GatewayError({ kind: "forbidden", status: 403, code: "model_not_offered" }));
+  expect(refused.title).toBe("That model isn't offered here");
+  expect(refused.settingsLink).toBe(true);
 });

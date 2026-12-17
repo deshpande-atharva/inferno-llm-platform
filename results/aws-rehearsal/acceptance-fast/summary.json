@@ -1,5 +1,5 @@
 {
-  "url": "https://d10hz2cswyxai4.cloudfront.net",
+  "url": "https://<cloudfront-domain>",
   "requests": 21,
   "kinds": {
     "ok": 21

@@ -197,3 +197,26 @@ def test_users_file_is_valid_json():
 
     doc = json.loads((Path(__file__).resolve().parent.parent / "users.json").read_text())
     assert {"alice", "bob", "admin", "trial"} <= set(doc["users"])
+
+
+async def test_hidden_users_can_sign_in_but_are_not_on_the_login_page(clock):
+    users = {**USERS, "load-1": {"sub": "dev-load-1", "password": "inferno-dev", "groups": ["tier-pro"],
+                                 "hidden": True}}
+    cfg = Config(issuer=ISSUER, client_id="inferno-web", redirect_uris=(REDIRECT,), access_ttl_s=900, users=users)
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(cfg, clock=clock)),
+                               base_url="http://issuer.test")
+    _, challenge = pkce()
+    page = await client.get("/idp/authorize", params=auth_params(challenge))
+    assert 'data-user="alice"' in page.text and "load-1" not in page.text
+    code, verifier = await get_code(client, "load-1")
+    body = (await client.post("/idp/token", data=token_form(code, verifier))).json()
+    assert jwt.decode(body["access_token"], options={"verify_signature": False})["sub"] == "dev-load-1"
+
+
+def test_users_file_has_six_hidden_pro_load_users():
+    from pathlib import Path
+
+    doc = json.loads((Path(__file__).resolve().parent.parent / "users.json").read_text())
+    load = {k: v for k, v in doc["users"].items() if k.startswith("load-")}
+    assert sorted(load) == ["load-{}".format(i) for i in range(1, 7)]
+    assert all(v["hidden"] and v["groups"] == ["tier-pro"] for v in load.values())

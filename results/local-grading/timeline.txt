@@ -1,0 +1,8 @@
+start 07:25:44Z
+measure+handoff done 07:27:08Z rc=0
+containment (original + header) done 07:31:24Z rc=0
+collapse (original + header) done 07:32:50Z rc=0
+slots idle 07:32:50Z
+class requests 07:35:50Z
+containment (our 0.35x spec, 8 in 240 s) done 07:40:17Z rc=0
+end 07:40:17Z

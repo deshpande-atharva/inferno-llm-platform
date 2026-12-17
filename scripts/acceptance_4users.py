@@ -22,6 +22,15 @@ next message. Pass rules (Phase 9 rehearsal step 3):
   ALB_DNS=<host>/g/<token> python3 scripts/acceptance_4users.py      # the grader URL (grader tier)
   ACCEPT_API_KEYS=k1,k2,k3,k4 python3 scripts/acceptance_4users.py --url http://<host>
       # real users: one API key per user (Authorization: Bearer), their own tier's limits
+Overflow (more users than smart slots; local: the hidden dev accounts load-1..6, tier-pro):
+  python3 scripts/ui_tokens.py dev --users load-1,load-2,load-3,load-4,load-5,load-6 --out <tokens>
+  python3 scripts/acceptance_4users.py --api ui --token-file <tokens> --users 6 --model smart \
+      --overflow --think-min-s 1 --think-max-s 4 --duration 300
+  Smart full -> the gateway answers with fast (gpu_fallback=cpu, fallback_reason "full"); the UI
+  badge says "Smart busy - answered by Fast". --overflow grades: 0 errors, 0 timeouts, 0 429s
+  of either kind, at least one "full" fallback (the overflow really happened), and no fallback
+  for any other reason. TTFT is recorded, not graded (fast answers on CPU are slower).
+A 429 is "rate_limited" (this user's limit) or "overloaded" (admission: both pools full); both fail.
 Results: --out DIR/{requests.jsonl,summary.json,summary.txt}; the URL token is redacted.
 """
 
@@ -72,7 +81,7 @@ class Outcome:
     ttft_ms: float | None
     total_ms: float
     output_tokens: int | None
-    kind: str  # ok | rate_limited | timeout | http_error | stream_error | client_error
+    kind: str  # ok | rate_limited | overloaded | timeout | http_error | stream_error | client_error
     detail: str = ""
     model_sent: str | None = None
     model_answered: str | None = None  # the done event's "model" (ui api, or chat with a model)
@@ -112,7 +121,7 @@ async def one_request(client: httpx.AsyncClient, url: str, user: str, turn: int,
             async with client.stream("POST", url + path, json=body) as r:
                 if r.status_code != 200:
                     await r.aread()
-                    kind = "rate_limited" if r.status_code == 429 else "http_error"
+                    kind = kind_for(r.status_code, r.text)
                     return outcome(r.status_code, kind, r.text), ""
                 async for line in r.aiter_lines():
                     if not line.startswith("data: "):
@@ -133,6 +142,18 @@ async def one_request(client: httpx.AsyncClient, url: str, user: str, turn: int,
         return outcome(None, "timeout", "no complete answer in {:.0f} s".format(timeout_s)), ""
     except httpx.HTTPError as exc:
         return outcome(None, "client_error", "{}: {}".format(type(exc).__name__, exc)), ""
+
+
+def kind_for(status: int, body: str) -> str:
+    """429 limit=overloaded is admission (the service is full); any other 429 is this user's limit."""
+    if status != 429:
+        return "http_error"
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return "rate_limited"
+    return "overloaded" if isinstance(doc, dict) and "overloaded" in (doc.get("error"), doc.get("limit")) \
+        else "rate_limited"
 
 
 def ui_model(requested: str, me: dict[str, Any]) -> str:
@@ -157,12 +178,27 @@ async def ui_side_request(client: httpx.AsyncClient, url: str, user: str, turn: 
         r = await client.get(url + path)
         if r.is_success:
             return None
-        status, kind, detail = r.status_code, "rate_limited" if r.status_code == 429 else "http_error", r.text
+        status, kind, detail = r.status_code, kind_for(r.status_code, r.text), r.text
     except httpx.HTTPError as exc:
         status, kind, detail = None, "client_error", "{}: {}".format(type(exc).__name__, exc)
     label = "GET " + path.split("?")[0]
     return Outcome(user, turn, round(started, 3), status, None, round((time.monotonic() - start) * 1000, 1),
                    None, kind, detail[:200], side=label)
+
+
+async def ui_create_conversation(client: httpx.AsyncClient, url: str, user: str, turn: int
+                                 ) -> tuple[str | None, Outcome | None]:
+    """POST /v1/conversations as the UI does: (id, None), or (None, a failed side request)."""
+    start, started = time.monotonic(), time.time()
+    try:
+        r = await client.post(url + "/v1/conversations", json={"title": ""})
+        if r.is_success:
+            return r.json()["id"], None
+        status, kind, detail = r.status_code, kind_for(r.status_code, r.text), r.text
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        status, kind, detail = None, "client_error", "{}: {}".format(type(exc).__name__, exc)
+    return None, Outcome(user, turn, round(started, 3), status, None, round((time.monotonic() - start) * 1000, 1),
+                         None, kind, detail[:200], side="POST /v1/conversations")
 
 
 def credentials(args: argparse.Namespace) -> list[str]:
@@ -199,8 +235,13 @@ async def user_loop(i: int, url: str, args: argparse.Namespace, deadline: float,
             path = "/v1/chat"
             if args.api == "ui":
                 if conv is None:
-                    created = await client.post(url + "/v1/conversations", json={"title": ""})
-                    conv = created.raise_for_status().json()["id"]
+                    conv, failed = await ui_create_conversation(client, url, user, turn)
+                    if failed is not None:  # recorded like the UI's error card; next turn tries again
+                        results.append(failed)
+                        log(failed)
+                        history = []
+                        await asyncio.sleep(rng.uniform(args.think_min_s, args.think_max_s))
+                        continue
                 path = "/v1/conversations/{}/messages".format(conv)
             out, answer = await one_request(client, url, user, turn, history, max_tokens, model,
                                             args.timeout_s, path)
@@ -231,7 +272,8 @@ def percentile(values: list[float], pct: float) -> float | None:
     return ordered[min(rank, len(ordered)) - 1]
 
 
-def summarize(results: list[Outcome], ttft_p95_limit_ms: float, ttft_graded: bool = True) -> dict[str, Any]:
+def summarize(results: list[Outcome], ttft_p95_limit_ms: float, ttft_graded: bool = True,
+              overflow: bool = False) -> dict[str, Any]:
     side = [r for r in results if r.side]
     results = [r for r in results if not r.side]
     kinds: dict[str, int] = {}
@@ -240,17 +282,19 @@ def summarize(results: list[Outcome], ttft_p95_limit_ms: float, ttft_graded: boo
     ttfts = [r.ttft_ms for r in results if r.kind == "ok" and r.ttft_ms is not None]
     per_user = {}
     for r in results:
-        u = per_user.setdefault(r.user, {"requests": 0, "ok": 0, "rate_limited": 0})
+        u = per_user.setdefault(r.user, {"requests": 0, "ok": 0, "rate_limited": 0, "overloaded": 0})
         u["requests"] += 1
         u["ok"] += r.kind == "ok"
         u["rate_limited"] += r.kind == "rate_limited"
+        u["overloaded"] += r.kind == "overloaded"
     p95 = percentile(ttfts, 95)
     errors = sum(v for k, v in kinds.items() if k in ("http_error", "stream_error", "client_error"))
     rules = {
         "0 errors": errors == 0,
-        "0 failed UI side requests (list, reload, /v1/me)": not side,
+        "0 failed UI side requests (list, create, reload, /v1/me)": not side,
         "0 timeouts": kinds.get("timeout", 0) == 0,
         "0 per-user 429s": kinds.get("rate_limited", 0) == 0,
+        "0 admission 429s (overloaded)": kinds.get("overloaded", 0) == 0,
         "every user got answers": bool(per_user) and all(u["ok"] > 0 for u in per_user.values()),
     }
     if ttft_graded:
@@ -265,6 +309,9 @@ def summarize(results: list[Outcome], ttft_p95_limit_ms: float, ttft_graded: boo
     for r in results:
         if r.fallback:
             fallbacks[r.fallback] = fallbacks.get(r.fallback, 0) + 1
+    if overflow:
+        rules["overflow happened (>= 1 smart request answered by fast, reason full)"] = fallbacks.get("full", 0) > 0
+        rules["no fallback for any reason but full"] = set(fallbacks) <= {"full"}
     return {"requests": len(results), "kinds": kinds, "errors": errors, "per_user": per_user,
             "side_failures": [{"user": r.user, "turn": r.turn, "request": r.side, "status": r.status,
                                "detail": r.detail} for r in side],
@@ -288,7 +335,7 @@ def summary_text(s: dict[str, Any], args: argparse.Namespace) -> str:
         "per user: {}".format(s["per_user"]),
         "failed UI side requests: {}".format(len(s["side_failures"]))]
     lines += ["{} {}".format("PASS" if ok else "FAIL", rule) for rule, ok in s["rules"].items()]
-    if args.ttft_record_only:
+    if args.ttft_record_only or getattr(args, "overflow", False):
         lines.append("RECORDED (not graded) TTFT p95 {} ms".format(s["ttft_ms"]["p95"]))
     lines.append("RESULT: {}".format("PASS" if s["pass"] else "FAIL"))
     return "\n".join(lines) + "\n"
@@ -313,7 +360,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     await asyncio.gather(*[user_loop(i, url, args, deadline, random.Random(rng.random()), results, log)
                            for i in range(1, args.users + 1)])
     jsonl.close()
-    return summarize(results, args.ttft_p95_ms, ttft_graded=not args.ttft_record_only)
+    return summarize(results, args.ttft_p95_ms, ttft_graded=not (args.ttft_record_only or args.overflow),
+                     overflow=args.overflow)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -330,6 +378,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="chat api: omit = the gateway default (fast); ui api: the UI setting (default smart)")
     ap.add_argument("--timeout-s", type=float, default=180.0, help="per request (Artillery uses 180)")
     ap.add_argument("--ttft-p95-ms", type=float, default=1000.0)
+    ap.add_argument("--overflow", action="store_true",
+                    help="more users than smart slots: smart-busy answers by fast (reason full) are expected; "
+                         "TTFT recorded only")
     ap.add_argument("--ttft-record-only", action="store_true",
                     help="report TTFT p95 but do not grade it (the fast CPU pool run)")
     ap.add_argument("--user-prefix", default="accept")
@@ -342,6 +393,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seed", type=int, default=7375)
     ap.add_argument("--out", default="results/acceptance")
     args = ap.parse_args(argv)
+    creds = credentials(args)
+    if creds and len(creds) < args.users:
+        # Two simulated users on one account share its rate limits: the per-user result would lie.
+        print("need one credential per user: {} users, {} credentials".format(args.users, len(creds)), file=sys.stderr)
+        return 2
     summary = asyncio.run(run(args))
     text = summary_text(summary, args)
     out = Path(args.out)

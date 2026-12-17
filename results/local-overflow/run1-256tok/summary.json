@@ -1,0 +1,79 @@
+{
+  "url": "http://127.0.0.1:8080",
+  "requests": 24,
+  "kinds": {
+    "ok": 21,
+    "timeout": 3
+  },
+  "errors": 0,
+  "per_user": {
+    "load-3": {
+      "requests": 7,
+      "ok": 7,
+      "rate_limited": 0,
+      "overloaded": 0
+    },
+    "load-2": {
+      "requests": 6,
+      "ok": 6,
+      "rate_limited": 0,
+      "overloaded": 0
+    },
+    "load-5": {
+      "requests": 4,
+      "ok": 4,
+      "rate_limited": 0,
+      "overloaded": 0
+    },
+    "load-6": {
+      "requests": 2,
+      "ok": 1,
+      "rate_limited": 0,
+      "overloaded": 0
+    },
+    "load-4": {
+      "requests": 3,
+      "ok": 2,
+      "rate_limited": 0,
+      "overloaded": 0
+    },
+    "load-1": {
+      "requests": 2,
+      "ok": 1,
+      "rate_limited": 0,
+      "overloaded": 0
+    }
+  },
+  "side_failures": [],
+  "ttft_ms": {
+    "p50": 6506.4,
+    "p95": 21252.6,
+    "p99": 31527.9,
+    "max": 31527.9
+  },
+  "total_ms": {
+    "p50": 56910.3,
+    "p95": 140565.2
+  },
+  "models_sent": [
+    "smart"
+  ],
+  "answered_by": {
+    "fast": 13,
+    "smart": 8
+  },
+  "fallbacks": {
+    "full": 13
+  },
+  "rules": {
+    "0 errors": true,
+    "0 failed UI side requests (list, reload, /v1/me)": true,
+    "0 timeouts": false,
+    "0 per-user 429s": true,
+    "0 admission 429s (overloaded)": true,
+    "every user got answers": true,
+    "overflow happened (>= 1 smart request answered by fast, reason full)": true,
+    "no fallback for any reason but full": true
+  },
+  "pass": false
+}

@@ -35,7 +35,7 @@ Known local edit inside the first commit:
 Left out on purpose (ours, not the professor's):
   README.md   (our 10-line stub; the professor's README is the text in
                docs/course-notes/starter-README.md, local only)
-  .gitignore  (contains our CLAUDE.md / docs/ / frontend rules)
+  .gitignore  (contains our local-notes / docs/ / frontend rules)
 
 Never received (referenced by the starter README): ASSIGNMENT.md, RUNBOOK.md,
 LOCAL_SETUP.md.

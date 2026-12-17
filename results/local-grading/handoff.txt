@@ -1,0 +1,3 @@
+Target: http://localhost:8080  slots: 4  max_tokens: 200
+OK   max sustainable 0.094 req/s; collapse 20 in 60 s (3.5x), containment 8 in 240 s (0.4x)
+wrote results/local-grading/submission.txt and results/local-grading/submission-measure.txt

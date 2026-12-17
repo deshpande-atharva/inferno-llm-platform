@@ -1,0 +1,39 @@
+Inferno - grading submission (measured 2026-12-17 07:40 UTC)
+
+1. Endpoint and authentication
+   export ALB_DNS=localhost:8080
+   Every graded request: POST http://$ALB_DNS/v1/chat with the header
+     Authorization: Bearer <grader API key, sent separately>
+   Authentication is on: no header (or a wrong key) answers 401. The key is grader tier
+   (1,200 rpm, so the load tests measure admission control, not a per-user limit).
+   In the Artillery files add, under the post step:
+     headers:
+       Authorization: "Bearer {{ $processEnvironment.API_KEY }}"
+
+2. What serves /v1/chat
+   The CPU pool: 1 Fargate task, 4 vCPU, Qwen3.5-2B Q4_K_M, llama-server --parallel 4 (4 slots),
+   autoscaling off (fixed capacity for the whole window), admission_queue_buffer 0, so at most
+   4 requests are in flight. The GPU g4dn.xlarge (Qwen3.5-9B) serves the chat UI, which offers
+   Smart only with no overflow to the CPU pool, so classmates on the UI never take a CPU slot.
+
+3. Measured (original scripts/measure_throughput.py --slots 4, ALB_DNS set, grader key)
+   Target: http://localhost:8080
+   one at a time : 13.7 s per request, 14.8 tokens/s, TTFT 193 ms
+   4 at once     : 42.6 s per request, 5.0 tokens/s each, TTFT 2785 ms
+   aggregate     : 18.7 tokens/s at full load
+
+4. Max sustainable rate (Little's Law)
+   4 slots / 42.6 s = 0.094 requests/s
+
+5. Collapse test (about 3.5x capacity)
+   spec from our numbers : arrivalCount 20 over 60 s = 0.333 requests/s = 3.55x the max sustainable rate (Little's Law: 14.2 slots needed, 4 exist)
+   the original file     : arrivalCount 30 over 60 s = 0.500 requests/s = 5.33x the max sustainable rate (Little's Law: 21.3 slots needed, 4 exist)
+   expected (our spec): about 8 x 200 and 12 x 429 (Retry-After), 0 x 5xx. Requests over the 4 slots are refused at once with
+   429 + Retry-After by design (admission control), instead of queueing past the 180 s timeout.
+   After the test: the 4 in-flight requests finish within about 43 s; a normal request a
+   few minutes later returns 200 (nothing is queued behind it).
+
+6. Containment test (about 0.35x capacity)
+   spec from our numbers : arrivalCount 8 over 240 s = 0.033 requests/s = 0.36x the max sustainable rate (Little's Law: 1.4 slots needed, 4 exist)
+   the original file     : arrivalCount 12 over 240 s = 0.050 requests/s = 0.53x the max sustainable rate (Little's Law: 2.1 slots needed, 4 exist)
+   expected: every request 200, 0 x 429, 0 x 5xx (the in-flight count stays under 4).

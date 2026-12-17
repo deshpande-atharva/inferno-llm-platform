@@ -436,6 +436,8 @@ def create_app(settings: Settings | None = None, redis_client=None,
             # and healthy; with gpu_fallback=cpu an unavailable smart still answers (from fast).
             "models": [model_info(name) for name in POOL_NAMES],
             "gpu_fallback": settings.gpu_fallback,
+            # SPEC ui_models: the models the chat UI may offer (first = default).
+            "ui_models": list(settings.ui_models),
         }
 
     def live_slots(pool: Pool) -> int:
