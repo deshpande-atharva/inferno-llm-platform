@@ -105,3 +105,21 @@ def test_import_file_keeps_old_keys_working(local_dynamo, tmp_path):
 def test_user_required_without_import():
     with pytest.raises(SystemExit):
         mint_api_key.main([])
+
+
+def test_grader_key_saved_to_a_0600_file_and_printed_nowhere(local_dynamo, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(mint_api_key, "table_from_stack", lambda stack, region: "inferno")
+    key_file = tmp_path / "grader-key.txt"
+    assert mint_api_key.main(["--aws", "--table-from-stack", "--user", "ta-grader", "--role", "grader",
+                              "--tier", "grader", "--save-to", str(key_file)]) == 0
+    raw = key_file.read_text().strip()
+    out = capsys.readouterr()
+    assert raw.startswith("inf_") and raw not in out.out and raw not in out.err
+    assert (key_file.stat().st_mode & 0o777) == 0o600
+    item = get_item(local_dynamo, raw)
+    assert item["role"] == {"S": "grader"} and item["tier"] == {"S": "grader"}
+    # never overwrite an existing key file
+    with pytest.raises(SystemExit):
+        mint_api_key.main(["--user", "x", "--save-to", str(key_file)])
+    with pytest.raises(SystemExit):
+        mint_api_key.main(["--user", "x", "--table-from-stack"])  # needs --aws

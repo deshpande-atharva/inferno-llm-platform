@@ -16,6 +16,12 @@ Two stores, matching the gateway's SPEC key_store:
   python3 scripts/mint_api_key.py --import-file local/keys/api_keys.json
         (copies Phase 3a keys into DynamoDB: the raw keys you exported keep working)
 
+Grading day (ONE grader-tier key in the deployed table; the key never reaches stdout, a log
+or the repo, only the 0600 file):
+  python3 scripts/mint_api_key.py --aws --table-from-stack --user ta-grader --role grader \
+      --tier grader --save-to ~/inferno-grader-key.txt
+  export API_KEY=$(cat ~/inferno-grader-key.txt)   # the TA's Artillery sends Authorization: Bearer
+
 Then: export API_KEY=<the printed key>   (load tests and scripts send it as
 Authorization: Bearer $API_KEY).
 """
@@ -144,6 +150,23 @@ def import_file(client, table: str, path: Path) -> int:
     return len(doc["keys"])
 
 
+def save_secret(path: Path, raw: str) -> None:
+    """Create PATH with mode 0600 (never wider, even briefly) and write the key."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(raw + "\n")
+
+
+def table_from_stack(stack: str, region: str) -> str:
+    import boto3  # noqa: PLC0415
+
+    outputs = boto3.client("cloudformation", region_name=region).describe_stacks(StackName=stack)["Stacks"][0]
+    found = {o["OutputKey"]: o["OutputValue"] for o in outputs.get("Outputs", [])}
+    if "TableName" not in found:
+        raise SystemExit("stack {} has no TableName output".format(stack))
+    return found["TableName"]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     ap.add_argument("--user", help="user_id the gateway will use for this key")
@@ -160,6 +183,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="write to the REAL AWS table (ignores --endpoint). Phase 9 only")
     ap.add_argument("--table", default=DEFAULT_TABLE, help="DynamoDB table (default: %(default)s)")
     ap.add_argument("--region", default=os.environ.get("AWS_REGION", "us-east-1"))
+    ap.add_argument("--table-from-stack", nargs="?", const="LlmServingStack", metavar="STACK",
+                    help="with --aws: the table name from the stack output TableName (read-only)")
+    ap.add_argument("--save-to", type=Path, metavar="PATH",
+                    help="write the raw key to PATH (mode 0600) and print it NOWHERE")
     ap.add_argument("--import-file", type=Path, metavar="PATH",
                     help="copy every key in a Phase 3a JSON key file into DynamoDB, then exit")
     args = ap.parse_args(argv)
@@ -169,6 +196,10 @@ def main(argv: list[str] | None = None) -> int:
         ap.error(str(exc))
     if args.import_file is None and not args.user:
         ap.error("--user is required (or --import-file)")
+    if args.table_from_stack and not args.aws:
+        ap.error("--table-from-stack needs --aws")
+    if args.save_to is not None and args.save_to.exists():
+        ap.error("--save-to {} exists: refusing to overwrite a key file".format(args.save_to))
 
     if args.store == "file":
         if args.import_file is not None:
@@ -177,6 +208,8 @@ def main(argv: list[str] | None = None) -> int:
         where = str(args.file)
     else:
         endpoint = "" if args.aws else args.endpoint
+        if args.table_from_stack:
+            args.table = table_from_stack(args.table_from_stack, args.region)
         client = dynamo_client(endpoint, args.region)
         where = "DynamoDB table {} at {}".format(args.table, endpoint or "AWS " + args.region)
         if args.import_file is not None:
@@ -184,6 +217,11 @@ def main(argv: list[str] | None = None) -> int:
             print("imported {} key(s) from {} into {}".format(n, args.import_file, where), file=sys.stderr)
             return 0
         raw = mint_dynamo(client, args.table, args.user, args.role, args.tier, limits)
+    if args.save_to is not None:
+        save_secret(args.save_to, raw)
+        print("API key for user_id={} role={} tier={} saved to {} (mode 0600; sha256 {}... stored in {})".format(
+            args.user, args.role, args.tier, args.save_to, hash_key(raw)[:12], where), file=sys.stderr)
+        return 0
     print("API key for user_id={} role={} tier={} (shown once, only its SHA-256 is stored in {}):".format(
         args.user, args.role, args.tier, where), file=sys.stderr)
     print(raw)
