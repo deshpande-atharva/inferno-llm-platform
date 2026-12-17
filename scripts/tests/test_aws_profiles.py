@@ -13,7 +13,10 @@ def facts(**over):
     base = {"fast_target": True, "smart_service": True, "smart_target": True, "fast_desired": 1,
             "smart_desired": 1, "scheduled_actions": 2,
             "gateway_env": {"GRADER_URL_SHA256": "a" * 64, "GRADER_URL_EXPIRES": FUTURE,
-                            "ADMISSION_QUEUE_BUFFER": "0"}}
+                            "ADMISSION_QUEUE_BUFFER": "0", "GRADING_ANONYMOUS_TIER": "",
+                            "AUTH_MODE": "jwt", "GPU_FALLBACK": "none", "UI_MODELS": "smart",
+                            "INFERENCE_SLOTS": "4", "EXPOSE_DEBUG": "grader"},
+            "alb_idle_timeouts": {"public": 60, "internal": 60}}
     return {**base, **over}
 
 
@@ -21,7 +24,9 @@ def test_profiles():
     assert ap.profile_context("production")["inference_autoscaling"] == "true"
     g = ap.profile_context("grading")
     assert g == {"inference_autoscaling": "false", "gpu_enabled": "true", "inference_count": "1",
-                 "inference_count_smart": "1", "admission_queue_buffer": "0"}
+                 "inference_count_smart": "1", "admission_queue_buffer": "0",
+                 "gpu_fallback": "none", "ui_models": "smart"}
+    assert "grading_anonymous_tier" not in g
     assert ap.profile_context("scenario-A")["inference_autoscaling"] == "false"
     assert ap.profile_context("scenario-B")["inference_autoscaling"] == "false"
     assert ap.profile_context("scenario-E")["inference_autoscaling"] == "true"
@@ -53,7 +58,10 @@ def test_verify_grading_needs_fixed_capacity_and_a_live_token():
     assert any("scale-to-zero" in p for p in ap.evaluate("grading", {**fixed, "scheduled_actions": 2}, NOW))
     assert any("1 fast + 1 smart" in p for p in ap.evaluate("grading", {**fixed, "smart_desired": 0}, NOW))
     expired = {**fixed, "gateway_env": {"GRADER_URL_SHA256": "a" * 64, "GRADER_URL_EXPIRES": "2026-12-01T00:00:00Z",
-                                        "ADMISSION_QUEUE_BUFFER": "0"}}
+                                        "ADMISSION_QUEUE_BUFFER": "0", "GRADING_ANONYMOUS_TIER": "",
+                            "AUTH_MODE": "jwt", "GPU_FALLBACK": "none", "UI_MODELS": "smart",
+                            "INFERENCE_SLOTS": "4", "EXPOSE_DEBUG": "grader"},
+            "alb_idle_timeouts": {"public": 60, "internal": 60}}
     assert any("expired" in p for p in ap.evaluate("grading", expired, NOW))
     assert any("no smart" in p for p in ap.evaluate("grading", {**fixed, "smart_service": False}, NOW))
     buffer2 = {**fixed, "gateway_env": {**fixed["gateway_env"], "ADMISSION_QUEUE_BUFFER": "2"}}
@@ -75,3 +83,36 @@ def test_deploy_is_a_dry_run_without_apply(capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "-c inference_autoscaling=true" in out and "dry run" in out
     assert ap.main(["deploy", "--profile", "production", "--set", "inference_autoscaling=false"]) == 2
+
+
+def test_verify_grading_fails_on_anonymous_access_and_checks_the_rest():
+    fixed = facts(fast_target=False, smart_target=False, scheduled_actions=0)
+    env = fixed["gateway_env"]
+
+    def probs(**over):
+        return ap.evaluate("grading", {**fixed, **over}, NOW)
+
+    assert probs() == []
+    assert any("anonymous access is ON" in p for p in probs(gateway_env={**env, "GRADING_ANONYMOUS_TIER": "grader"}))
+    assert any("authentication ON" in p for p in probs(gateway_env={**env, "AUTH_MODE": "none"}))
+    assert any("GPU_FALLBACK=none" in p for p in probs(gateway_env={**env, "GPU_FALLBACK": "cpu"}))
+    assert any("UI_MODELS=smart" in p for p in probs(gateway_env={**env, "UI_MODELS": "fast,smart"}))
+    assert any("INFERENCE_SLOTS=4" in p for p in probs(gateway_env={**env, "INFERENCE_SLOTS": "2"}))
+    assert any("EXPOSE_DEBUG=grader" in p for p in probs(gateway_env={**env, "EXPOSE_DEBUG": "off"}))
+    assert any("idle timeout 60 s, public has 15" in p for p in probs(alb_idle_timeouts={"public": 15, "internal": 60}))
+    assert any("no ALB idle timeout" in p for p in probs(alb_idle_timeouts={}))
+    # production does not check the grading window
+    assert ap.evaluate("production", facts(gateway_env={}), NOW) == []
+
+
+def test_smart_tasks_option_is_grading_only_and_defaults_to_one():
+    assert ap.profile_context("grading")["inference_count_smart"] == "1"
+    assert ap.profile_context("grading", 2)["inference_count_smart"] == "2"
+    with pytest.raises(ValueError, match="grading-profile option"):
+        ap.profile_context("production", 2)
+    with pytest.raises(ValueError, match="one of"):
+        ap.profile_context("grading", 3)
+    fixed = facts(fast_target=False, smart_target=False, scheduled_actions=0)
+    assert any("1 fast + 2 smart" in p for p in ap.evaluate("grading", fixed, NOW, smart_tasks=2))
+    assert ap.evaluate("grading", {**fixed, "smart_desired": 2}, NOW, smart_tasks=2) == []
+    assert "inference_count_smart=2" in ap.cdk_command(ap.merge_sets("grading", [], 2))
