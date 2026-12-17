@@ -116,3 +116,43 @@ def test_smart_tasks_option_is_grading_only_and_defaults_to_one():
     assert any("1 fast + 2 smart" in p for p in ap.evaluate("grading", fixed, NOW, smart_tasks=2))
     assert ap.evaluate("grading", {**fixed, "smart_desired": 2}, NOW, smart_tasks=2) == []
     assert "inference_count_smart=2" in ap.cdk_command(ap.merge_sets("grading", [], 2))
+
+
+def test_gpu_trouble_modes_keep_the_ui_working_on_fast():
+    ui_fast = ap.profile_context("grading", mode="ui-fast")
+    assert ui_fast["ui_models"] == "fast,smart" and ui_fast["gpu_fallback"] == "cpu"
+    assert ui_fast["gpu_enabled"] == "true" and ui_fast["inference_count_smart"] == "1"
+    no_gpu = ap.profile_context("grading", mode="no-gpu")
+    assert no_gpu["gpu_enabled"] == "false" and no_gpu["ui_models"] == "fast" and "inference_count_smart" not in no_gpu
+    for mode in ("ui-fast", "no-gpu"):  # everything else stays the grading profile
+        ctx = ap.profile_context("grading", mode=mode)
+        assert ctx["admission_queue_buffer"] == "0" and ctx["inference_autoscaling"] == "false"
+    with pytest.raises(ValueError, match="grading-profile option"):
+        ap.profile_context("production", mode="ui-fast")
+    with pytest.raises(ValueError, match="drop --smart-tasks"):
+        ap.profile_context("grading", 2, "no-gpu")
+
+    fixed = facts(fast_target=False, smart_target=False, scheduled_actions=0)
+    env = fixed["gateway_env"]
+    fast_env = {**env, "UI_MODELS": "fast,smart", "GPU_FALLBACK": "cpu"}
+    assert ap.evaluate("grading", {**fixed, "gateway_env": fast_env}, NOW, mode="ui-fast") == []
+    assert ap.evaluate("grading", {**fixed, "gateway_env": fast_env}, NOW) != []  # default verify flags it
+    no_gpu_facts = {**fixed, "smart_service": False, "smart_target": False, "smart_desired": None,
+                    "gateway_env": {**env, "UI_MODELS": "fast", "GPU_FALLBACK": "cpu"}}
+    assert ap.evaluate("grading", no_gpu_facts, NOW, mode="no-gpu") == []
+    # anonymous access still fails in every mode
+    anon = {**no_gpu_facts, "gateway_env": {**no_gpu_facts["gateway_env"], "GRADING_ANONYMOUS_TIER": "grader"}}
+    assert any("anonymous" in p for p in ap.evaluate("grading", anon, NOW, mode="no-gpu"))
+
+
+def test_gpu_trouble_flags_on_the_cli(capsys, monkeypatch):
+    monkeypatch.setattr(ap, "grader_token_problems", lambda: [])
+    assert ap.main(["deploy", "--profile", "grading", "--ui-fast"]) == 0
+    out = capsys.readouterr().out
+    assert "-c ui_models=fast,smart" in out and "-c gpu_fallback=cpu" in out and "--apply" in out
+    assert ap.main(["deploy", "--profile", "grading", "--no-gpu"]) == 0
+    out = capsys.readouterr().out
+    assert "-c gpu_enabled=false" in out and "-c ui_models=fast\n" in out and "inference_count_smart" not in out
+    assert "verify --profile grading --no-gpu" in out
+    with pytest.raises(SystemExit):
+        ap.main(["deploy", "--profile", "grading", "--ui-fast", "--no-gpu"])

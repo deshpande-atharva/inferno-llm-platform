@@ -151,7 +151,8 @@ cd cdk && cdk destroy LlmServingStack --force              # tear down
 
 Profiles: `grading` (fixed 1 fast + 1 GPU task, autoscaling off, admission buffer 0,
 authentication on, chat UI on Smart only with no overflow to the CPU pool;
-`--smart-tasks 2` adds a second GPU task),
+`--smart-tasks 2` adds a second GPU task; if the GPU pool cannot run, `--ui-fast` lets
+the UI use the fast pool, and `--no-gpu` deploys without the GPU pool),
 `production` (autoscaling on, GPU scale-to-zero schedule), and `scenario-X` for the
 course's break scenarios. Every design value is a SPEC default in `cdk/stack.py`
 `DEFAULTS`, overridable with `-c name=value`.

@@ -57,6 +57,14 @@ BASE_PROFILES: dict[str, dict[str, str]] = {
                 "gpu_fallback": "none", "ui_models": "smart"},
 }
 SMART_TASKS = (1, 2)   # grading --smart-tasks: 2 = a second g4dn.xlarge host (see README cost note)
+# Grading fallbacks when the GPU pool is in trouble (Smart-only + gpu_fallback=none would leave the
+# chat UI with NO working model): ui-fast keeps the GPU service but lets the UI use (and overflow to)
+# the fast pool; no-gpu deploys without the GPU service (e.g. no g4dn capacity) and the UI runs on fast.
+GRADING_MODES = {
+    "smart-only": {},
+    "ui-fast": {"ui_models": "fast,smart", "gpu_fallback": "cpu"},
+    "no-gpu": {"gpu_enabled": "false", "ui_models": "fast", "gpu_fallback": "cpu"},
+}
 
 # verify --profile grading also checks these deployed values (not profile flags: DEFAULTS already set
 # them; a stray -c would change what the TAs' measured rates mean).
@@ -77,15 +85,24 @@ def profile_names() -> list[str]:
     return sorted(BASE_PROFILES) + ["scenario-" + k for k in sorted(our_scenarios())]
 
 
-def profile_context(profile: str, smart_tasks: int = 1) -> dict[str, str]:
+def profile_context(profile: str, smart_tasks: int = 1, mode: str = "smart-only") -> dict[str, str]:
     if smart_tasks not in SMART_TASKS:
         raise ValueError("--smart-tasks must be one of {}".format(SMART_TASKS))
     if smart_tasks != 1 and profile != "grading":
         raise ValueError("--smart-tasks is a grading-profile option")
+    if mode not in GRADING_MODES:
+        raise ValueError("grading mode must be one of {}".format(sorted(GRADING_MODES)))
+    if mode != "smart-only" and profile != "grading":
+        raise ValueError("--ui-fast / --no-gpu are grading-profile options")
+    if mode == "no-gpu" and smart_tasks != 1:
+        raise ValueError("--no-gpu runs no GPU task: drop --smart-tasks")
     if profile in BASE_PROFILES:
         ctx = dict(BASE_PROFILES[profile])
         if profile == "grading":
             ctx["inference_count_smart"] = str(smart_tasks)
+            ctx.update(GRADING_MODES[mode])
+            if mode == "no-gpu":
+                ctx.pop("inference_count_smart")
         return ctx
     if profile.startswith("scenario-"):
         scen = our_scenarios().get(profile[len("scenario-"):])
@@ -94,8 +111,8 @@ def profile_context(profile: str, smart_tasks: int = 1) -> dict[str, str]:
     raise ValueError("unknown profile {!r}; one of {}".format(profile, profile_names()))
 
 
-def merge_sets(profile: str, sets: list[str], smart_tasks: int = 1) -> dict[str, str]:
-    ctx = profile_context(profile, smart_tasks)
+def merge_sets(profile: str, sets: list[str], smart_tasks: int = 1, mode: str = "smart-only") -> dict[str, str]:
+    ctx = profile_context(profile, smart_tasks, mode)
     for item in sets:
         key, sep, value = item.partition("=")
         if not sep or not key:
@@ -131,13 +148,13 @@ def cdk_command(ctx: dict[str, str]) -> list[str]:
 # --------------------------------------------------------------------------- verify
 
 def evaluate(profile: str, facts: dict[str, Any], now: datetime | None = None,
-             smart_tasks: int = 1) -> list[str]:
+             smart_tasks: int = 1, mode: str = "smart-only") -> list[str]:
     """Problems with the DEPLOYED stack for this profile (empty = verified).
 
     facts: fast_target / smart_target (an ECS scalable target exists), smart_service
     (the GPU service exists), fast_desired / smart_desired, scheduled_actions (count),
     gateway_env (the gateway container's environment), alb_idle_timeouts (ALB name -> seconds)."""
-    want = profile_context(profile, smart_tasks)
+    want = profile_context(profile, smart_tasks, mode)
     autoscaling = want.get("inference_autoscaling", "false") == "true"
     problems = []
     if autoscaling:
@@ -155,9 +172,10 @@ def evaluate(profile: str, facts: dict[str, Any], now: datetime | None = None,
     if want.get("gpu_enabled") == "true" and not facts["smart_service"]:
         problems.append("no smart (GPU) service: the profile deploys gpu_enabled=true")
     if profile == "grading":
-        if facts["fast_desired"] != 1 or facts["smart_desired"] != smart_tasks:
+        want_smart = smart_tasks if want.get("gpu_enabled") == "true" else None
+        if facts["fast_desired"] != 1 or facts["smart_desired"] != want_smart:
             problems.append("grading needs 1 fast + {} smart task(s), found desired {} + {}".format(
-                smart_tasks, facts["fast_desired"], facts["smart_desired"]))
+                want_smart or 0, facts["fast_desired"], facts["smart_desired"]))
         env = facts["gateway_env"]
         if env.get("ADMISSION_QUEUE_BUFFER") != want["admission_queue_buffer"]:
             problems.append("grading needs ADMISSION_QUEUE_BUFFER={} on the gateway, found {!r}".format(
@@ -260,6 +278,12 @@ def main(argv: list[str] | None = None) -> int:
     for sp in (p_dep, p_ver):
         sp.add_argument("--smart-tasks", type=int, default=1, choices=SMART_TASKS,
                         help="grading only: GPU tasks (each its own g4dn.xlarge); default 1")
+        fallback = sp.add_mutually_exclusive_group()
+        fallback.add_argument("--ui-fast", dest="mode", action="store_const", const="ui-fast",
+                              help="grading only, GPU trouble: UI offers fast too, smart overflows to fast")
+        fallback.add_argument("--no-gpu", dest="mode", action="store_const", const="no-gpu",
+                              help="grading only, no GPU capacity: no GPU service, the UI runs on fast")
+        sp.set_defaults(mode="smart-only")
     p_ver.add_argument("--stack", default=STACK_NAME)
     p_un = sub.add_parser("unstick", help="cdk destroy stuck on an ECS service: force-deregister, delete, terminate")
     p_un.add_argument("--stack", default=STACK_NAME)
@@ -280,9 +304,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         if args.cmd == "deploy":
-            ctx = merge_sets(args.profile, args.set, args.smart_tasks)
+            ctx = merge_sets(args.profile, args.set, args.smart_tasks, args.mode)
         else:
-            profile_context(args.profile, args.smart_tasks)
+            profile_context(args.profile, args.smart_tasks, args.mode)
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -294,14 +318,17 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
         cmd = cdk_command(ctx)
         print("cd cdk && " + " ".join(cmd))
+        verify = "scripts/aws_up.sh verify --profile {}{}{}".format(
+            args.profile, "" if args.smart_tasks == 1 else " --smart-tasks {}".format(args.smart_tasks),
+            "" if args.mode == "smart-only" else " --" + args.mode)
         if not args.apply:
-            print("(dry run: add --apply to deploy; then: aws_up.sh verify --profile {})".format(args.profile))
+            print("(dry run: add --apply to deploy; then: {})".format(verify))
             return 0
         rc = subprocess.run(cmd, cwd=CDK_DIR).returncode
         if rc == 0:
-            print("deployed; check it: scripts/aws_up.sh verify --profile {}".format(args.profile))
+            print("deployed; check it: " + verify)
         return rc
-    problems = evaluate(args.profile, gather_facts(args.stack), smart_tasks=args.smart_tasks)
+    problems = evaluate(args.profile, gather_facts(args.stack), smart_tasks=args.smart_tasks, mode=args.mode)
     for p in problems:
         print("FAIL " + p)
     if not problems:
