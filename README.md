@@ -41,6 +41,42 @@ a hidden queue that ends in `504`s. During the stream the gateway applies output
 (with a hold-back so no complete secret ever reaches the client) and cancels generation
 when the client disconnects.
 
+## Class foundation -> our extensions
+
+The course starter (unmodified copy in `course-originals/`, SHA-256 pinned) is the core;
+`scripts/professor_conformance.py` runs its scripts and load tests against our stack.
+
+| Class design feature | Class file | Our files | What we added |
+|---|---|---|---|
+| `POST /v1/chat` gateway, stream + non-stream contract | `services/gateway/main.py` | `services/gateway/app/routes.py`, `pipeline.py`, `schemas.py` | Same request/response keys; one pipeline: auth, max_tokens cap, token count, safety, rate limit, admission |
+| RateLimiter hook (no-op) | `main.py` | `app/ratelimit.py`, `app/redis_util.py` | Per-user RPM / input / output token buckets + concurrency in Redis (one Lua script), tiers |
+| No auth | `main.py` | `app/auth.py`, `app/jwt_auth.py`, `app/grader_url.py`, `scripts/mint_api_key.py` | API keys (SHA-256 in DynamoDB), Cognito JWTs, a time-boxed grader URL; `auth_mode` SPEC |
+| Requests queue in llama-server (collapse = 504s) | `main.py` | `app/admission.py`, `app/capacity.py` | Redis lease admission sized from healthy targets; over capacity -> 429 + Retry-After |
+| Keyword SafetyFilter (Scenario D) | `main.py` | `app/safety.py`, `app/reserved_tokens.py` | Layered input/output filters on every client message, streamed hold-back |
+| `emit_metrics` EMF lines, `/debug/*` | `main.py` | `app/metrics.py`, `app/stats.py`, `cdk/stack.py` dashboard | Per-pool metrics, alarms, admin stats; `/debug` only on the grader URL |
+| llama-server tier (CPU, 4 slots) | `services/inference/` | `services/inference/`, `cdk/inferno_constructs/gpu_pool.py`, `app/pools.py` | A second "smart" pool (9B on a T4 GPU), warm-up before health, per-pool routing |
+| S3 -> `/models` init container | `services/model_fetcher/` | `services/model_fetcher/` | Kept; second model key for the GPU pool |
+| CDK stack: VPC, public + internal ALB, Fargate | `cdk/stack.py` | `cdk/stack.py`, `cdk/inferno_constructs/` | Every value a SPEC default (`-c name=value`), autoscaling, ElastiCache, DynamoDB, Cognito + CloudFront web |
+| `measure_throughput.py`, Artillery collapse / containment | `scripts/`, `load-test/` | `scripts/grading_handoff.py`, `scripts/acceptance_4users.py`, `load-test/` | Specs computed from the measured rate; a 4-user UI acceptance test; auth header |
+| Break scenarios A-F | `scripts/break_scenarios.py` | `scripts/break_scenarios.py`, `scripts/aws_profiles.py`, `scripts/aws_rehearsal.py` | Local mode, deploy profiles, a scripted AWS rehearsal and forced teardown |
+| (none) | - | `app/conversations.py`, `conversation_routes.py`, `frontend/` | Server-side conversation store and a Next.js chat UI |
+
+### Graded load tests: specs and AWS results
+
+The TA runs the two course Artillery files against `/v1/chat` (the CPU pool: 1 Fargate
+task, 4 slots, `admission_queue_buffer=0`) with the grader key header. Specs come from the
+measured rate (`scripts/grading_handoff.py` recomputes them on grading day):
+
+| | AWS rehearsal 2026-12-14 |
+|---|---|
+| Measured (original `measure_throughput.py --slots 4`) | 28.3 s per request with 4 in flight -> max sustainable 4 / 28.3 = 0.141 req/s |
+| Collapse spec, ~3.5x | 30 arrivals in 60 s = 0.50 req/s = 3.5x (Little's Law: 14.2 slots needed, 4 exist) |
+| Collapse result | 10 x 200, 20 x 429 (Retry-After), 0 x 504: failures by design, nothing queued past the timeout |
+| Containment spec, ~0.35x | 12 arrivals in 240 s = 0.05 req/s = 0.35x (1.4 slots busy of 4) |
+| Containment result | 12 / 12 x 200 |
+
+The course files' rates (30 / 60 s and 12 / 240 s) are exactly these specs for our CPU pool.
+
 ## Professor baseline vs Inferno
 
 The baseline column is the professor's gateway code (commit a05a646) measured on our
@@ -104,11 +140,18 @@ python3 scripts/grader_token.py new --expires <UTC time>   # grader URL token (h
 scripts/aws_up.sh deploy --profile grading                 # prints the cdk command (dry run)
 scripts/aws_up.sh deploy --profile grading --apply         # deploys (costs money)
 scripts/aws_up.sh verify --profile grading                 # read-only: deployed stack matches the profile
+python3 scripts/mint_api_key.py --aws --table-from-stack --user ta-grader --role grader --tier grader \
+    --save-to ~/inferno-grader-key.txt                     # ONE grader key, only in a 0600 file
+python3 scripts/grading_handoff.py --key-file ~/inferno-grader-key.txt   # original measure -> submission text
+python3 scripts/class_accounts.py create --out ~/inferno-class-accounts.tsv   # class-01..25 (free tier)
+python3 scripts/class_accounts.py delete                   # after the talk
 python3 scripts/aws_rehearsal.py command N                 # step N of the scenario plan (D, B, A, F, C)
 cd cdk && cdk destroy LlmServingStack --force              # tear down
 ```
 
-Profiles: `grading` (fixed 1 fast + 1 GPU task, autoscaling off, admission buffer 0),
+Profiles: `grading` (fixed 1 fast + 1 GPU task, autoscaling off, admission buffer 0,
+authentication on, chat UI on Smart only with no overflow to the CPU pool;
+`--smart-tasks 2` adds a second GPU task),
 `production` (autoscaling on, GPU scale-to-zero schedule), and `scenario-X` for the
 course's break scenarios. Every design value is a SPEC default in `cdk/stack.py`
 `DEFAULTS`, overridable with `-c name=value`.
@@ -134,7 +177,19 @@ Authentication follows the `auth_mode` SPEC value: `none` (body `user_id`), `api
 token). Graders use the original files unchanged with `export ALB_DNS=<alb-dns>/g/<token>`:
 the prefix authenticates as the grader tier, serves `/debug/*`, is not an admin
 credential, returns 404 for a wrong or expired token, and is never logged.
-`load-test/*.yml` also send `Authorization: Bearer {{ $processEnvironment.API_KEY }}`.
+Load tests on the bare host send one grader-tier API key as
+`Authorization: Bearer <key>`; that header is the only change to the course's Artillery
+files (results/local-grading/load-tests/HEADER_ONLY.diff). No header or a wrong key
+answers 401: there is no anonymous access (`aws_up.sh verify --profile grading` fails if
+`grading_anonymous_tier` is on). `load-test/*.yml` send
+`Authorization: Bearer {{ $processEnvironment.API_KEY }}`.
+
+`ui_models` (SPEC, default `fast,smart`) is the list of models the chat UI path may use.
+The grading profile sets `smart` with `gpu_fallback=none`, so classmates on the UI never
+take a CPU slot while a TA load-tests `/v1/chat`: the UI hides Fast, the gateway refuses
+`model=fast` on the conversation path (403 `model_not_offered`), and a full Smart pool
+answers 429 + Retry-After (the UI shows the at-capacity countdown). `/v1/chat` itself is
+unchanged.
 
 Optional field `"model": "fast" | "smart"` (default fast; requests without it get exactly
 the core's response keys). With `gpu_fallback=cpu` (default) a smart request is answered
@@ -187,6 +242,10 @@ and a stronger reference model (not human); there is no human validation.
 - **Edge.** The public ALB listens on plain HTTP and stays reachable directly (the course
   scripts need it), so CloudFront can be bypassed; there is no AWS WAF. The gateway's
   own checks apply on both paths.
+- **Smart-only UI during grading.** With one GPU task the UI has 4 Smart slots; a fifth
+  concurrent message gets the capacity countdown instead of a Fast answer (by design: the
+  CPU pool is the graded load-test target). `--smart-tasks 2` doubles this for about
+  $0.57/h more.
 - **Single points of failure.** One gateway task, one Redis node, one NAT gateway; the
   conversation table has no point-in-time recovery.
 - **Autoscaling** is implemented and synthesized but was not load-tested on AWS (the
